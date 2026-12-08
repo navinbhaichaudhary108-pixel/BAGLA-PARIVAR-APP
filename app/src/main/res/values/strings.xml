@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Bagla Parivar</string>
+    <string name="default_web_client_id" translatable="false">123456789000-dummy.apps.googleusercontent.com</string>
 </resources>
