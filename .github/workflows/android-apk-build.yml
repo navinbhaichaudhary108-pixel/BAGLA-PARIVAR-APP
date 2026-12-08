@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      export_keystore_artifact:
+        description: 'Downloadable DEBUG_KEYSTORE_BASE64.txt artifact બનાવો (ફક્ત 1 વાર સેટઅપ માટે)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -26,33 +32,74 @@ jobs:
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-            echo "Restored debug.keystore from debug.keystore.base64"
-          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > debug.keystore
+            echo "Restored permanent debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+            echo "KEYSTORE_MODE=PERMANENT_SECRET" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d ' \r\n\t' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored permanent debug.keystore from repository debug.keystore.base64"
+            echo "KEYSTORE_MODE=PERMANENT_REPO" >> "$GITHUB_ENV"
           elif [ ! -f debug.keystore ]; then
-            echo "::warning::debug.keystore.base64 not found; generating temporary debug.keystore (Local Mode works; upload debug.keystore.base64 or add SHA-1 in Firebase for Google Sign-In)."
+            echo "::warning::Permanent signing key not configured yet (run workflow once with export_keystore_artifact checked or add DEBUG_KEYSTORE_BASE64 in GitHub Actions Secrets)."
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "KEYSTORE_MODE=TEMPORARY_LOCAL_ONLY" >> "$GITHUB_ENV"
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          SHA1_VALUE=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
+          SHA256_VALUE=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA256:" | sed 's/.*SHA256:[[:space:]]*//')
+          echo "Signing SHA-1: $SHA1_VALUE"
+          echo "Signing SHA-256: $SHA256_VALUE"
+          echo "SIGNING_SHA1=$SHA1_VALUE" >> "$GITHUB_ENV"
+          echo "SIGNING_SHA256=$SHA256_VALUE" >> "$GITHUB_ENV"
+
+      - name: Prepare downloadable DEBUG_KEYSTORE_BASE64.txt (one-time setup)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_keystore_artifact == true }}
+        run: |
+          mkdir -p keystore-setup
+          base64 -w 0 debug.keystore > keystore-setup/DEBUG_KEYSTORE_BASE64.txt
+          cat << EOF > keystore-setup/SHA1_FINGERPRINT.txt
+          Package Name: com.baglaparivar.app
+          SHA-1: $SIGNING_SHA1
+          SHA-256: $SIGNING_SHA256
+
+          Steps:
+          1. Copy entire content of DEBUG_KEYSTORE_BASE64.txt into GitHub Secret: DEBUG_KEYSTORE_BASE64
+          2. Add the SHA-1 and SHA-256 above in Firebase Console -> Project Settings -> Your apps (com.baglaparivar.app) -> Add fingerprint
+          EOF
+
+      - name: Upload one-time DEBUG_KEYSTORE_BASE64.txt artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.export_keystore_artifact == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: DEBUG_KEYSTORE_BASE64-setup
+          path: keystore-setup/
+          retention-days: 1
 
       - name: Prepare google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -f app/google-services.json ]; then
-            echo "Using repository app/google-services.json"
-          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            python3 -m json.tool app/google-services.json > /dev/null
+            echo "Restored real app/google-services.json from GOOGLE_SERVICES_JSON secret"
+            echo "FIREBASE_MODE=CLOUD_ENABLED" >> "$GITHUB_ENV"
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d ' \r\n\t' | base64 -d > app/google-services.json
+            python3 -m json.tool app/google-services.json > /dev/null
+            echo "Restored real app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
+            echo "FIREBASE_MODE=CLOUD_ENABLED" >> "$GITHUB_ENV"
+          elif [ -f app/google-services.json ]; then
+            echo "Using repository app/google-services.json"
+            echo "FIREBASE_MODE=CLOUD_ENABLED" >> "$GITHUB_ENV"
+          elif [ -f google-services.json ]; then
+            cp google-services.json app/google-services.json
+            echo "Copied root google-services.json to app/google-services.json"
+            echo "FIREBASE_MODE=CLOUD_ENABLED" >> "$GITHUB_ENV"
           else
-            echo "::warning::app/google-services.json was not pushed to GitHub. Using fallback config so APK builds for Local Mode. Add GOOGLE_SERVICES_JSON secret (or upload app/google-services.json to your private repo) for Google Sign-In & Cloud Sync."
+            echo "::warning::GOOGLE_SERVICES_JSON secret not configured yet. Building fallback Local-Mode APK. Add GOOGLE_SERVICES_JSON once in GitHub Actions Secrets for SARTHI AI, Google Sign-In, and Cloud Sync."
+            echo "FIREBASE_MODE=LOCAL_FALLBACK" >> "$GITHUB_ENV"
             cat << 'EOF' > app/google-services.json
           {
             "project_info": {
@@ -105,7 +152,9 @@ jobs:
       - name: Build Debug APK
         run: |
           ./gradlew :app:assembleDebug
-          sha256sum app/build/outputs/apk/debug/app-debug.apk
+          APK_SHA256=$(sha256sum app/build/outputs/apk/debug/app-debug.apk | awk '{print $1}')
+          echo "APK SHA-256: $APK_SHA256"
+          echo "APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
 
       - name: Upload Bagla Parivar APK
         uses: actions/upload-artifact@v4
@@ -120,6 +169,11 @@ jobs:
         with:
           tag_name: v1.1.0-build-${{ github.run_number }}
           name: Bagla Parivar v1.1.0 (Build ${{ github.run_number }})
-          body: "બગલા પરિવાર (BAGLA PARIVAR) v1.1.0 Android APK — SARTHI AI અપગ્રેડ, ઓટોમેટિક વંશવૃક્ષ અને પેઢી ગણતરી, સંપૂર્ણ સભ્ય અને પરિવાર પ્રોફાઇલ, એડમિન ડેશબોર્ડ અને સુધારેલ APK અપડેટ પોર્ટલ."
+          body: |
+            બગલા પરિવાર (BAGLA PARIVAR) v1.1.0 Android APK
+            - Firebase / SARTHI AI Status: ${{ env.FIREBASE_MODE }}
+            - Signing Key Status: ${{ env.KEYSTORE_MODE }}
+            - Signing SHA-1: `${{ env.SIGNING_SHA1 }}`
+            - APK SHA-256: `${{ env.APK_SHA256 }}`
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: false
