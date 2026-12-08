@@ -1,0 +1,321 @@
+package com.example.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.AppBuild
+import com.example.data.AppLanguage
+import com.example.data.AppRelease
+import com.example.data.FamilyEvent
+import com.example.data.FamilyMember
+import com.example.data.FamilyRepository
+import com.example.data.GalleryItem
+import com.example.data.ReleaseRepository
+import com.example.data.UiState
+import com.example.data.UpdateCheckResult
+import com.example.data.UserProfile
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class BaglaViewModel(
+    private val familyRepository: FamilyRepository,
+    private val releaseRepository: ReleaseRepository,
+    val currentUserId: String,
+    val currentUserName: String,
+    val currentUserEmail: String?
+) : ViewModel() {
+
+    private fun <T> Flow<T>.toUiState(tag: String, fallbackError: String): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(tag, fallbackError, rootError)
+                emit(UiState.Error(rootError.message ?: fallbackError))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+
+    private val _isAdmin = MutableStateFlow(releaseRepository.isBootstrappedAdmin())
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    private val _language = MutableStateFlow(AppLanguage.GUJARATI)
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+
+    val userProfileState: StateFlow<UiState<UserProfile?>> =
+        familyRepository.observeUserProfile(currentUserId)
+            .toUiState(TAG, "Failed to load user profile")
+
+    val membersState: StateFlow<UiState<List<FamilyMember>>> =
+        familyRepository.observeFamilyMembers(currentUserId)
+            .toUiState(TAG, "Failed to load family members")
+
+    val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
+        familyRepository.observeFamilyEvents(currentUserId)
+            .toUiState(TAG, "Failed to load family events")
+
+    val galleryState: StateFlow<UiState<List<GalleryItem>>> =
+        familyRepository.observeGalleryItems(currentUserId)
+            .toUiState(TAG, "Failed to load family gallery")
+
+    val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =
+        releaseRepository.observePublishedReleases(currentUserId)
+            .toUiState(TAG, "Failed to load published APK releases")
+
+    val adminReleasesState: StateFlow<UiState<List<AppRelease>>> =
+        releaseRepository.observeAdminReleases(currentUserId)
+            .toUiState(TAG, "Failed to load admin releases")
+
+    val adminBuildsState: StateFlow<UiState<List<AppBuild>>> =
+        releaseRepository.observeAdminBuilds(currentUserId)
+            .toUiState(TAG, "Failed to load build history")
+
+    val updateCheckResult: StateFlow<UpdateCheckResult> =
+        publishedReleasesState.map { state ->
+            val releases = (state as? UiState.Success)?.data.orEmpty()
+            ReleaseRepository.evaluateUpdate(
+                installedVersionName = BuildConfig.VERSION_NAME,
+                installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                publishedReleases = releases
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UpdateCheckResult(
+                installedVersionName = BuildConfig.VERSION_NAME,
+                installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                latestRelease = null,
+                updateAvailable = false,
+                mandatoryUpdate = false
+            )
+        )
+
+    val allBranches: StateFlow<List<String>> = membersState.map { state ->
+        val members = (state as? UiState.Success)?.data.orEmpty()
+        members.map { it.branchName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val pendingMembersCount: StateFlow<Int> = membersState.map { state ->
+        (state as? UiState.Success)?.data?.count { it.approvalStatus == "PENDING" } ?: 0
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
+
+    init {
+        viewModelScope.launch {
+            familyRepository.ensureUserProfile(currentUserId, currentUserName, currentUserEmail)
+            _isAdmin.value = releaseRepository.checkIsAdmin(currentUserId)
+        }
+        viewModelScope.launch {
+            userProfileState.collect { state ->
+                val pref = (state as? UiState.Success)?.data?.preferredLanguage
+                if (pref != null) {
+                    _language.value = AppLanguage.fromCode(pref)
+                }
+            }
+        }
+    }
+
+    fun toggleLanguage() {
+        val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
+        _language.value = next
+        viewModelScope.launch {
+            familyRepository.updatePreferredLanguage(currentUserId, next)
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _updateDismissed.value = true
+    }
+
+    fun recheckUpdates() {
+        _updateDismissed.value = false
+        val result = updateCheckResult.value
+        _statusBanner.value = if (result.updateAvailable && result.latestRelease != null) {
+            if (_language.value == AppLanguage.GUJARATI) {
+                "નવું વર્ઝન v${result.latestRelease.versionName} ઉપલબ્ધ છે!"
+            } else {
+                "New version v${result.latestRelease.versionName} is available!"
+            }
+        } else {
+            if (_language.value == AppLanguage.GUJARATI) {
+                "તમારી એપ અપ-ટુ-ડેટ છે (v${result.installedVersionName})."
+            } else {
+                "Your app is up to date (v${result.installedVersionName})."
+            }
+        }
+    }
+
+    fun clearStatusBanner() {
+        _statusBanner.value = null
+    }
+
+    fun saveMember(member: FamilyMember, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            val result = familyRepository.saveFamilyMember(currentUserId, member)
+            result.onSuccess {
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "સભ્યની માહિતી સુરક્ષિત રીતે સેવ થઈ ગઈ."
+                } else {
+                    "Family member saved successfully."
+                }
+                onSuccess()
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to save member"
+            }
+        }
+    }
+
+    fun approveMember(memberId: String, status: String) {
+        viewModelScope.launch {
+            familyRepository.updateMemberApproval(currentUserId, memberId, status)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "સભ્યનું સ્ટેટસ અપડેટ થયું ($status)."
+                    } else {
+                        "Member status updated ($status)."
+                    }
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Update failed" }
+        }
+    }
+
+    fun deleteMember(memberId: String) {
+        viewModelScope.launch {
+            familyRepository.deleteFamilyMember(currentUserId, memberId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Delete failed" }
+        }
+    }
+
+    fun saveEvent(event: FamilyEvent, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            familyRepository.saveFamilyEvent(currentUserId, event)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "પ્રસંગ / સૂચના સેવ થઈ ગઈ."
+                    } else {
+                        "Event saved successfully."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save event" }
+        }
+    }
+
+    fun deleteEvent(eventId: String) {
+        viewModelScope.launch {
+            familyRepository.deleteFamilyEvent(currentUserId, eventId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete event" }
+        }
+    }
+
+    fun addGalleryPhoto(item: GalleryItem, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            familyRepository.addGalleryItem(currentUserId, item)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "ફોટો ગેલેરીમાં ઉમેરાયો."
+                    } else {
+                        "Photo added to family gallery."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to add photo" }
+        }
+    }
+
+    fun deleteGalleryPhoto(itemId: String) {
+        viewModelScope.launch {
+            familyRepository.deleteGalleryItem(currentUserId, itemId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete photo" }
+        }
+    }
+
+    fun createAppRelease(release: AppRelease, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            releaseRepository.createRelease(release)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "APK રિલીઝ v${release.versionName} સેવ થઈ ગઈ."
+                    } else {
+                        "APK release v${release.versionName} created."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to create release" }
+        }
+    }
+
+    fun updateReleaseStatus(
+        releaseId: String,
+        newStatus: String,
+        latestRelease: Boolean,
+        minimumSupportedVersionCode: Long
+    ) {
+        viewModelScope.launch {
+            releaseRepository.updateReleaseStatus(
+                releaseId = releaseId,
+                newStatus = newStatus,
+                latestRelease = latestRelease,
+                minimumSupportedVersionCode = minimumSupportedVersionCode
+            ).onSuccess {
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "રિલીઝ સ્ટેટસ $newStatus અપડેટ થયું."
+                } else {
+                    "Release updated to $newStatus."
+                }
+            }.onFailure { _statusBanner.value = it.localizedMessage ?: "Release update failed" }
+        }
+    }
+
+    fun deleteRelease(releaseId: String) {
+        viewModelScope.launch {
+            releaseRepository.deleteRelease(releaseId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete release" }
+        }
+    }
+
+    fun recordBuildLog(build: AppBuild, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            releaseRepository.recordBuildEntry(build)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "બિલ્ડ લોગ રેકોર્ડ થઈ ગયો."
+                    } else {
+                        "Build log entry saved."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to record build" }
+        }
+    }
+
+    private companion object {
+        const val TAG = "BaglaViewModel"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}
