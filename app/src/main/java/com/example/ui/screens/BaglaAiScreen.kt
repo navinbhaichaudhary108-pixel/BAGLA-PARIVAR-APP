@@ -90,9 +90,9 @@ fun BaglaAiScreen(
     }
 
     LaunchedEffect(aiState.messages.size, aiState.streamingText) {
-        val total = aiState.messages.size + if (aiState.streamingText.isNotEmpty()) 1 else 0
+        val total = aiState.messages.size + if (aiState.busy) 1 else 0
         if (total > 0) {
-            listState.animateScrollToItem(total)
+            listState.animateScrollToItem((total - 1).coerceAtLeast(0))
         }
     }
 
@@ -104,7 +104,7 @@ fun BaglaAiScreen(
                 .height(116.dp)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_ai_banner_1796696213528),
+                painter = painterResource(id = R.drawable.img_ai_banner),
                 contentDescription = "BAGLA AI Header",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

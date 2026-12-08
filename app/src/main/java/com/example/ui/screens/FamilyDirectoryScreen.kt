@@ -87,6 +87,7 @@ fun FamilyDirectoryScreen(
     var selectedBranch by remember { mutableStateOf<String?>(null) }
     var viewingMember by remember { mutableStateOf<FamilyMember?>(null) }
     var editingMember by remember { mutableStateOf<FamilyMember?>(null) }
+    var memberPendingDelete by remember { mutableStateOf<FamilyMember?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
     val filteredMembers = remember(members, searchQuery, selectedBloodGroup, selectedBranch) {
@@ -101,7 +102,7 @@ fun FamilyDirectoryScreen(
                 m.branchName.lowercase().contains(q) ||
                 m.phone.contains(q)
             val matchesBlood = selectedBloodGroup == null || m.bloodGroup == selectedBloodGroup
-            val matchesBranch = selectedBranch == null || m.branchName == selectedBranch
+            val matchesBranch = selectedBranch == null || m.branchName.trim() == selectedBranch
             matchesQuery && matchesBlood && matchesBranch
         }
     }
@@ -259,7 +260,7 @@ fun FamilyDirectoryScreen(
             },
             onDelete = {
                 viewingMember = null
-                onDeleteMember(member.id)
+                memberPendingDelete = member
             },
             onShare = {
                 val shareBody = buildString {
@@ -277,6 +278,35 @@ fun FamilyDirectoryScreen(
                     putExtra(Intent.EXTRA_TEXT, shareBody)
                 }
                 runCatching { context.startActivity(Intent.createChooser(shareIntent, "Share Member")) }
+            }
+        )
+    }
+
+    memberPendingDelete?.let { m ->
+        AlertDialog(
+            onDismissRequest = { memberPendingDelete = null },
+            title = { Text(if (isGu) "સભ્ય કાઢી નાખવા છે?" else "Delete Family Member?") },
+            text = {
+                Text(
+                    if (isGu) "શું તમે ખરેખર '${m.displayName(language)}' ને પરિવાર ડિરેક્ટરીમાંથી કાઢી નાખવા માંગો છો?"
+                    else "Are you sure you want to permanently remove '${m.displayName(language)}' from the family directory?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteMember(m.id)
+                        memberPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "કાઢી નાખો" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberPendingDelete = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
             }
         )
     }

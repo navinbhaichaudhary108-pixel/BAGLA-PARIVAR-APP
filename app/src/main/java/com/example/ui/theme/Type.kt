@@ -8,12 +8,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val GujaratiSansFamily = FontFamily(
-    Font(R.font.noto_sans_gujarati, FontWeight.Normal),
-    Font(R.font.noto_sans_gujarati, FontWeight.Medium),
-    Font(R.font.noto_sans_gujarati, FontWeight.SemiBold),
-    Font(R.font.noto_sans_gujarati, FontWeight.Bold)
-)
+// Android ships full Noto Sans Gujarati in the system SansSerif fallback with complete conjuncts and weights.
+val GujaratiSansFamily: FontFamily = FontFamily.SansSerif
 
 val HeritageDisplayFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Normal),

@@ -16,12 +16,29 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
-fun configureAppCheck(context: Context, intent: Intent?) {
-    try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
+/**
+ * Initializes FirebaseApp and installs the appropriate Firebase App Check provider factory.
+ * Returns true if FirebaseApp is available and ready, or false if Firebase initialization failed.
+ */
+fun configureAppCheck(context: Context, intent: Intent?): Boolean {
+    val firebaseReady = try {
+        val app = if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
+        } else {
+            FirebaseApp.getInstance()
         }
+        app != null
+    } catch (t: Throwable) {
+        Log.e(TAG, "FirebaseApp initialization failed", t)
+        false
+    }
 
+    if (!firebaseReady) {
+        Log.e(TAG, "FirebaseApp is not initialized; skipping App Check setup.")
+        return false
+    }
+
+    try {
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
@@ -64,7 +81,9 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 Log.e(TAG, "recaptcha_site_key string resource not found in package.")
             }
         }
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Firebase App Check", e)
+    } catch (t: Throwable) {
+        Log.e(TAG, "Failed to install Firebase App Check provider", t)
     }
+
+    return true
 }

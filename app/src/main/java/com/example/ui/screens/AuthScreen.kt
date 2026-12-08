@@ -54,10 +54,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import com.example.BuildConfig
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.firebase.CrashDiagnostics
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -68,19 +74,26 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var previousCrashLog by remember(context) {
+        mutableStateOf(CrashDiagnostics.readLastCrashReport(context))
+    }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(credentialManager) {
+        if (credentialManager != null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     Box(
@@ -101,7 +114,7 @@ fun AuthScreen(
                     .height(290.dp)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_hero_heritage_1796696214779),
+                    painter = painterResource(id = R.drawable.img_hero_heritage),
                     contentDescription = "બગલા પરિવાર હેરિટેજ બેનર",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -127,10 +140,10 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_bagla_icon_fg),
+                        painter = painterResource(id = R.drawable.img_bagla_family_emblem),
                         contentDescription = "બગલા પરિવાર લોગો",
                         modifier = Modifier
-                            .size(84.dp)
+                            .size(86.dp)
                             .clip(CircleShape)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -199,6 +212,10 @@ fun AuthScreen(
 
                         Button(
                             onClick = {
+                                if (credentialManager == null) {
+                                    errorMessage = "Google Play Services / Credential Manager આ ઉપકરણ પર ઉપલબ્ધ નથી."
+                                    return@Button
+                                }
                                 errorMessage = null
                                 isLoading = true
                                 onGoogleSignInClicked(
@@ -260,6 +277,48 @@ fun AuthScreen(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(12.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+
+                if (!previousCrashLog.isNullOrBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "છેલ્લો ક્રેશ ડાયગ્નોસ્ટિક રિપોર્ટ (Last Crash Log)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = previousCrashLog.orEmpty().take(320),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("CrashReport", previousCrashLog))
+                                    }
+                                ) {
+                                    Text("લોગ કોપી કરો")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        CrashDiagnostics.clearLastCrashReport(context)
+                                        previousCrashLog = null
+                                    }
+                                ) {
+                                    Text("સાફ કરો")
+                                }
                             }
                         }
                     }

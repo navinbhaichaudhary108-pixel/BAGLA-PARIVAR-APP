@@ -62,6 +62,13 @@ import com.example.data.AppLanguage
 import com.example.data.FamilyRepository
 import com.example.data.ReleaseRepository
 import com.example.data.UiState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.firebase.CrashDiagnostics
 import com.example.firebase.configureAppCheck
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
@@ -84,8 +91,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure Firebase App Check with launch intent BEFORE setContent, ViewModels, or Firebase calls
-        configureAppCheck(this, intent)
+        // STEP 0: Install non-suppressing crash recorder for on-device diagnostics
+        CrashDiagnostics.install(this)
+
+        // STEP 1: Configure Firebase & App Check with launch intent BEFORE setContent, ViewModels, or Firebase calls
+        val firebaseReady = configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
@@ -98,13 +108,41 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppContent(
-                        darkTheme = darkTheme,
-                        onToggleTheme = { darkTheme = !darkTheme }
-                    )
+                    if (!firebaseReady) {
+                        StartupConfigErrorScreen()
+                    } else {
+                        AppContent(
+                            darkTheme = darkTheme,
+                            onToggleTheme = { darkTheme = !darkTheme }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StartupConfigErrorScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "બગલા પરિવાર • Bagla Parivar",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Firebase સેવા શરૂ થઈ શકી નથી. કૃપા કરીને ઇન્ટરનેટ કનેક્શન અને google-services.json ચકાસીને એપ ફરી ખોલો.\n\nUnable to initialize Firebase backend. Please check network connectivity and app configuration.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -127,14 +165,17 @@ private fun AppContent(
     darkTheme: Boolean,
     onToggleTheme: () -> Unit
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var currentUser by remember {
+        mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull())
+    }
 
     DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth?.addAuthStateListener(listener)
+        onDispose { auth?.removeAuthStateListener(listener) }
     }
 
     val user = currentUser

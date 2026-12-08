@@ -121,17 +121,24 @@ object RelationshipFinder {
             listOf(EdgeType.CHILD, EdgeType.CHILD) ->
                 (if (target.gender == "FEMALE") "પૌત્રી / દોહિત્રી" else "પૌત્ર / દોહિત્ર") to
                     (if (target.gender == "FEMALE") "Granddaughter" else "Grandson")
-            listOf(EdgeType.FATHER, EdgeType.FATHER, EdgeType.CHILD) ->
+            listOf(EdgeType.FATHER, EdgeType.FATHER, EdgeType.CHILD),
+            listOf(EdgeType.FATHER, EdgeType.MOTHER, EdgeType.CHILD) ->
                 (if (target.gender == "FEMALE") "ફોઈ" else "કાકા / મોટા પપ્પા") to
                     (if (target.gender == "FEMALE") "Paternal Aunt" else "Paternal Uncle")
-            listOf(EdgeType.MOTHER, EdgeType.FATHER, EdgeType.CHILD) ->
+            listOf(EdgeType.MOTHER, EdgeType.FATHER, EdgeType.CHILD),
+            listOf(EdgeType.MOTHER, EdgeType.MOTHER, EdgeType.CHILD) ->
                 (if (target.gender == "FEMALE") "માસી" else "મામા") to
                     (if (target.gender == "FEMALE") "Maternal Aunt" else "Maternal Uncle")
-            listOf(EdgeType.FATHER, EdgeType.CHILD, EdgeType.CHILD) ->
+            listOf(EdgeType.FATHER, EdgeType.CHILD, EdgeType.CHILD),
+            listOf(EdgeType.MOTHER, EdgeType.CHILD, EdgeType.CHILD) ->
                 (if (target.gender == "FEMALE") "ભત્રીજી / ભાણેજ" else "ભત્રીજો / ભાણેજ") to
                     (if (target.gender == "FEMALE") "Niece" else "Nephew")
             listOf(EdgeType.SPOUSE, EdgeType.FATHER) -> "સસરા" to "Father-in-law"
             listOf(EdgeType.SPOUSE, EdgeType.MOTHER) -> "સાસુ" to "Mother-in-law"
+            listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.CHILD),
+            listOf(EdgeType.SPOUSE, EdgeType.MOTHER, EdgeType.CHILD) ->
+                (if (target.gender == "FEMALE") "સાળી / નણંદ" else "સાળો / દિયર / જેઠ") to
+                    (if (target.gender == "FEMALE") "Sister-in-law" else "Brother-in-law")
             listOf(EdgeType.CHILD, EdgeType.SPOUSE) ->
                 (if (target.gender == "FEMALE") "પુત્રવધૂ" else "જમાઈ") to
                     (if (target.gender == "FEMALE") "Daughter-in-law" else "Son-in-law")

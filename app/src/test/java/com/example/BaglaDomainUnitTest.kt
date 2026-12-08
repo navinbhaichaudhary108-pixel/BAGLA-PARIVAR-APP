@@ -1,0 +1,320 @@
+package com.example
+
+import com.example.data.AppLanguage
+import com.example.data.AppRelease
+import com.example.data.FamilyEvent
+import com.example.data.FamilyMember
+import com.example.data.ReleaseRepository
+import com.example.domain.FamilyInsightsHelper
+import com.example.domain.RelationshipFinder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BaglaDomainUnitTest {
+
+    private fun buildSampleFamily(): List<FamilyMember> = listOf(
+        FamilyMember(
+            id = "gf_p",
+            fullName = "Rameshbhai Bagla",
+            gujaratiName = "રમેશભાઈ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 1,
+            gender = "MALE",
+            spouseId = "gm_p"
+        ),
+        FamilyMember(
+            id = "gm_p",
+            fullName = "Shantaben Bagla",
+            gujaratiName = "શાંતાબેન બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 1,
+            gender = "FEMALE",
+            spouseId = "gf_p"
+        ),
+        FamilyMember(
+            id = "father",
+            fullName = "Maheshbhai Bagla",
+            gujaratiName = "મહેશભાઈ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 2,
+            gender = "MALE",
+            fatherId = "gf_p",
+            motherId = "gm_p",
+            spouseId = "mother"
+        ),
+        FamilyMember(
+            id = "mother",
+            fullName = "Gitaben Bagla",
+            gujaratiName = "ગીતાબેન બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 2,
+            gender = "FEMALE",
+            fatherId = "gf_m",
+            motherId = "gm_m",
+            spouseId = "father"
+        ),
+        FamilyMember(
+            id = "gf_m",
+            fullName = "Kishorbhai",
+            gujaratiName = "કિશોરભાઈ",
+            branchName = "મામા પક્ષ",
+            generation = 1,
+            gender = "MALE",
+            spouseId = "gm_m"
+        ),
+        FamilyMember(
+            id = "gm_m",
+            fullName = "Kavitaben",
+            gujaratiName = "કવિતાબેન",
+            branchName = "મામા પક્ષ",
+            generation = 1,
+            gender = "FEMALE",
+            spouseId = "gf_m"
+        ),
+        FamilyMember(
+            id = "uncle_p",
+            fullName = "Sureshbhai Bagla",
+            gujaratiName = "સુરેશભાઈ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 2,
+            gender = "MALE",
+            motherId = "gm_p" // Only linked via grandmother to verify MOTHER edge path
+        ),
+        FamilyMember(
+            id = "aunt_m",
+            fullName = "Meenaben",
+            gujaratiName = "મીનાબેન",
+            branchName = "મામા પક્ષ",
+            generation = 2,
+            gender = "FEMALE",
+            motherId = "gm_m" // Only linked via maternal grandmother
+        ),
+        FamilyMember(
+            id = "me",
+            fullName = "Navinbhai Bagla",
+            gujaratiName = "નવીનભાઈ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 3,
+            gender = "MALE",
+            fatherId = "father",
+            motherId = "mother",
+            spouseId = "wife",
+            bloodGroup = "B+",
+            birthDate = "1995-08-15",
+            anniversaryDate = "2020-12-01",
+            city = "Surat"
+        ),
+        FamilyMember(
+            id = "sister",
+            fullName = "Priyaben Bagla",
+            gujaratiName = "પ્રિયાબેન બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 3,
+            gender = "FEMALE",
+            fatherId = "father",
+            motherId = "mother"
+        ),
+        FamilyMember(
+            id = "niece",
+            fullName = "Diya",
+            gujaratiName = "દિયા",
+            branchName = "મુખ્ય શાખા",
+            generation = 4,
+            gender = "FEMALE",
+            motherId = "sister"
+        ),
+        FamilyMember(
+            id = "wife",
+            fullName = "Kajalben Bagla",
+            gujaratiName = "કાજલબેન બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 3,
+            gender = "FEMALE",
+            fatherId = "fil",
+            spouseId = "me"
+        ),
+        FamilyMember(
+            id = "fil",
+            fullName = "Prakashbhai",
+            gujaratiName = "પ્રકાશભાઈ",
+            branchName = "સાસરી પક્ષ",
+            generation = 2,
+            gender = "MALE"
+        ),
+        FamilyMember(
+            id = "bil",
+            fullName = "Jayeshbhai",
+            gujaratiName = "જયેશભાઈ",
+            branchName = "સાસરી પક્ષ",
+            generation = 3,
+            gender = "MALE",
+            fatherId = "fil"
+        ),
+        FamilyMember(
+            id = "cousin",
+            fullName = "Aarav Bagla",
+            gujaratiName = "આરવ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 3,
+            gender = "MALE",
+            fatherId = "uncle_p"
+        ),
+        FamilyMember(
+            id = "unlinked_same_branch",
+            fullName = "Harishbhai Bagla",
+            gujaratiName = "હરીશભાઈ બગલા",
+            branchName = "મુખ્ય શાખા",
+            generation = 2,
+            gender = "MALE"
+        ),
+        FamilyMember(
+            id = "unlinked_other",
+            fullName = "Other Member",
+            gujaratiName = "અન્ય સભ્ય",
+            branchName = "અન્ય શાખા",
+            generation = 2,
+            gender = "MALE"
+        )
+    )
+
+    @Test
+    fun relationshipFinder_directAndExtendedKinship() {
+        val family = buildSampleFamily()
+
+        assertEquals(
+            "Same Person",
+            RelationshipFinder.findRelationship(family, "me", "me", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Wife (Spouse)",
+            RelationshipFinder.findRelationship(family, "me", "wife", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Father",
+            RelationshipFinder.findRelationship(family, "me", "father", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Sister",
+            RelationshipFinder.findRelationship(family, "me", "sister", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Paternal Grandfather",
+            RelationshipFinder.findRelationship(family, "me", "gf_p", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Paternal Uncle",
+            RelationshipFinder.findRelationship(family, "me", "uncle_p", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Maternal Aunt",
+            RelationshipFinder.findRelationship(family, "me", "aunt_m", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Niece",
+            RelationshipFinder.findRelationship(family, "me", "niece", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Father-in-law",
+            RelationshipFinder.findRelationship(family, "me", "fil", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Brother-in-law",
+            RelationshipFinder.findRelationship(family, "me", "bil", AppLanguage.ENGLISH).englishTitle
+        )
+        assertEquals(
+            "Cousin",
+            RelationshipFinder.findRelationship(family, "me", "cousin", AppLanguage.ENGLISH).englishTitle
+        )
+        assertTrue(
+            RelationshipFinder.findRelationship(family, "me", "unlinked_same_branch", AppLanguage.ENGLISH)
+                .englishTitle.contains("Same Family Branch")
+        )
+        assertEquals(
+            "No direct tree link yet",
+            RelationshipFinder.findRelationship(family, "me", "unlinked_other", AppLanguage.ENGLISH).englishTitle
+        )
+    }
+
+    @Test
+    fun familyInsights_bloodCompatibilityAndDates() {
+        assertEquals(listOf("O-"), FamilyInsightsHelper.compatibleDonorGroups("O-"))
+        assertEquals(8, FamilyInsightsHelper.compatibleDonorGroups("AB+").size)
+        assertEquals(listOf("B+", "B-", "O+", "O-"), FamilyInsightsHelper.compatibleDonorGroups("B+"))
+        assertTrue(FamilyInsightsHelper.compatibleDonorGroups("UNKNOWN").isEmpty())
+
+        assertNotNull(FamilyInsightsHelper.daysUntilNextAnnualDate("1995-08-15"))
+        assertNotNull(FamilyInsightsHelper.daysUntilNextAnnualDate("12-25"))
+        assertNull(FamilyInsightsHelper.daysUntilNextAnnualDate("invalid-date"))
+        assertNull(FamilyInsightsHelper.daysUntilNextAnnualDate("2020-13-40"))
+
+        val family = buildSampleFamily()
+        val celebrations = FamilyInsightsHelper.upcomingCelebrations(family)
+        assertEquals(2, celebrations.size)
+        assertTrue(celebrations[0].daysRemaining <= celebrations[1].daysRemaining)
+
+        val reportGu = FamilyInsightsHelper.buildDirectoryExportReport(family, AppLanguage.GUJARATI)
+        assertTrue(reportGu.contains("બગલા પરિવાર"))
+        assertTrue(reportGu.contains("નવીનભાઈ બગલા"))
+    }
+
+    @Test
+    fun releaseRepository_evaluateUpdateRules() {
+        val draftV3 = AppRelease(
+            id = "r3",
+            versionName = "1.2.0",
+            versionCode = 3L,
+            releaseStatus = "DRAFT",
+            latestRelease = true,
+            minimumSupportedVersionCode = 3L
+        )
+        val publishedV2 = AppRelease(
+            id = "r2",
+            versionName = "1.0.1",
+            versionCode = 2L,
+            releaseStatus = "PUBLISHED",
+            latestRelease = true,
+            minimumSupportedVersionCode = 1L
+        )
+        val mandatoryV4 = AppRelease(
+            id = "r4",
+            versionName = "2.0.0",
+            versionCode = 4L,
+            releaseStatus = "PUBLISHED",
+            latestRelease = true,
+            minimumSupportedVersionCode = 3L
+        )
+
+        val optionalCheck = ReleaseRepository.evaluateUpdate("1.0.0", 1L, listOf(draftV3, publishedV2))
+        assertTrue(optionalCheck.updateAvailable)
+        assertFalse(optionalCheck.mandatoryUpdate)
+        assertEquals("1.0.1", optionalCheck.latestRelease?.versionName)
+
+        val upToDateCheck = ReleaseRepository.evaluateUpdate("1.0.1", 2L, listOf(draftV3, publishedV2))
+        assertFalse(upToDateCheck.updateAvailable)
+        assertFalse(upToDateCheck.mandatoryUpdate)
+
+        val mandatoryCheck = ReleaseRepository.evaluateUpdate("1.0.1", 2L, listOf(publishedV2, mandatoryV4))
+        assertTrue(mandatoryCheck.updateAvailable)
+        assertTrue(mandatoryCheck.mandatoryUpdate)
+        assertEquals("2.0.0", mandatoryCheck.latestRelease?.versionName)
+    }
+
+    @Test
+    fun models_languageFallbacksWork() {
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.fromCode(null))
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.fromCode("unknown"))
+        assertEquals(AppLanguage.ENGLISH, AppLanguage.fromCode("en"))
+
+        val member = FamilyMember(fullName = "Test Name", gujaratiName = "")
+        assertEquals("Test Name", member.displayName(AppLanguage.GUJARATI))
+        assertEquals("Test Name", member.displayName(AppLanguage.ENGLISH))
+
+        val event = FamilyEvent(title = "", gujaratiTitle = "સ્નેહમિલન")
+        assertEquals("સ્નેહમિલન", event.displayTitle(AppLanguage.ENGLISH))
+        assertEquals("સ્નેહમિલન", event.displayTitle(AppLanguage.GUJARATI))
+    }
+}

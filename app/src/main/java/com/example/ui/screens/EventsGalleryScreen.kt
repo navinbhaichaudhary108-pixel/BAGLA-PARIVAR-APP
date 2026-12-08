@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -85,6 +90,8 @@ fun EventsGalleryScreen(
     var activeSection by remember { mutableStateOf(0) } // 0 = Events/Notices, 1 = Gallery
     var showAddEventDialog by remember { mutableStateOf(false) }
     var pendingPhotoUri by remember { mutableStateOf<String?>(null) }
+    var eventPendingDelete by remember { mutableStateOf<FamilyEvent?>(null) }
+    var photoPendingDelete by remember { mutableStateOf<GalleryItem?>(null) }
 
     // Zero-permission Android Photo Picker (Google Play Policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -101,7 +108,7 @@ fun EventsGalleryScreen(
         }
     }
 
-    val memberCelebrations = remember(members) {
+    val memberCelebrations = remember(members, language) {
         buildList {
             members.forEach { m ->
                 if (m.birthDate.isNotBlank()) {
@@ -257,7 +264,7 @@ fun EventsGalleryScreen(
                                             }) {
                                                 Icon(Icons.Filled.Share, contentDescription = "Share Event")
                                             }
-                                            IconButton(onClick = { onDeleteEvent(event.id) }) {
+                                            IconButton(onClick = { eventPendingDelete = event }) {
                                                 Icon(Icons.Filled.Delete, contentDescription = "Delete Event", tint = MaterialTheme.colorScheme.error)
                                             }
                                         }
@@ -352,7 +359,7 @@ fun EventsGalleryScreen(
                                                 Text(photo.notes, style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
-                                        IconButton(onClick = { onDeleteGalleryItem(photo.id) }) {
+                                        IconButton(onClick = { photoPendingDelete = photo }) {
                                             Icon(Icons.Filled.Delete, contentDescription = "Delete Photo", tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
@@ -408,6 +415,64 @@ fun EventsGalleryScreen(
             }
         )
     }
+
+    eventPendingDelete?.let { ev ->
+        AlertDialog(
+            onDismissRequest = { eventPendingDelete = null },
+            title = { Text(if (isGu) "પ્રસંગ કાઢી નાખવો છે?" else "Delete Event?") },
+            text = {
+                Text(
+                    if (isGu) "શું તમે ખરેખર '${ev.displayTitle(language)}' કાઢી નાખવા માંગો છો?"
+                    else "Are you sure you want to permanently delete '${ev.displayTitle(language)}'?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteEvent(ev.id)
+                        eventPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "કાઢી નાખો" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { eventPendingDelete = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
+
+    photoPendingDelete?.let { photo ->
+        AlertDialog(
+            onDismissRequest = { photoPendingDelete = null },
+            title = { Text(if (isGu) "ફોટો કાઢી નાખવો છે?" else "Delete Photo?") },
+            text = {
+                Text(
+                    if (isGu) "શું તમે ખરેખર '${photo.title}' ગેલેરીમાંથી કાઢી નાખવા માંગો છો?"
+                    else "Are you sure you want to permanently remove '${photo.title}' from the gallery?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteGalleryItem(photo.id)
+                        photoPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "કાઢી નાખો" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { photoPendingDelete = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -418,10 +483,11 @@ private fun AddEventDialog(
     onSave: (FamilyEvent) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     var title by remember { mutableStateOf("") }
     var gujaratiTitle by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("EVENT") }
-    var eventDate by remember { mutableStateOf("2026-12-25") }
+    var eventDate by remember { mutableStateOf(today) }
     var location by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var catExpanded by remember { mutableStateOf(false) }
@@ -430,7 +496,12 @@ private fun AddEventDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isGu) "નવો પ્રસંગ / સૂચના ઉમેરો" else "Add Family Event / Notice") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = gujaratiTitle,
                     onValueChange = { gujaratiTitle = it },
@@ -526,16 +597,22 @@ private fun AddPhotoDetailsDialog(
     onSave: (GalleryItem) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     var title by remember { mutableStateOf("") }
     var album by remember { mutableStateOf(if (isGu) "પરિવાર સ્નેહ મિલન" else "Family Gathering") }
-    var date by remember { mutableStateOf("2026-12-07") }
+    var date by remember { mutableStateOf(today) }
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isGu) "ફોટો વિગત ઉમેરો" else "Add Photo Details") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 AsyncImage(
                     model = photoUri,
                     contentDescription = "Selected preview",

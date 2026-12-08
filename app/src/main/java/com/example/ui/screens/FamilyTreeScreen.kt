@@ -63,13 +63,23 @@ fun FamilyTreeScreen(
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var selectedBranch by remember { mutableStateOf<String?>(null) }
-    var fromMemberId by remember(members) { mutableStateOf(members.firstOrNull()?.id.orEmpty()) }
-    var toMemberId by remember(members) { mutableStateOf(members.getOrNull(1)?.id ?: members.firstOrNull()?.id.orEmpty()) }
+    var fromMemberId by remember { mutableStateOf("") }
+    var toMemberId by remember { mutableStateOf("") }
     var fromExpanded by remember { mutableStateOf(false) }
     var toExpanded by remember { mutableStateOf(false) }
     var inspectedMember by remember { mutableStateOf<FamilyMember?>(null) }
 
     val byId = remember(members) { members.associateBy { it.id } }
+
+    androidx.compose.runtime.LaunchedEffect(members) {
+        if (fromMemberId.isBlank() || !byId.containsKey(fromMemberId)) {
+            fromMemberId = members.firstOrNull()?.id.orEmpty()
+        }
+        if (toMemberId.isBlank() || !byId.containsKey(toMemberId)) {
+            toMemberId = members.firstOrNull { it.id != fromMemberId }?.id ?: fromMemberId
+        }
+    }
+
     val childrenByParent = remember(members) {
         val map = mutableMapOf<String, MutableList<FamilyMember>>()
         members.forEach { child ->
@@ -83,7 +93,7 @@ fun FamilyTreeScreen(
         map
     }
     val filteredMembers = remember(members, selectedBranch) {
-        if (selectedBranch == null) members else members.filter { it.branchName == selectedBranch }
+        if (selectedBranch == null) members else members.filter { it.branchName.trim() == selectedBranch }
     }
     val generations = remember(filteredMembers) {
         filteredMembers.groupBy { it.generation }.toSortedMap()

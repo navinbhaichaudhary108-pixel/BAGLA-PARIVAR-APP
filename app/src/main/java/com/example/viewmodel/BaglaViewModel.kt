@@ -17,17 +17,20 @@ import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BaglaViewModel(
     private val familyRepository: FamilyRepository,
     private val releaseRepository: ReleaseRepository,
@@ -86,12 +89,14 @@ class BaglaViewModel(
             .toUiState(TAG, "Failed to load published APK releases")
 
     val adminReleasesState: StateFlow<UiState<List<AppRelease>>> =
-        releaseRepository.observeAdminReleases(currentUserId)
-            .toUiState(TAG, "Failed to load admin releases")
+        isAdmin.flatMapLatest { admin ->
+            if (admin) releaseRepository.observeAdminReleases(currentUserId) else flowOf(emptyList())
+        }.toUiState(TAG, "Failed to load admin releases")
 
     val adminBuildsState: StateFlow<UiState<List<AppBuild>>> =
-        releaseRepository.observeAdminBuilds(currentUserId)
-            .toUiState(TAG, "Failed to load build history")
+        isAdmin.flatMapLatest { admin ->
+            if (admin) releaseRepository.observeAdminBuilds(currentUserId) else flowOf(emptyList())
+        }.toUiState(TAG, "Failed to load build history")
 
     val updateCheckResult: StateFlow<UpdateCheckResult> =
         publishedReleasesState.map { state ->

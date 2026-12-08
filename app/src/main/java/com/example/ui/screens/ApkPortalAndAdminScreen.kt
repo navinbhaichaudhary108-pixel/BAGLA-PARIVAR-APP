@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -102,6 +103,7 @@ fun ApkPortalAndAdminScreen(
     var activeSection by remember { mutableStateOf(0) } // 0 = Download Portal, 1 = Admin APK Center
     var showRegisterReleaseDialog by remember { mutableStateOf(false) }
     var showRecordBuildDialog by remember { mutableStateOf(false) }
+    var releasePendingDelete by remember { mutableStateOf<AppRelease?>(null) }
 
     val latestPublished = updateResult.latestRelease
     val pendingMembers = remember(members) { members.filter { it.approvalStatus == "PENDING" } }
@@ -136,8 +138,8 @@ fun ApkPortalAndAdminScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_bagla_icon_fg),
-                                contentDescription = "Bagla Parivar Icon",
+                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                contentDescription = "Bagla Parivar Emblem",
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
@@ -371,8 +373,11 @@ fun ApkPortalAndAdminScreen(
 
                             Button(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(latestPublished.apkUrl))
-                                    runCatching { context.startActivity(intent) }
+                                    val safeUrl = latestPublished.apkUrl.trim()
+                                    if (safeUrl.startsWith("https://")) {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+                                        runCatching { context.startActivity(intent) }
+                                    }
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -578,7 +583,7 @@ fun ApkPortalAndAdminScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                IconButton(onClick = { onDeleteRelease(rel.id) }) {
+                                IconButton(onClick = { releasePendingDelete = rel }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "Delete Release", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
@@ -605,8 +610,11 @@ fun ApkPortalAndAdminScreen(
                                     }
                                 }
                                 TextButton(onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rel.apkUrl))
-                                    runCatching { context.startActivity(intent) }
+                                    val safeUrl = rel.apkUrl.trim()
+                                    if (safeUrl.startsWith("https://")) {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+                                        runCatching { context.startActivity(intent) }
+                                    }
                                 }) {
                                     Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -709,6 +717,35 @@ fun ApkPortalAndAdminScreen(
             onDismiss = { showRecordBuildDialog = false },
             onRecord = { b ->
                 onRecordBuild(b) { showRecordBuildDialog = false }
+            }
+        )
+    }
+
+    releasePendingDelete?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { releasePendingDelete = null },
+            title = { Text(if (isGu) "રિલીઝ કાઢી નાખવી છે?" else "Delete APK Release?") },
+            text = {
+                Text(
+                    if (isGu) "શું તમે ખરેખર v${rel.versionName} રિલીઝ કાઢી નાખવા માંગો છો?"
+                    else "Are you sure you want to permanently delete release v${rel.versionName}?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteRelease(rel.id)
+                        releasePendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "કાઢી નાખો" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { releasePendingDelete = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
             }
         )
     }

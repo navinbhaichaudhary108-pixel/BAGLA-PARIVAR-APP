@@ -259,8 +259,11 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         showUpdateDialog = false
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rel.apkUrl))
-                        runCatching { context.startActivity(intent) }
+                        val safeUrl = rel.apkUrl.trim()
+                        if (safeUrl.startsWith("https://")) {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
+                            runCatching { context.startActivity(intent) }
+                        }
                     }
                 ) {
                     Text(if (isGu) "હમણાં અપડેટ કરો" else "Update Now")
@@ -297,7 +300,7 @@ fun HomeScreen(
                         .height(210.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_hero_heritage_1796696214779),
+                        painter = painterResource(id = R.drawable.img_hero_heritage),
                         contentDescription = "બગલા પરિવાર",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
@@ -330,8 +333,8 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Image(
-                                    painter = painterResource(id = R.drawable.img_bagla_icon_fg),
-                                    contentDescription = "Logo",
+                                    painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                    contentDescription = "બગલા પરિવાર લોગો",
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
