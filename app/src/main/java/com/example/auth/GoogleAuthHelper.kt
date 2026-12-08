@@ -9,6 +9,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -29,6 +31,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 const val BOOTSTRAPPED_ADMIN_EMAIL = "navinbhaichaudhary108@gmail.com"
+
+private fun isInvalidClientId(clientId: String): Boolean =
+    clientId.isBlank() ||
+        clientId.contains("dummy", ignoreCase = true) ||
+        clientId.startsWith("123456789000-")
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -64,7 +71,7 @@ fun attemptAutoSignIn(
     } catch (_: Exception) {
         ""
     }
-    if (clientId.isBlank()) {
+    if (isInvalidClientId(clientId)) {
         onUnauthenticated()
         return
     }
@@ -109,8 +116,8 @@ fun onGoogleSignInClicked(
     } catch (_: Exception) {
         ""
     }
-    if (clientId.isBlank()) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+    if (isInvalidClientId(clientId)) {
+        onAuthError("Google Sign-In સેટઅપ અમાન્ય છે (default_web_client_id ખોટું અથવા dummy છે). કૃપા કરીને સાચા google-services.json સાથે APK બનાવો.")
         return
     }
     val activity = context.findActivity()
@@ -130,16 +137,22 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type")
+                onAuthError("અમાન્ય Google ઓળખપત્ર મળ્યું. ફરી પ્રયાસ કરો.")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.e("Auth", "No Google account available for sign-in", e)
+            onAuthError("ફોનમાં કોઈ Google એકાઉન્ટ મળ્યું નથી અથવા SHA-1 કી મેચ થતી નથી. કૃપા કરીને ફોન Settings માં Google એકાઉન્ટ ચકાસો.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Google Sign-In CredentialException (${e.type})", e)
+            onAuthError("Google Sign-In નિષ્ફળ: ${e.errorMessage ?: e.localizedMessage ?: e.type}")
         } catch (t: Throwable) {
             Log.e("Auth", "Google Sign-In failed", t)
-            onAuthError(t.localizedMessage ?: "Sign in failed")
+            onAuthError("Google Sign-In એરર: ${t.localizedMessage ?: t.javaClass.simpleName}")
         }
     }
 }

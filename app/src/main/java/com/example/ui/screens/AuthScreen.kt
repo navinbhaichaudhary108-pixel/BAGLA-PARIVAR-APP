@@ -70,7 +70,8 @@ import com.example.ui.theme.RoyalMaroon
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueWithoutGmail: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -264,6 +265,30 @@ fun AuthScreen(
                                 )
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = onContinueWithoutGmail,
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("continue_without_gmail_button"),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                text = "Gmail વગર એપ ખોલો (લોકલ મોડ) / Continue without Gmail",
+                                style = MaterialTheme.typography.labelLarge,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Text(
+                            text = "લોકલ મોડમાં તમારી માહિતી સીધી આ ફોનમાં સુરક્ષિત રહેશે. ક્લાઉડ સિંક માટે તમે ગમે ત્યારે Google લોગિન કરી શકો છો.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         if (!errorMessage.isNullOrBlank()) {
                             Surface(

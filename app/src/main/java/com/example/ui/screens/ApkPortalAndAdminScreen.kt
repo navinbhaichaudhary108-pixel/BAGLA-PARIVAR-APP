@@ -94,7 +94,8 @@ fun ApkPortalAndAdminScreen(
     onDeleteRelease: (String) -> Unit,
     onRecordBuild: (AppBuild, () -> Unit) -> Unit,
     onApproveMember: (String, String) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    isLocalMode: Boolean = false
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -147,15 +148,19 @@ fun ApkPortalAndAdminScreen(
                             Column {
                                 Text(userName, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = userEmail ?: "Google Account",
+                                    text = if (isLocalMode) {
+                                        if (isGu) "લોકલ મોડ (Gmail વગર — ફોન સ્ટોરેજ)" else "Local Mode (No Gmail — On-Device)"
+                                    } else {
+                                        userEmail ?: "Google Account"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = if (isAdmin) {
-                                        if (isGu) "ભૂમિકા: સુપર એડમિન / રિલીઝ મેનેજર" else "Role: Super Admin / Release Manager"
-                                    } else {
-                                        if (isGu) "ભૂમિકા: પરિવાર સભ્ય" else "Role: Family Member"
+                                    text = when {
+                                        isLocalMode -> if (isGu) "ભૂમિકા: લોકલ સભ્ય (ઓફલાઇન)" else "Role: Local Member (Offline)"
+                                        isAdmin -> if (isGu) "ભૂમિકા: સુપર એડમિન / રિલીઝ મેનેજર" else "Role: Super Admin / Release Manager"
+                                        else -> if (isGu) "ભૂમિકા: પરિવાર સભ્ય" else "Role: Family Member"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
@@ -172,10 +177,28 @@ fun ApkPortalAndAdminScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = "Sign Out",
-                                    tint = MaterialTheme.colorScheme.error
+                                    contentDescription = if (isLocalMode) "Sign in with Google" else "Sign Out",
+                                    tint = if (isLocalMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                 )
                             }
+                        }
+                    }
+                    if (isLocalMode) {
+                        Button(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_mode_sign_in_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalMaroon,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                if (isGu) "Google વડે લોગિન અને ક્લાઉડ સિંક કરો"
+                                else "Sign in with Google for Cloud Sync"
+                            )
                         }
                     }
 

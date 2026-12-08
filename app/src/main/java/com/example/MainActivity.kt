@@ -58,10 +58,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
+import com.example.data.AppBuild
 import com.example.data.AppLanguage
+import com.example.data.AppRelease
+import com.example.data.FamilyEvent
+import com.example.data.FamilyMember
 import com.example.data.FamilyRepository
+import com.example.data.GalleryItem
+import com.example.data.LocalFamilyStore
 import com.example.data.ReleaseRepository
 import com.example.data.UiState
+import com.example.data.UpdateCheckResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -82,6 +89,7 @@ import com.example.ui.screens.HubSection
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.BaglaAiViewModel
 import com.example.viewmodel.BaglaViewModel
+import com.example.viewmodel.LocalBaglaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -108,41 +116,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (!firebaseReady) {
-                        StartupConfigErrorScreen()
-                    } else {
-                        AppContent(
-                            darkTheme = darkTheme,
-                            onToggleTheme = { darkTheme = !darkTheme }
-                        )
-                    }
+                    AppContent(
+                        firebaseReady = firebaseReady,
+                        darkTheme = darkTheme,
+                        onToggleTheme = { darkTheme = !darkTheme }
+                    )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StartupConfigErrorScreen() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "બગલા પરિવાર • Bagla Parivar",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "Firebase સેવા શરૂ થઈ શકી નથી. કૃપા કરીને ઇન્ટરનેટ કનેક્શન અને google-services.json ચકાસીને એપ ફરી ખોલો.\n\nUnable to initialize Firebase backend. Please check network connectivity and app configuration.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -162,44 +143,148 @@ private enum class MainTab(
 
 @Composable
 private fun AppContent(
+    firebaseReady: Boolean,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit
 ) {
+    val context = LocalContext.current
     var currentUser by remember {
-        mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull())
+        mutableStateOf(
+            if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
+    var localModeActive by remember(context) {
+        mutableStateOf(LocalFamilyStore.isLocalModeEnabled(context))
     }
 
-    DisposableEffect(Unit) {
-        val auth = runCatching { Firebase.auth }.getOrNull()
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose { }
+        } else {
+            val auth = runCatching { Firebase.auth }.getOrNull()
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth?.addAuthStateListener(listener)
+            onDispose { auth?.removeAuthStateListener(listener) }
         }
-        auth?.addAuthStateListener(listener)
-        onDispose { auth?.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-        )
-    } else {
-        val uid = user.uid
-        val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "બગલા સભ્ય"
-        val email = user.email
-        key(uid) {
-            AuthenticatedBaglaApp(
-                currentUserId = uid,
-                userName = displayName,
-                userEmail = email,
-                darkTheme = darkTheme,
-                onToggleTheme = onToggleTheme
+    when {
+        user != null -> {
+            val uid = user.uid
+            val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "બગલા સભ્ય"
+            val email = user.email
+            key(uid) {
+                AuthenticatedBaglaApp(
+                    currentUserId = uid,
+                    userName = displayName,
+                    userEmail = email,
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme
+                )
+            }
+        }
+
+        localModeActive || !firebaseReady -> {
+            key("local_mode") {
+                LocalBaglaApp(
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    onOpenGoogleSignIn = {
+                        LocalFamilyStore.setLocalModeEnabled(context, false)
+                        localModeActive = false
+                    }
+                )
+            }
+        }
+
+        else -> {
+            AuthScreen(
+                onAuthSuccess = {
+                    LocalFamilyStore.setLocalModeEnabled(context, false)
+                    localModeActive = false
+                    currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                },
+                onContinueWithoutGmail = {
+                    LocalFamilyStore.setLocalModeEnabled(context, true)
+                    localModeActive = true
+                }
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocalBaglaApp(
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onOpenGoogleSignIn: () -> Unit
+) {
+    val localViewModel: LocalBaglaViewModel = viewModel(
+        key = "local_bagla_vm",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                LocalBaglaViewModel(LocalFamilyStore(app))
+            }
+        }
+    )
+    val aiViewModel: BaglaAiViewModel = viewModel(
+        key = "ai_local",
+        factory = viewModelFactory {
+            initializer { BaglaAiViewModel() }
+        }
+    )
+
+    val language by localViewModel.language.collectAsStateWithLifecycle()
+    val members by localViewModel.members.collectAsStateWithLifecycle()
+    val events by localViewModel.events.collectAsStateWithLifecycle()
+    val gallery by localViewModel.gallery.collectAsStateWithLifecycle()
+    val branches by localViewModel.allBranches.collectAsStateWithLifecycle()
+    val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
+
+    BaglaAppScaffold(
+        language = language,
+        darkTheme = darkTheme,
+        userName = if (language == AppLanguage.GUJARATI) "બગલા પરિવાર સભ્ય" else "Bagla Parivar Member",
+        userEmail = null,
+        isAdmin = false,
+        isLocalMode = true,
+        members = members,
+        events = events,
+        gallery = gallery,
+        branches = branches,
+        publishedReleases = emptyList(),
+        adminReleases = emptyList(),
+        adminBuilds = emptyList(),
+        updateResult = localViewModel.updateCheckResult,
+        updateDismissed = true,
+        statusBanner = statusBanner,
+        aiViewModel = aiViewModel,
+        onClearStatusBanner = { localViewModel.clearStatusBanner() },
+        onToggleLanguage = { localViewModel.toggleLanguage() },
+        onToggleTheme = onToggleTheme,
+        onDismissUpdate = {},
+        onSaveMember = { m, done -> localViewModel.saveMember(m, done) },
+        onDeleteMember = { id -> localViewModel.deleteMember(id) },
+        onSaveEvent = { ev, done -> localViewModel.saveEvent(ev, done) },
+        onDeleteEvent = { id -> localViewModel.deleteEvent(id) },
+        onAddGalleryItem = { item, done -> localViewModel.addGalleryPhoto(item, done) },
+        onDeleteGalleryItem = { id -> localViewModel.deleteGalleryPhoto(id) },
+        onRecheckUpdates = { localViewModel.showCloudSyncRequiredMessage() },
+        onCreateRelease = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onUpdateReleaseStatus = { _, _, _, _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onDeleteRelease = { _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onRecordBuild = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onApproveMember = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onSignOut = onOpenGoogleSignIn
+    )
+}
+
 @Composable
 private fun AuthenticatedBaglaApp(
     currentUserId: String,
@@ -210,7 +295,9 @@ private fun AuthenticatedBaglaApp(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     val viewModel: BaglaViewModel = viewModel(
         key = currentUserId,
@@ -251,8 +338,6 @@ private fun AuthenticatedBaglaApp(
     val updateResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
     val updateDismissed by viewModel.updateDismissed.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
-    val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
-    val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
 
     val members = (membersState as? UiState.Success)?.data.orEmpty()
     val events = (eventsState as? UiState.Success)?.data.orEmpty()
@@ -260,6 +345,93 @@ private fun AuthenticatedBaglaApp(
     val publishedReleases = (publishedReleasesState as? UiState.Success)?.data.orEmpty()
     val adminReleases = (adminReleasesState as? UiState.Success)?.data.orEmpty()
     val adminBuilds = (adminBuildsState as? UiState.Success)?.data.orEmpty()
+
+    BaglaAppScaffold(
+        language = language,
+        darkTheme = darkTheme,
+        userName = userName,
+        userEmail = userEmail,
+        isAdmin = isAdmin,
+        isLocalMode = false,
+        members = members,
+        events = events,
+        gallery = gallery,
+        branches = branches,
+        publishedReleases = publishedReleases,
+        adminReleases = adminReleases,
+        adminBuilds = adminBuilds,
+        updateResult = updateResult,
+        updateDismissed = updateDismissed,
+        statusBanner = statusBanner,
+        aiViewModel = aiViewModel,
+        onClearStatusBanner = { viewModel.clearStatusBanner() },
+        onToggleLanguage = { viewModel.toggleLanguage() },
+        onToggleTheme = onToggleTheme,
+        onDismissUpdate = { viewModel.dismissUpdateBanner() },
+        onSaveMember = { m, done -> viewModel.saveMember(m, done) },
+        onDeleteMember = { id -> viewModel.deleteMember(id) },
+        onSaveEvent = { ev, done -> viewModel.saveEvent(ev, done) },
+        onDeleteEvent = { id -> viewModel.deleteEvent(id) },
+        onAddGalleryItem = { item, done -> viewModel.addGalleryPhoto(item, done) },
+        onDeleteGalleryItem = { id -> viewModel.deleteGalleryPhoto(id) },
+        onRecheckUpdates = { viewModel.recheckUpdates() },
+        onCreateRelease = { rel, done -> viewModel.createAppRelease(rel, done) },
+        onUpdateReleaseStatus = { id, status, latest, minCode ->
+            viewModel.updateReleaseStatus(id, status, latest, minCode)
+        },
+        onDeleteRelease = { id -> viewModel.deleteRelease(id) },
+        onRecordBuild = { b, done -> viewModel.recordBuildLog(b, done) },
+        onApproveMember = { id, status -> viewModel.approveMember(id, status) },
+        onSignOut = {
+            if (credentialManager != null) {
+                signOutUser(credentialManager = credentialManager, scope = scope)
+            } else {
+                runCatching { Firebase.auth.signOut() }
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BaglaAppScaffold(
+    language: AppLanguage,
+    darkTheme: Boolean,
+    userName: String,
+    userEmail: String?,
+    isAdmin: Boolean,
+    isLocalMode: Boolean,
+    members: List<FamilyMember>,
+    events: List<FamilyEvent>,
+    gallery: List<GalleryItem>,
+    branches: List<String>,
+    publishedReleases: List<AppRelease>,
+    adminReleases: List<AppRelease>,
+    adminBuilds: List<AppBuild>,
+    updateResult: UpdateCheckResult,
+    updateDismissed: Boolean,
+    statusBanner: String?,
+    aiViewModel: BaglaAiViewModel,
+    onClearStatusBanner: () -> Unit,
+    onToggleLanguage: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onDismissUpdate: () -> Unit,
+    onSaveMember: (FamilyMember, () -> Unit) -> Unit,
+    onDeleteMember: (String) -> Unit,
+    onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
+    onDeleteEvent: (String) -> Unit,
+    onAddGalleryItem: (GalleryItem, () -> Unit) -> Unit,
+    onDeleteGalleryItem: (String) -> Unit,
+    onRecheckUpdates: () -> Unit,
+    onCreateRelease: (AppRelease, () -> Unit) -> Unit,
+    onUpdateReleaseStatus: (String, String, Boolean, Long) -> Unit,
+    onDeleteRelease: (String) -> Unit,
+    onRecordBuild: (AppBuild, () -> Unit) -> Unit,
+    onApproveMember: (String, String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
+    val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(MainTab.HOME) }
     var familySubTab by remember { mutableIntStateOf(0) } // 0 = Directory, 1 = Family Tree & Relationship Finder
@@ -270,7 +442,7 @@ private fun AuthenticatedBaglaApp(
         val msg = statusBanner
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusBanner()
+            onClearStatusBanner()
         }
     }
 
@@ -349,9 +521,9 @@ private fun AuthenticatedBaglaApp(
                     updateResult = updateResult,
                     updateDismissed = updateDismissed,
                     wishState = wishState,
-                    onToggleLanguage = { viewModel.toggleLanguage() },
+                    onToggleLanguage = onToggleLanguage,
                     onToggleTheme = onToggleTheme,
-                    onDismissUpdate = { viewModel.dismissUpdateBanner() },
+                    onDismissUpdate = onDismissUpdate,
                     onGenerateWish = { memberName, isBirthday ->
                         aiViewModel.generateCelebrationWish(
                             memberName = memberName,
@@ -395,8 +567,8 @@ private fun AuthenticatedBaglaApp(
                             language = language,
                             members = members,
                             branches = branches,
-                            onSaveMember = { m, done -> viewModel.saveMember(m, done) },
-                            onDeleteMember = { id -> viewModel.deleteMember(id) }
+                            onSaveMember = onSaveMember,
+                            onDeleteMember = onDeleteMember
                         )
                     } else {
                         FamilyTreeScreen(
@@ -428,10 +600,10 @@ private fun AuthenticatedBaglaApp(
                     members = members,
                     events = events,
                     galleryItems = gallery,
-                    onSaveEvent = { ev, done -> viewModel.saveEvent(ev, done) },
-                    onDeleteEvent = { id -> viewModel.deleteEvent(id) },
-                    onAddGalleryItem = { item, done -> viewModel.addGalleryPhoto(item, done) },
-                    onDeleteGalleryItem = { id -> viewModel.deleteGalleryPhoto(id) }
+                    onSaveEvent = onSaveEvent,
+                    onDeleteEvent = onDeleteEvent,
+                    onAddGalleryItem = onAddGalleryItem,
+                    onDeleteGalleryItem = onDeleteGalleryItem
                 )
 
                 MainTab.APK -> ApkPortalAndAdminScreen(
@@ -444,18 +616,15 @@ private fun AuthenticatedBaglaApp(
                     adminBuilds = adminBuilds,
                     members = members,
                     updateResult = updateResult,
-                    onToggleLanguage = { viewModel.toggleLanguage() },
-                    onRecheckUpdates = { viewModel.recheckUpdates() },
-                    onCreateRelease = { rel, done -> viewModel.createAppRelease(rel, done) },
-                    onUpdateReleaseStatus = { id, status, latest, minCode ->
-                        viewModel.updateReleaseStatus(id, status, latest, minCode)
-                    },
-                    onDeleteRelease = { id -> viewModel.deleteRelease(id) },
-                    onRecordBuild = { b, done -> viewModel.recordBuildLog(b, done) },
-                    onApproveMember = { id, status -> viewModel.approveMember(id, status) },
-                    onSignOut = {
-                        signOutUser(credentialManager = credentialManager, scope = scope)
-                    }
+                    onToggleLanguage = onToggleLanguage,
+                    onRecheckUpdates = onRecheckUpdates,
+                    onCreateRelease = onCreateRelease,
+                    onUpdateReleaseStatus = onUpdateReleaseStatus,
+                    onDeleteRelease = onDeleteRelease,
+                    onRecordBuild = onRecordBuild,
+                    onApproveMember = onApproveMember,
+                    onSignOut = onSignOut,
+                    isLocalMode = isLocalMode
                 )
             }
         }
