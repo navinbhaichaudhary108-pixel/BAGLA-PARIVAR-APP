@@ -11,6 +11,13 @@ data class UpcomingCelebration(
     val daysRemaining: Int
 )
 
+data class UpcomingRemembrance(
+    val member: FamilyMember,
+    val deathDate: String,
+    val daysRemaining: Int,
+    val yearsSince: Int?
+)
+
 object FamilyInsightsHelper {
 
     /**
@@ -26,6 +33,39 @@ object FamilyInsightsHelper {
         "AB-" -> listOf("AB-", "A-", "B-", "O-")
         "AB+" -> listOf("AB+", "AB-", "A+", "A-", "B+", "B-", "O+", "O-")
         else -> emptyList()
+    }
+
+    private fun parseYmd(dateStr: String): Triple<Int, Int, Int>? {
+        val parts = dateStr.trim().split("-", "/")
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        if (y !in 1800..2200 || m !in 1..12 || d !in 1..31) return null
+        return Triple(y, m, d)
+    }
+
+    /**
+     * Calculates current age for a living member, or age at death if [deathDate] is provided.
+     * Returns null if [birthDate] is missing or invalid.
+     */
+    fun calculateAge(birthDate: String, deathDate: String = ""): Int? {
+        val (bYear, bMonth, bDay) = parseYmd(birthDate) ?: return null
+        val (refYear, refMonth, refDay) = if (deathDate.isNotBlank()) {
+            parseYmd(deathDate) ?: return null
+        } else {
+            val today = Calendar.getInstance()
+            Triple(
+                today.get(Calendar.YEAR),
+                today.get(Calendar.MONTH) + 1,
+                today.get(Calendar.DAY_OF_MONTH)
+            )
+        }
+        var age = refYear - bYear
+        if (refMonth < bMonth || (refMonth == bMonth && refDay < bDay)) {
+            age -= 1
+        }
+        return age.takeIf { it in 0..140 }
     }
 
     /**
@@ -74,13 +114,14 @@ object FamilyInsightsHelper {
     fun upcomingCelebrations(members: List<FamilyMember>): List<UpcomingCelebration> {
         val list = mutableListOf<UpcomingCelebration>()
         members.forEach { member ->
-            if (member.birthDate.isNotBlank()) {
+            // Respectfully skip birthday reminders for deceased members
+            if (!member.isDeceased && !member.hideSensitiveDates && member.birthDate.isNotBlank()) {
                 val days = daysUntilNextAnnualDate(member.birthDate)
                 if (days != null) {
                     list.add(UpcomingCelebration(member, isBirthday = true, member.birthDate, days))
                 }
             }
-            if (member.anniversaryDate.isNotBlank()) {
+            if (!member.isDeceased && !member.hideSensitiveDates && member.anniversaryDate.isNotBlank()) {
                 val days = daysUntilNextAnnualDate(member.anniversaryDate)
                 if (days != null) {
                     list.add(UpcomingCelebration(member, isBirthday = false, member.anniversaryDate, days))
@@ -90,24 +131,58 @@ object FamilyInsightsHelper {
         return list.sortedBy { it.daysRemaining }
     }
 
+    fun upcomingDeathAnniversaries(members: List<FamilyMember>): List<UpcomingRemembrance> {
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        val list = mutableListOf<UpcomingRemembrance>()
+        members.forEach { member ->
+            if (member.isDeceased) {
+                val days = daysUntilNextAnnualDate(member.deathDate)
+                if (days != null) {
+                    val deathYear = parseYmd(member.deathDate)?.first
+                    val yearsSince = deathYear?.let { (currentYear - it).coerceAtLeast(0) }
+                    list.add(
+                        UpcomingRemembrance(
+                            member = member,
+                            deathDate = member.deathDate,
+                            daysRemaining = days,
+                            yearsSince = yearsSince
+                        )
+                    )
+                }
+            }
+        }
+        return list.sortedBy { it.daysRemaining }
+    }
+
     fun buildDirectoryExportReport(members: List<FamilyMember>, language: AppLanguage): String {
         val isGu = language == AppLanguage.GUJARATI
+        val normalized = FamilyLineageEngine.recalculateAll(members)
         val sb = StringBuilder()
         sb.appendLine("========================================")
         sb.appendLine(if (isGu) "બગલા પરિવાર (BAGLA PARIVAR) – પરિવાર રિપોર્ટ" else "BAGLA PARIVAR – Family Directory Report")
-        sb.appendLine(if (isGu) "કુલ સભ્યો: ${members.size}" else "Total Members: ${members.size}")
+        sb.appendLine("એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો")
+        sb.appendLine(
+            if (isGu) {
+                "કુલ સભ્યો: ${normalized.size} | હયાત: ${normalized.count { !it.isDeceased }} | સ્વર્ગસ્થ: ${normalized.count { it.isDeceased }}"
+            } else {
+                "Total Members: ${normalized.size} | Living: ${normalized.count { !it.isDeceased }} | Deceased: ${normalized.count { it.isDeceased }}"
+            }
+        )
         sb.appendLine("========================================")
-        val byBranch = members.groupBy { it.branchName.ifBlank { "મુખ્ય શાખા" } }.toSortedMap()
+        val byBranch = normalized.groupBy { it.branchName.ifBlank { "મુખ્ય શાખા" } }.toSortedMap()
         byBranch.forEach { (branch, list) ->
             sb.appendLine()
             sb.appendLine("▸ $branch (${list.size})")
             list.forEachIndexed { idx, m ->
                 val work = listOf(m.profession, m.businessName).filter { it.isNotBlank() }.joinToString(" - ")
+                val age = calculateAge(m.birthDate, m.deathDate)
+                val statusPrefix = if (m.isDeceased) (if (isGu) "સ્વ. " else "Late ") else ""
                 sb.appendLine(
-                    "  ${idx + 1}. ${m.displayName(language)} | " +
-                        "${if (isGu) "પેઢી" else "Gen"} ${m.generation} | " +
-                        "Blood: ${m.bloodGroup}" +
-                        (if (m.city.isNotBlank()) " | ${m.city}" else "") +
+                    "  ${idx + 1}. $statusPrefix${m.displayName(language)} | " +
+                        "${if (isGu) "પેઢી" else "Gen"} ${m.generation}" +
+                        (if (age != null) " | ${if (isGu) "ઉંમર" else "Age"}: $age" else "") +
+                        " | Blood: ${m.bloodGroup}" +
+                        (if (m.primaryLocation().isNotBlank()) " | ${m.primaryLocation()}" else "") +
                         (if (m.phone.isNotBlank()) " | ${m.phone}" else "") +
                         (if (work.isNotBlank()) " | $work" else "")
                 )

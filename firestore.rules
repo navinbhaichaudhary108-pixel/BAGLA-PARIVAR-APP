@@ -46,6 +46,14 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isOptionalBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptionalStringList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems);
+    }
+
     // --- VALIDATION BLUEPRINTS ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -58,32 +66,54 @@ service cloud.firestore {
 
     function isValidFamilyMember(data) {
       return data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
-             isOptionalString(data, 'gujaratiName', 120) &&
              data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 80 &&
-             data.generation is int && data.generation >= 1 && data.generation <= 8 &&
+             data.generation is int && data.generation >= 1 && data.generation <= 12 &&
              data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
-             isOptionalString(data, 'fatherId', 128) &&
-             isOptionalString(data, 'motherId', 128) &&
-             isOptionalString(data, 'spouseId', 128) &&
-             isOptionalString(data, 'birthDate', 20) &&
-             isOptionalString(data, 'anniversaryDate', 20) &&
              data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'UNKNOWN'] &&
-             isOptionalString(data, 'phone', 30) &&
-             isOptionalString(data, 'address', 260) &&
-             isOptionalString(data, 'city', 80) &&
-             isOptionalString(data, 'education', 120) &&
-             isOptionalString(data, 'profession', 120) &&
-             isOptionalString(data, 'businessName', 140) &&
-             isOptionalString(data, 'healthNotes', 300) &&
              data.approvalStatus in ['APPROVED', 'PENDING', 'ARCHIVED'] &&
+             (!('gujaratiName' in data) || (data.gujaratiName is string && data.gujaratiName.size() <= 120)) &&
+             (!('birthDate' in data) || (data.birthDate is string && data.birthDate.size() <= 20)) &&
+             (!('deathDate' in data) || (data.deathDate is string && data.deathDate.size() <= 20)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('profilePhotoUri' in data) || (data.profilePhotoUri is string && data.profilePhotoUri.size() <= 500)) &&
+             (!('maritalStatus' in data) || data.maritalStatus in ['SINGLE', 'MARRIED', 'WIDOWED', 'DIVORCED', 'OTHER']) &&
+             (!('memberRole' in data) || data.memberRole in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'FAMILY_MEMBER', 'READ_ONLY_MEMBER']) &&
+             (!('hideSensitiveDates' in data) || data.hideSensitiveDates is bool) &&
+             (!('galleryUris' in data) || (data.galleryUris is list && data.galleryUris.size() <= 30)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFamilyProfile(data) {
+      return data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 140 &&
+             isOptionalString(data, 'gujaratiFamilyName', 140) &&
+             isOptionalString(data, 'logoUri', 500) &&
+             isOptionalString(data, 'coverPhotoUri', 500) &&
+             isOptionalString(data, 'introduction', 1000) &&
+             isOptionalString(data, 'mainVillage', 120) &&
+             isOptionalString(data, 'currentLocation', 140) &&
+             isOptionalString(data, 'history', 2000) &&
+             isOptionalString(data, 'achievements', 1200) &&
+             isOptionalString(data, 'contactInfo', 400) &&
+             isOptionalString(data, 'branchDetails', 800) &&
+             isOptionalStringList(data, 'galleryUris', 30) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidActivityLog(data) {
+      return data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 400 &&
+             isOptionalString(data, 'actorName', 120) &&
+             (!('actorRole' in data) || data.actorRole in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'FAMILY_MEMBER', 'READ_ONLY_MEMBER']) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
     function isValidFamilyEvent(data) {
       return data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
              isOptionalString(data, 'gujaratiTitle', 140) &&
-             data.category in ['EVENT', 'BIRTHDAY', 'ANNIVERSARY', 'ANNOUNCEMENT', 'DOCUMENT'] &&
+             data.category in ['EVENT', 'BIRTHDAY', 'ANNIVERSARY', 'DEATH_ANNIVERSARY', 'ANNOUNCEMENT', 'DOCUMENT'] &&
              data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 20 &&
              isOptionalString(data, 'location', 140) &&
              isOptionalString(data, 'description', 600) &&
@@ -135,7 +165,7 @@ service cloud.firestore {
 
     function isValidAdminRole(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
-             data.role in ['SUPER_ADMIN', 'RELEASE_MANAGER'] &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'RELEASE_MANAGER'] &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -173,10 +203,18 @@ service cloud.firestore {
                          (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['fullName', 'branchName', 'generation', 'gender', 'bloodGroup', 'approvalStatus', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly([
-                           'fullName', 'gujaratiName', 'branchName', 'generation', 'gender',
-                           'fatherId', 'motherId', 'spouseId', 'birthDate', 'anniversaryDate',
-                           'bloodGroup', 'phone', 'address', 'city', 'education',
-                           'profession', 'businessName', 'healthNotes', 'approvalStatus',
+                           'fullName', 'gujaratiName', 'nickname', 'fatherName', 'motherName',
+                           'branchName', 'generation', 'gender',
+                           'fatherId', 'motherId', 'spouseId', 'birthDate', 'deathDate',
+                           'maritalStatus', 'anniversaryDate', 'bloodGroup',
+                           'phone', 'secondaryPhone', 'whatsappNumber', 'email',
+                           'village', 'city', 'taluka', 'district', 'state', 'country', 'pinCode',
+                           'currentLocation', 'address', 'permanentAddress', 'currentAddress',
+                           'education', 'profession', 'businessName',
+                           'instagramId', 'facebookUrl', 'youtubeUrl', 'linkedinUrl',
+                           'twitterUrl', 'telegramUsername', 'otherSocialLinks',
+                           'profilePhotoUri', 'galleryUris', 'contributions', 'healthNotes',
+                           'memberRole', 'hideSensitiveDates', 'approvalStatus',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidFamilyMember(incoming());
@@ -186,16 +224,68 @@ service cloud.firestore {
                          isValidFamilyMember(incoming()) &&
                          (isOwner(userId) || isAdmin()) &&
                          incoming().createdAt == existing().createdAt &&
-                         (
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'fullName', 'gujaratiName', 'branchName', 'generation', 'gender',
-                             'fatherId', 'motherId', 'spouseId', 'birthDate', 'anniversaryDate',
-                             'bloodGroup', 'phone', 'address', 'city', 'education',
-                             'profession', 'businessName', 'healthNotes', 'approvalStatus', 'updatedAt'
-                           ])
-                         );
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'gujaratiName', 'nickname', 'fatherName', 'motherName',
+                           'branchName', 'generation', 'gender',
+                           'fatherId', 'motherId', 'spouseId', 'birthDate', 'deathDate',
+                           'maritalStatus', 'anniversaryDate', 'bloodGroup',
+                           'phone', 'secondaryPhone', 'whatsappNumber', 'email',
+                           'village', 'city', 'taluka', 'district', 'state', 'country', 'pinCode',
+                           'currentLocation', 'address', 'permanentAddress', 'currentAddress',
+                           'education', 'profession', 'businessName',
+                           'instagramId', 'facebookUrl', 'youtubeUrl', 'linkedinUrl',
+                           'twitterUrl', 'telegramUsername', 'otherSocialLinks',
+                           'profilePhotoUri', 'galleryUris', 'contributions', 'healthNotes',
+                           'memberRole', 'hideSensitiveDates', 'approvalStatus', 'updatedAt'
+                         ]);
 
         allow delete: if isValidId(memberId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /family_profiles/{profileId} {
+        allow get: if isValidId(profileId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isBootstrappedAdmin();
+
+        allow create: if isSignedIn() &&
+                         isValidId(profileId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().keys().hasAll(['familyName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'familyName', 'gujaratiFamilyName', 'logoUri', 'coverPhotoUri',
+                           'introduction', 'mainVillage', 'currentLocation', 'history',
+                           'achievements', 'contactInfo', 'branchDetails', 'galleryUris',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidFamilyProfile(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(profileId) &&
+                         isValidFamilyProfile(incoming()) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'familyName', 'gujaratiFamilyName', 'logoUri', 'coverPhotoUri',
+                           'introduction', 'mainVillage', 'currentLocation', 'history',
+                           'achievements', 'contactInfo', 'branchDetails', 'galleryUris',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(profileId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isBootstrappedAdmin();
+
+        allow create: if isSignedIn() &&
+                         isValidId(logId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().keys().hasAll(['action', 'summary', 'createdAt']) &&
+                         incoming().keys().hasOnly(['action', 'summary', 'actorName', 'actorRole', 'createdAt']) &&
+                         isValidActivityLog(incoming());
+
+        allow update: if false;
+        allow delete: if isValidId(logId) && (isOwner(userId) || isAdmin());
       }
 
       match /family_events/{eventId} {
@@ -274,15 +364,12 @@ service cloud.firestore {
                        isAdmin() &&
                        incoming().createdBy == existing().createdBy &&
                        incoming().createdAt == existing().createdAt &&
-                       (
-                         // Action: Publish / Archive / Rollback / Edit metadata
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'versionName', 'versionCode', 'buildNumber', 'buildType',
-                           'apkUrl', 'apkSizeMb', 'sha256Checksum', 'releaseNotes',
-                           'releaseStatus', 'latestRelease', 'minimumSupportedVersionCode',
-                           'updatedAt', 'publishedAt'
-                         ])
-                       );
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'versionName', 'versionCode', 'buildNumber', 'buildType',
+                         'apkUrl', 'apkSizeMb', 'sha256Checksum', 'releaseNotes',
+                         'releaseStatus', 'latestRelease', 'minimumSupportedVersionCode',
+                         'updatedAt', 'publishedAt'
+                       ]);
 
       allow delete: if isValidId(releaseId) && isAdmin();
     }

@@ -79,16 +79,23 @@ import java.util.Locale
 @Composable
 fun ApkPortalAndAdminScreen(
     language: AppLanguage,
+    userId: String,
     userName: String,
     userEmail: String?,
     isAdmin: Boolean,
+    userRole: com.example.data.UserRole,
     publishedReleases: List<AppRelease>,
     adminReleases: List<AppRelease>,
     adminBuilds: List<AppBuild>,
     members: List<FamilyMember>,
+    familyProfiles: List<com.example.data.FamilyProfile>,
+    branches: List<String>,
+    activityLogs: List<com.example.data.ActivityLog>,
     updateResult: UpdateCheckResult,
     onToggleLanguage: () -> Unit,
     onRecheckUpdates: () -> Unit,
+    onOpenFamilyProfiles: () -> Unit,
+    onExportJsonBackup: () -> String,
     onCreateRelease: (AppRelease, () -> Unit) -> Unit,
     onUpdateReleaseStatus: (String, String, Boolean, Long) -> Unit,
     onDeleteRelease: (String) -> Unit,
@@ -101,15 +108,57 @@ fun ApkPortalAndAdminScreen(
     val isGu = language == AppLanguage.GUJARATI
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
-    var activeSection by remember { mutableStateOf(0) } // 0 = Download Portal, 1 = Admin APK Center
+    var activeSection by remember { mutableStateOf(0) } // 0 = Download Portal, 1 = Admin Profile & Center
     var showRegisterReleaseDialog by remember { mutableStateOf(false) }
     var showRecordBuildDialog by remember { mutableStateOf(false) }
     var releasePendingDelete by remember { mutableStateOf<AppRelease?>(null) }
+    var downloadStatusMessage by remember { mutableStateOf<String?>(null) }
 
     val latestPublished = updateResult.latestRelease
     val pendingMembers = remember(members) { members.filter { it.approvalStatus == "PENDING" } }
     val nextVersionCode = remember(adminReleases) {
         (adminReleases.maxOfOrNull { it.versionCode } ?: BuildConfig.VERSION_CODE.toLong()) + 1L
+    }
+
+    fun startVerifiedApkDownload(release: AppRelease) {
+        val safeUrl = release.apkUrl.trim()
+        if (!safeUrl.startsWith("https://")) {
+            downloadStatusMessage = if (isGu) {
+                "અમાન્ય APK લિંક: માત્ર સુરક્ષિત HTTPS લિંક જ માન્ય છે."
+            } else {
+                "Invalid APK link: only secure HTTPS download URLs are allowed."
+            }
+            return
+        }
+        val queuedViaManager = runCatching {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager
+                ?: return@runCatching false
+            val request = android.app.DownloadManager.Request(Uri.parse(safeUrl))
+                .setTitle("Bagla Parivar v${release.versionName}")
+                .setDescription(if (isGu) "સત્તાવાર APK ડાઉનલોડ થઈ રહી છે..." else "Downloading official APK...")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setMimeType("application/vnd.android.package-archive")
+            dm.enqueue(request)
+            true
+        }.getOrDefault(false)
+
+        if (queuedViaManager) {
+            downloadStatusMessage = if (isGu) {
+                "v${release.versionName} APK ડાઉનલોડ શરૂ થઈ ગયું છે — નોટિફિકેશન બારમાં પ્રગતિ જુઓ."
+            } else {
+                "Downloading v${release.versionName} APK — check your notification bar for progress."
+            }
+        } else {
+            val openedBrowser = runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
+                true
+            }.getOrDefault(false)
+            downloadStatusMessage = if (openedBrowser) {
+                if (isGu) "બ્રાઉઝરમાં APK ડાઉનલોડ ખોલવામાં આવ્યું છે." else "Opened APK download in browser."
+            } else {
+                if (isGu) "APK ડાઉનલોડ શરૂ થઈ શક્યું નથી. કૃપા કરીને ઇન્ટરનેટ અથવા લિંક તપાસો." else "Could not start APK download. Please check internet or link."
+            }
+        }
     }
 
     LazyColumn(
@@ -157,11 +206,7 @@ fun ApkPortalAndAdminScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = when {
-                                        isLocalMode -> if (isGu) "ભૂમિકા: લોકલ સભ્ય (ઓફલાઇન)" else "Role: Local Member (Offline)"
-                                        isAdmin -> if (isGu) "ભૂમિકા: સુપર એડમિન / રિલીઝ મેનેજર" else "Role: Super Admin / Release Manager"
-                                        else -> if (isGu) "ભૂમિકા: પરિવાર સભ્ય" else "Role: Family Member"
-                                    },
+                                    text = "${if (isGu) "ભૂમિકા" else "Role"}: ${userRole.label(language)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -207,24 +252,30 @@ fun ApkPortalAndAdminScreen(
                             selected = activeSection == 0,
                             onClick = { activeSection = 0 },
                             leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isGu) "APK ડાઉનલોડ પોર્ટલ" else "APK Download Portal") },
+                            label = { Text(if (isGu) "APK પોર્ટલ" else "APK Portal") },
                             modifier = Modifier.testTag("portal_tab_chip")
                         )
-                        if (isAdmin) {
-                            FilterChip(
-                                selected = activeSection == 1,
-                                onClick = { activeSection = 1 },
-                                leadingIcon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                label = { Text(if (isGu) "APK મેનેજમેન્ટ સેન્ટર" else "Admin APK Center") },
-                                modifier = Modifier.testTag("admin_center_tab_chip")
-                            )
-                        }
+                        FilterChip(
+                            selected = activeSection == 1,
+                            onClick = { activeSection = 1 },
+                            leadingIcon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = {
+                                Text(
+                                    if (isAdmin) {
+                                        if (isGu) "એડમિન ડેશબોર્ડ" else "Admin Dashboard"
+                                    } else {
+                                        if (isGu) "ડેશબોર્ડ & બેકઅપ" else "Dashboard & Backup"
+                                    }
+                                )
+                            },
+                            modifier = Modifier.testTag("admin_center_tab_chip")
+                        )
                     }
                 }
             }
         }
 
-        if (activeSection == 0 || !isAdmin) {
+        if (activeSection == 0) {
             // === FAMILY MEMBER APK DOWNLOAD PORTAL ===
             item {
                 Card(
@@ -394,30 +445,59 @@ fun ApkPortalAndAdminScreen(
                                 }
                             }
 
-                            Button(
-                                onClick = {
-                                    val safeUrl = latestPublished.apkUrl.trim()
-                                    if (safeUrl.startsWith("https://")) {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp)
-                                    .testTag("download_latest_apk_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
-                            ) {
-                                Icon(Icons.Filled.Download, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isGu) {
-                                        "સત્તાવાર APK ડાઉનલોડ કરો (v${latestPublished.versionName})"
-                                    } else {
-                                        "Download Official APK (v${latestPublished.versionName})"
-                                    }
-                                )
+                            val hasValidHttpsApk = latestPublished.apkUrl.trim().startsWith("https://")
+                            if (hasValidHttpsApk) {
+                                Button(
+                                    onClick = { startVerifiedApkDownload(latestPublished) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("download_latest_apk_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isGu) {
+                                            "સત્તાવાર APK ડાઉનલોડ કરો (v${latestPublished.versionName})"
+                                        } else {
+                                            "Download Official APK (v${latestPublished.versionName})"
+                                        }
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = if (isGu) {
+                                            "આ વર્ઝન માટે માન્ય HTTPS APK લિંક હજી ઉપલબ્ધ નથી."
+                                        } else {
+                                            "A valid HTTPS APK download link is not available for this release yet."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                            }
+
+                            downloadStatusMessage?.let { status ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = status,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -464,258 +544,239 @@ fun ApkPortalAndAdminScreen(
                 }
             }
         } else {
-            // === ADMIN APK MANAGEMENT CENTER ===
+            // === ADMINISTRATOR PROFILE, LIVE KPI DASHBOARD & BACKUP ===
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isGu) "APK મેનેજમેન્ટ સેન્ટર (એડમિન)" else "APK Management Center (Admin)",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isGu) "ઇન્સ્ટોલ્ડ વર્ઝન" else "Current App",
-                            value = "v${BuildConfig.VERSION_NAME}"
-                        )
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isGu) "લેટેસ્ટ પબ્લિશ્ડ" else "Published",
-                            value = latestPublished?.let { "v${it.versionName}" } ?: "—"
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isGu) "કુલ રિલીઝ" else "Total Releases",
-                            value = "${adminReleases.size}"
-                        )
-                        AdminMetricCard(
-                            modifier = Modifier.weight(1f),
-                            label = if (isGu) "બિલ્ડ હિસ્ટ્રી" else "Build Runs",
-                            value = "${adminBuilds.size}"
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { showRegisterReleaseDialog = true },
-                            modifier = Modifier.weight(1f).testTag("admin_register_release_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isGu) "નવું રિલીઝ" else "New Release")
-                        }
-                        OutlinedButton(
-                            onClick = { showRecordBuildDialog = true },
-                            modifier = Modifier.weight(1f).testTag("admin_record_build_button")
-                        ) {
-                            Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isGu) "બિલ્ડ લોગ" else "Record Build")
-                        }
-                    }
-                }
-            }
-
-            // CI/CD Pipeline Info Card
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = if (isGu) "GitHub Actions ઓટોમેટેડ APK પાઇપલાઇન" else "GitHub Actions Automated APK Pipeline",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = if (isGu) {
-                                "આ પ્રોજેક્ટમાં .github/workflows/android-apk-build.yml તૈયાર છે. GitHub પર પુશ કર્યા પછી Debug અને Signed Release APK + SHA-256 આપમેળે બની જશે."
-                            } else {
-                                "Workflow .github/workflows/android-apk-build.yml is included for automated Debug & Signed Release APK builds with SHA-256 checksums."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
-
-            // Releases Management List
-            item {
-                Text(
-                    text = if (isGu) "વર્ઝન અને રિલીઝ મેનેજમેન્ટ (${adminReleases.size})" else "Version & Release Management (${adminReleases.size})",
-                    style = MaterialTheme.typography.titleMedium
+                AdminProfileAndDashboardSection(
+                    adminName = userName,
+                    adminEmail = userEmail,
+                    adminId = userId,
+                    role = userRole,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    branches = branches,
+                    activityLogs = activityLogs,
+                    language = language,
+                    onOpenFamilyProfiles = onOpenFamilyProfiles,
+                    onApproveMember = onApproveMember,
+                    onExportJsonBackup = onExportJsonBackup
                 )
             }
 
-            if (adminReleases.isEmpty()) {
+            if (isAdmin) {
+                // === ADMIN APK MANAGEMENT CENTER ===
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isGu) "APK મેનેજમેન્ટ સેન્ટર (એડમિન)" else "APK Management Center (Admin)",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AdminMetricCard(
+                                modifier = Modifier.weight(1f),
+                                label = if (isGu) "ઇન્સ્ટોલ્ડ વર્ઝન" else "Current App",
+                                value = "v${BuildConfig.VERSION_NAME}"
+                            )
+                            AdminMetricCard(
+                                modifier = Modifier.weight(1f),
+                                label = if (isGu) "લેટેસ્ટ પબ્લિશ્ડ" else "Published",
+                                value = latestPublished?.let { "v${it.versionName}" } ?: "—"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AdminMetricCard(
+                                modifier = Modifier.weight(1f),
+                                label = if (isGu) "કુલ રિલીઝ" else "Total Releases",
+                                value = "${adminReleases.size}"
+                            )
+                            AdminMetricCard(
+                                modifier = Modifier.weight(1f),
+                                label = if (isGu) "બિલ્ડ હિસ્ટ્રી" else "Build Runs",
+                                value = "${adminBuilds.size}"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { showRegisterReleaseDialog = true },
+                                modifier = Modifier.weight(1f).testTag("admin_register_release_button"),
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isGu) "નવું રિલીઝ" else "New Release")
+                            }
+                            OutlinedButton(
+                                onClick = { showRecordBuildDialog = true },
+                                modifier = Modifier.weight(1f).testTag("admin_record_build_button")
+                            ) {
+                                Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isGu) "બિલ્ડ લોગ" else "Record Build")
+                            }
+                        }
+                    }
+                }
+
+                // CI/CD Pipeline Info Card
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Text(
-                            text = if (isGu) "હજી કોઈ રિલીઝ નોંધાયેલ નથી. 'નવું રિલીઝ' પર ક્લિક કરીને પ્રથમ વર્ઝન ઉમેરો."
-                            else "No releases registered yet. Tap 'New Release' to publish your first APK metadata.",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-            } else {
-                items(adminReleases, key = { "rel_${it.id}" }) { rel ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Text(
+                                text = if (isGu) "GitHub Actions ઓટોમેટેડ APK પાઇપલાઇન" else "GitHub Actions Automated APK Pipeline",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = if (isGu) {
+                                    "GitHub માં GOOGLE_SERVICES_JSON અને DEBUG_KEYSTORE_BASE64 Secrets ઉમેરવાથી SARTHI AI, Google Sign-In અને સીધું APK અપડેટ બરાબર કામ કરશે."
+                                } else {
+                                    "Add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 secrets in GitHub for full SARTHI AI, Google Sign-In, and in-place APK updates."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+
+                // Releases Management List
+                item {
+                    Text(
+                        text = if (isGu) "વર્ઝન અને રિલીઝ મેનેજમેન્ટ (${adminReleases.size})" else "Version & Release Management (${adminReleases.size})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                if (adminReleases.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Text(
+                                text = if (isGu) "હજી કોઈ રિલીઝ નોંધાયેલ નથી. 'નવું રિલીઝ' પર ક્લિક કરીને પ્રથમ વર્ઝન ઉમેરો."
+                                else "No releases registered yet. Tap 'New Release' to publish your first APK metadata.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(adminReleases, key = { "rel_${it.id}" }) { rel ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column {
-                                    Text(
-                                        text = "v${rel.versionName} (Code ${rel.versionCode}) • ${rel.buildType}",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        text = "Status: ${rel.releaseStatus}${if (rel.latestRelease) " • LATEST" else ""} • Min: ${rel.minimumSupportedVersionCode}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                IconButton(onClick = { releasePendingDelete = rel }) {
-                                    Icon(Icons.Filled.Delete, contentDescription = "Delete Release", tint = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                            if (rel.releaseNotes.isNotBlank()) {
-                                Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (rel.releaseStatus != "PUBLISHED") {
-                                    TextButton(onClick = {
-                                        onUpdateReleaseStatus(rel.id, "PUBLISHED", true, rel.minimumSupportedVersionCode)
-                                    }) {
-                                        Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (isGu) "પબ્લિશ" else "Publish")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "v${rel.versionName} (Code ${rel.versionCode}) • ${rel.buildType}",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            text = "Status: ${rel.releaseStatus}${if (rel.latestRelease) " • LATEST" else ""} • Min: ${rel.minimumSupportedVersionCode}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(onClick = { releasePendingDelete = rel }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = "Delete Release", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
-                                if (rel.releaseStatus != "ARCHIVED") {
-                                    TextButton(onClick = {
-                                        onUpdateReleaseStatus(rel.id, "ARCHIVED", false, rel.minimumSupportedVersionCode)
-                                    }) {
-                                        Icon(Icons.Filled.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (isGu) "આર્કાઇવ" else "Archive")
-                                    }
+                                if (rel.releaseNotes.isNotBlank()) {
+                                    Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
                                 }
-                                TextButton(onClick = {
-                                    val safeUrl = rel.apkUrl.trim()
-                                    if (safeUrl.startsWith("https://")) {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))
-                                        runCatching { context.startActivity(intent) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (rel.releaseStatus != "PUBLISHED") {
+                                        TextButton(onClick = {
+                                            onUpdateReleaseStatus(rel.id, "PUBLISHED", true, rel.minimumSupportedVersionCode)
+                                        }) {
+                                            Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(if (isGu) "પબ્લિશ" else "Publish")
+                                        }
                                     }
-                                }) {
-                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("APK")
+                                    if (rel.releaseStatus != "ARCHIVED") {
+                                        TextButton(onClick = {
+                                            onUpdateReleaseStatus(rel.id, "ARCHIVED", false, rel.minimumSupportedVersionCode)
+                                        }) {
+                                            Icon(Icons.Filled.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(if (isGu) "આર્કાઇવ" else "Archive")
+                                        }
+                                    }
+                                    if (rel.apkUrl.trim().startsWith("https://")) {
+                                        TextButton(onClick = { startVerifiedApkDownload(rel) }) {
+                                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("APK")
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Build History & Logs
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = if (isGu) "બિલ્ડ હિસ્ટ્રી અને લોગ્સ (${adminBuilds.size})" else "Build History & Logs (${adminBuilds.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-            }
-
-            items(adminBuilds.take(10), key = { "bld_${it.id}" }) { build ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                // Build History & Logs
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            text = "v${build.versionName} (Code ${build.versionCode}) • ${build.buildType} • ${build.buildStatus}",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        Text(
-                            text = build.logSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = if (isGu) "બિલ્ડ હિસ્ટ્રી અને લોગ્સ (${adminBuilds.size})" else "Build History & Logs (${adminBuilds.size})",
+                            style = MaterialTheme.typography.titleMedium
                         )
                     }
                 }
-            }
 
-            // Pending Member Approvals Queue
-            if (pendingMembers.isNotEmpty()) {
-                item {
-                    Text(
-                        text = if (isGu) "મંજૂરી બાકી સભ્યો (${pendingMembers.size})" else "Pending Member Approvals (${pendingMembers.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                items(pendingMembers, key = { "pend_${it.id}" }) { m ->
+                items(adminBuilds.take(10), key = { "bld_${it.id}" }) { build ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(m.displayName(language), style = MaterialTheme.typography.titleSmall)
-                                Text(m.branchName, style = MaterialTheme.typography.bodySmall)
-                            }
-                            TextButton(onClick = { onApproveMember(m.id, "APPROVED") }) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isGu) "મંજૂર કરો" else "Approve")
-                            }
+                            Text(
+                                text = "v${build.versionName} (Code ${build.versionCode}) • ${build.buildType} • ${build.buildStatus}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = build.logSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

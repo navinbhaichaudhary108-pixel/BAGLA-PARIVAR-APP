@@ -99,6 +99,7 @@ fun HomeScreen(
     onGenerateWish: (String, Boolean) -> Unit,
     onResetWish: () -> Unit,
     onOpenHub: (HubSection) -> Unit,
+    onOpenFamilyProfiles: () -> Unit,
     onNavigateToDirectory: () -> Unit,
     onNavigateToTree: () -> Unit,
     onNavigateToAi: () -> Unit,
@@ -125,10 +126,11 @@ fun HomeScreen(
                 onResetWish()
             },
             icon = {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = "BAGLA AI Wish",
-                    tint = MaterialTheme.colorScheme.primary
+                Image(
+                    painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
+                    contentDescription = "SARTHI AI",
+                    modifier = Modifier.size(40.dp).clip(CircleShape),
+                    contentScale = ContentScale.Crop
                 )
             },
             title = {
@@ -149,8 +151,8 @@ fun HomeScreen(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             Text(
-                                text = if (isGu) "BAGLA AI શુભેચ્છા સંદેશ બનાવી રહ્યું છે..."
-                                else "BAGLA AI is crafting a heartfelt wish...",
+                                text = if (isGu) "સારથી AI શુભેચ્છા સંદેશ બનાવી રહ્યું છે..."
+                                else "SARTHI AI is crafting a heartfelt wish...",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -407,15 +409,15 @@ fun HomeScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = if (isGu) {
-                                    "એક પરિવાર • એક ઓળખ • એક ડિજિટલ વારસો"
+                                    "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
                                 } else {
-                                    "One Family • One Identity • One Digital Legacy"
+                                    "One Family – One Identity – One Digital Legacy"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White
                             )
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME} • Android Native • Firebase Cloud",
+                                text = "v${BuildConfig.VERSION_NAME} • SARTHI AI • Vamshvruksh",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrightGold.copy(alpha = 0.92f)
                             )
@@ -552,17 +554,41 @@ fun HomeScreen(
                         label = if (isGu) "સભ્ય ઉમેરો" else "Add Member",
                         onClick = onNavigateToDirectory
                     )
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onNavigateToAi)
+                            .testTag("quick_sarthi_ai"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
+                                contentDescription = "SARTHI AI",
+                                modifier = Modifier.size(28.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                text = if (isGu) "સારથી AI" else "SARTHI AI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     QuickActionCard(
-                        modifier = Modifier.weight(1f).testTag("quick_bagla_ai"),
-                        icon = Icons.Filled.AutoAwesome,
-                        label = "BAGLA AI",
-                        onClick = onNavigateToAi
-                    )
-                    QuickActionCard(
-                        modifier = Modifier.weight(1f).testTag("quick_apk_portal"),
-                        icon = Icons.Filled.Download,
-                        label = if (isGu) "APK પોર્ટલ" else "APK Portal",
-                        onClick = onNavigateToApkPortal
+                        modifier = Modifier.weight(1f).testTag("quick_family_profiles"),
+                        icon = Icons.Filled.Groups,
+                        label = if (isGu) "પરિવાર પ્રોફાઇલ" else "Families",
+                        onClick = onOpenFamilyProfiles
                     )
                 }
                 Row(
@@ -582,10 +608,10 @@ fun HomeScreen(
                         onClick = { onOpenHub(HubSection.BUSINESS) }
                     )
                     QuickActionCard(
-                        modifier = Modifier.weight(1f).testTag("quick_analytics"),
-                        icon = Icons.Filled.BarChart,
-                        label = if (isGu) "આંકડા & રિપોર્ટ" else "Analytics",
-                        onClick = { onOpenHub(HubSection.ANALYTICS) }
+                        modifier = Modifier.weight(1f).testTag("quick_apk_portal"),
+                        icon = Icons.Filled.Download,
+                        label = if (isGu) "APK પોર્ટલ" else "APK Portal",
+                        onClick = onNavigateToApkPortal
                     )
                 }
             }

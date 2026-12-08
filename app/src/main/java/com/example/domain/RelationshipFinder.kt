@@ -2,15 +2,23 @@ package com.example.domain
 
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import kotlin.math.abs
 
 data class RelationshipResult(
+    val connected: Boolean,
     val gujaratiTitle: String,
     val englishTitle: String,
     val gujaratiPath: String,
-    val englishPath: String
+    val englishPath: String,
+    val commonAncestorGu: String? = null,
+    val commonAncestorEn: String? = null,
+    val generationDifference: Int = 0
 )
 
 object RelationshipFinder {
+
+    const val NOT_AVAILABLE_GU = "આ બંને સભ્યો વચ્ચેનો સંબંધ ડેટાબેઝમાં ઉપલબ્ધ નથી."
+    const val NOT_AVAILABLE_EN = "The relationship between these two members is not available in the database."
 
     private enum class EdgeType { FATHER, MOTHER, CHILD, SPOUSE }
 
@@ -22,34 +30,78 @@ object RelationshipFinder {
         toId: String,
         language: AppLanguage
     ): RelationshipResult {
+        val normalized = FamilyLineageEngine.recalculateAll(members)
+        val byId = normalized.associateBy { it.id }
+
         if (fromId == toId) {
             return RelationshipResult(
+                connected = true,
                 gujaratiTitle = "પોતે જ (સમાન સભ્ય)",
                 englishTitle = "Same Person",
                 gujaratiPath = "બંને જગ્યાએ એક જ સભ્ય પસંદ કરેલ છે.",
-                englishPath = "Both selections point to the same family member."
+                englishPath = "Both selections point to the same family member.",
+                generationDifference = 0
             )
         }
-        val byId = members.associateBy { it.id }
         val from = byId[fromId] ?: return notConnected()
         val to = byId[toId] ?: return notConnected()
+        val genDiff = abs(from.generation - to.generation).toInt()
+        val commonAncestor = findNearestCommonAncestor(from, to, byId)
+        val ancestorGu = commonAncestor?.displayName(AppLanguage.GUJARATI)
+        val ancestorEn = commonAncestor?.displayName(AppLanguage.ENGLISH)
 
         // Direct checks first for crystal-clear Gujarati kinship labels
         if (from.spouseId == to.id || to.spouseId == from.id) {
             val gu = if (to.gender == "FEMALE") "પત્ની (જીવનસાથી)" else "પતિ (જીવનસાથી)"
             val en = if (to.gender == "FEMALE") "Wife (Spouse)" else "Husband (Spouse)"
-            return RelationshipResult(gu, en, "${from.displayName(AppLanguage.GUJARATI)} → $gu → ${to.displayName(AppLanguage.GUJARATI)}", "${from.displayName(AppLanguage.ENGLISH)} → $en → ${to.displayName(AppLanguage.ENGLISH)}")
+            return RelationshipResult(
+                connected = true,
+                gujaratiTitle = gu,
+                englishTitle = en,
+                gujaratiPath = "${from.displayName(AppLanguage.GUJARATI)} → $gu → ${to.displayName(AppLanguage.GUJARATI)}",
+                englishPath = "${from.displayName(AppLanguage.ENGLISH)} → $en → ${to.displayName(AppLanguage.ENGLISH)}",
+                commonAncestorGu = ancestorGu,
+                commonAncestorEn = ancestorEn,
+                generationDifference = genDiff
+            )
         }
         if (from.fatherId == to.id) {
-            return RelationshipResult("પિતા", "Father", "${from.displayName(AppLanguage.GUJARATI)} ના પિતા ${to.displayName(AppLanguage.GUJARATI)} છે.", "${to.displayName(AppLanguage.ENGLISH)} is the Father of ${from.displayName(AppLanguage.ENGLISH)}.")
+            return RelationshipResult(
+                connected = true,
+                gujaratiTitle = "પિતા",
+                englishTitle = "Father",
+                gujaratiPath = "${from.displayName(AppLanguage.GUJARATI)} → પિતા → ${to.displayName(AppLanguage.GUJARATI)}",
+                englishPath = "${from.displayName(AppLanguage.ENGLISH)} → Father → ${to.displayName(AppLanguage.ENGLISH)}",
+                commonAncestorGu = to.displayName(AppLanguage.GUJARATI),
+                commonAncestorEn = to.displayName(AppLanguage.ENGLISH),
+                generationDifference = genDiff
+            )
         }
         if (from.motherId == to.id) {
-            return RelationshipResult("માતા", "Mother", "${from.displayName(AppLanguage.GUJARATI)} ના માતા ${to.displayName(AppLanguage.GUJARATI)} છે.", "${to.displayName(AppLanguage.ENGLISH)} is the Mother of ${from.displayName(AppLanguage.ENGLISH)}.")
+            return RelationshipResult(
+                connected = true,
+                gujaratiTitle = "માતા",
+                englishTitle = "Mother",
+                gujaratiPath = "${from.displayName(AppLanguage.GUJARATI)} → માતા → ${to.displayName(AppLanguage.GUJARATI)}",
+                englishPath = "${from.displayName(AppLanguage.ENGLISH)} → Mother → ${to.displayName(AppLanguage.ENGLISH)}",
+                commonAncestorGu = to.displayName(AppLanguage.GUJARATI),
+                commonAncestorEn = to.displayName(AppLanguage.ENGLISH),
+                generationDifference = genDiff
+            )
         }
         if (to.fatherId == from.id || to.motherId == from.id) {
             val gu = if (to.gender == "FEMALE") "પુત્રી" else "પુત્ર"
             val en = if (to.gender == "FEMALE") "Daughter" else "Son"
-            return RelationshipResult(gu, en, "${to.displayName(AppLanguage.GUJARATI)}, ${from.displayName(AppLanguage.GUJARATI)} ના $gu છે.", "${to.displayName(AppLanguage.ENGLISH)} is the $en of ${from.displayName(AppLanguage.ENGLISH)}.")
+            return RelationshipResult(
+                connected = true,
+                gujaratiTitle = gu,
+                englishTitle = en,
+                gujaratiPath = "${from.displayName(AppLanguage.GUJARATI)} → $gu → ${to.displayName(AppLanguage.GUJARATI)}",
+                englishPath = "${from.displayName(AppLanguage.ENGLISH)} → $en → ${to.displayName(AppLanguage.ENGLISH)}",
+                commonAncestorGu = from.displayName(AppLanguage.GUJARATI),
+                commonAncestorEn = from.displayName(AppLanguage.ENGLISH),
+                generationDifference = genDiff
+            )
         }
         // Siblings check
         val shareFather = from.fatherId.isNotBlank() && from.fatherId == to.fatherId
@@ -57,12 +109,21 @@ object RelationshipFinder {
         if (shareFather || shareMother) {
             val gu = if (to.gender == "FEMALE") "બહેન" else "ભાઈ"
             val en = if (to.gender == "FEMALE") "Sister" else "Brother"
-            return RelationshipResult(gu, en, "${from.displayName(AppLanguage.GUJARATI)} અને ${to.displayName(AppLanguage.GUJARATI)} સગા ભાઈ-બહેન છે.", "${from.displayName(AppLanguage.ENGLISH)} and ${to.displayName(AppLanguage.ENGLISH)} are siblings ($en).")
+            return RelationshipResult(
+                connected = true,
+                gujaratiTitle = gu,
+                englishTitle = en,
+                gujaratiPath = "${from.displayName(AppLanguage.GUJARATI)} → $gu → ${to.displayName(AppLanguage.GUJARATI)}",
+                englishPath = "${from.displayName(AppLanguage.ENGLISH)} → $en → ${to.displayName(AppLanguage.ENGLISH)}",
+                commonAncestorGu = ancestorGu,
+                commonAncestorEn = ancestorEn,
+                generationDifference = genDiff
+            )
         }
 
-        // Build adjacency list for BFS traversal
+        // Build adjacency list for BFS traversal over verified database relationships ONLY
         val graph = mutableMapOf<String, MutableList<Step>>()
-        members.forEach { m ->
+        normalized.forEach { m ->
             if (m.fatherId.isNotBlank() && byId.containsKey(m.fatherId)) {
                 graph.getOrPut(m.id) { mutableListOf() }.add(Step(m.fatherId, EdgeType.FATHER))
                 graph.getOrPut(m.fatherId) { mutableListOf() }.add(Step(m.id, EdgeType.CHILD))
@@ -85,7 +146,7 @@ object RelationshipFinder {
             val path = queue.removeFirst()
             val currentId = path.last().first
             if (currentId == toId) {
-                return interpretPath(path, byId, to, language)
+                return interpretPath(path, byId, to, ancestorGu, ancestorEn, genDiff)
             }
             for (step in graph[currentId].orEmpty()) {
                 if (visited.add(step.targetId)) {
@@ -94,23 +155,50 @@ object RelationshipFinder {
             }
         }
 
-        // Branch-level fallback when explicit parent links aren't set yet
-        if (from.branchName.equals(to.branchName, ignoreCase = true)) {
-            return RelationshipResult(
-                gujaratiTitle = "એક જ શાખા (${from.branchName}) ના પરિવારજન",
-                englishTitle = "Same Family Branch (${from.branchName})",
-                gujaratiPath = "બંને સભ્યો '${from.branchName}' શાખામાં છે. ચોક્કસ સંબંધ માટે પિતા/માતા/જીવનસાથી લિંક ઉમેરો.",
-                englishPath = "Both belong to '${from.branchName}' branch. Link father/mother/spouse profiles for exact kinship."
-            )
+        // Strict accuracy rule: NEVER guess a relationship if no verified path exists in the database
+        return notConnected(genDiff)
+    }
+
+    private fun findNearestCommonAncestor(
+        a: FamilyMember,
+        b: FamilyMember,
+        byId: Map<String, FamilyMember>
+    ): FamilyMember? {
+        fun ancestorDistances(start: FamilyMember): Map<String, Int> {
+            val dist = mutableMapOf<String, Int>()
+            val queue = ArrayDeque<Pair<String, Int>>()
+            queue.add(start.id to 0)
+            dist[start.id] = 0
+            while (queue.isNotEmpty()) {
+                val (currId, d) = queue.removeFirst()
+                val curr = byId[currId] ?: continue
+                listOf(curr.fatherId, curr.motherId)
+                    .filter { it.isNotBlank() && byId.containsKey(it) }
+                    .forEach { parentId ->
+                        if (!dist.containsKey(parentId)) {
+                            dist[parentId] = d + 1
+                            queue.add(parentId to (d + 1))
+                        }
+                    }
+            }
+            return dist
         }
-        return notConnected()
+
+        val distA = ancestorDistances(a)
+        val distB = ancestorDistances(b)
+        val commonIds = distA.keys.intersect(distB.keys)
+        if (commonIds.isEmpty()) return null
+        val bestId = commonIds.minByOrNull { id -> (distA[id] ?: 999) + (distB[id] ?: 999) }
+        return bestId?.let { byId[it] }
     }
 
     private fun interpretPath(
         path: List<Pair<String, EdgeType?>>,
         byId: Map<String, FamilyMember>,
         target: FamilyMember,
-        language: AppLanguage
+        ancestorGu: String?,
+        ancestorEn: String?,
+        genDiff: Int
     ): RelationshipResult {
         val edges = path.drop(1).mapNotNull { it.second }
         val (guTitle, enTitle) = when (edges) {
@@ -159,13 +247,26 @@ object RelationshipFinder {
         val enChain = path.joinToString(" → ") { (id, _) ->
             byId[id]?.displayName(AppLanguage.ENGLISH).orEmpty()
         }
-        return RelationshipResult(guTitle, enTitle, guChain, enChain)
+        return RelationshipResult(
+            connected = true,
+            gujaratiTitle = guTitle,
+            englishTitle = enTitle,
+            gujaratiPath = guChain,
+            englishPath = enChain,
+            commonAncestorGu = ancestorGu,
+            commonAncestorEn = ancestorEn,
+            generationDifference = genDiff
+        )
     }
 
-    private fun notConnected(): RelationshipResult = RelationshipResult(
-        gujaratiTitle = "સીધો વંશાવળી સંબંધ હજી લિંક નથી",
-        englishTitle = "No direct tree link yet",
-        gujaratiPath = "સભ્યોની પ્રોફાઇલમાં પિતા, માતા અથવા જીવનસાથી પસંદ કરવાથી સંબંધ આપમેળે શોધાઈ જશે.",
-        englishPath = "Link father, mother, or spouse in member profiles to compute exact kinship."
+    private fun notConnected(genDiff: Int = 0): RelationshipResult = RelationshipResult(
+        connected = false,
+        gujaratiTitle = NOT_AVAILABLE_GU,
+        englishTitle = NOT_AVAILABLE_EN,
+        gujaratiPath = "સભ્યોની પ્રોફાઇલમાં પિતા, માતા અથવા જીવનસાથી લિંક કરવાથી ચોક્કસ સંબંધ અને સામાન્ય પૂર્વજ દેખાશે.",
+        englishPath = "Link father, mother, or spouse in member profiles to compute exact kinship and common ancestor.",
+        commonAncestorGu = null,
+        commonAncestorEn = null,
+        generationDifference = genDiff
     )
 }

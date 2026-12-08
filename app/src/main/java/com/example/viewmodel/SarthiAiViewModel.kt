@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
+import com.example.domain.FamilyInsightsHelper
+import com.example.domain.FamilyLineageEngine
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -27,7 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
-private const val AI_TAG = "BaglaAiViewModel"
+private const val AI_TAG = "SarthiAiViewModel"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -51,11 +54,12 @@ data class AiChatMessage(
     val text: String
 )
 
-data class BaglaAiUiState(
+data class SarthiAiUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val streamingText: String = "",
     val busy: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val lastUserPrompt: String? = null
 )
 
 sealed interface WishUiState {
@@ -65,17 +69,21 @@ sealed interface WishUiState {
     data class Error(val message: String) : WishUiState
 }
 
-class BaglaAiViewModel : ViewModel() {
+/**
+ * SARTHI AI (સારથી AI) — Official Firebase AI Logic (Gemini) family guidance assistant.
+ * Uses Firebase AI Logic + App Check securely with zero hardcoded API keys.
+ */
+class SarthiAiViewModel : ViewModel() {
 
     private val systemPrompt: Content = content {
         text(
             """
-            You are BAGLA AI (બગલા AI), the warm, respectful, and accurate digital family assistant for Bagla Parivar (બગલા પરિવાર).
+            You are SARTHI AI (સારથી AI), the intelligent, respectful, and accurate digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
             Rules:
-            1. Reply in natural, polite Gujarati when the user asks in Gujarati (or when Gujarati is the active language), and in clear English when asked in English.
-            2. Answer family directory, blood group, profession, branch, birthday, anniversary, and event questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
-            3. Never invent fake family members, phone numbers, blood groups, or dates that are not in the provided family context. If information is missing, politely say so and suggest adding it in the Family Directory.
-            4. Keep responses concise, structured, and easy to read on mobile phones.
+            1. Reply in natural, warm, polite Gujarati when the user asks in Gujarati (or when Gujarati is the active language), and in clear English when asked in English.
+            2. Answer family directory, blood group, profession, branch, generation, relationship, birthday, anniversary, death anniversary, location, and family profile questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
+            3. Never invent fake family members, phone numbers, blood groups, relationships, or dates that are not in the provided context. If information is not available in the database, politely state that it is not available yet and suggest updating the member profile.
+            4. Keep responses concise, structured, respectful (use 'સ્વ.' for deceased elders), and easy to read on mobile phones.
             """.trimIndent()
         )
     }
@@ -101,8 +109,8 @@ class BaglaAiViewModel : ViewModel() {
 
     private val chatHistory = mutableListOf<Content>()
 
-    private val _uiState = MutableStateFlow(BaglaAiUiState())
-    val uiState: StateFlow<BaglaAiUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(SarthiAiUiState())
+    val uiState: StateFlow<SarthiAiUiState> = _uiState.asStateFlow()
 
     private val _wishState = MutableStateFlow<WishUiState>(WishUiState.Idle)
     val wishState: StateFlow<WishUiState> = _wishState.asStateFlow()
@@ -141,26 +149,86 @@ class BaglaAiViewModel : ViewModel() {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
     }
 
+    private fun formatFriendlyError(e: Exception, language: AppLanguage): String {
+        val raw = e.message.orEmpty().lowercase()
+        val isGu = language == AppLanguage.GUJARATI
+        return when {
+            "api key not valid" in raw || "api_key_invalid" in raw || "invalid api key" in raw -> {
+                if (isGu) {
+                    "SARTHI AI સેવા હાલ આ APK બિલ્ડમાં Firebase કન્ફિગરેશન વગર જોડાયેલ નથી (અમાન્ય API કી). AI Studio માંથી બનાવેલ સત્તાવાર APK અથવા GitHub Secret (GOOGLE_SERVICES_JSON) સાથે બનાવેલ APK ઇન્સ્ટોલ કરો."
+                } else {
+                    "SARTHI AI cannot connect because this APK build was packaged without valid Firebase config (invalid API key). Install the official AI Studio APK or configure the GOOGLE_SERVICES_JSON secret in GitHub Actions."
+                }
+            }
+            "app check" in raw -> {
+                if (isGu) {
+                    "Firebase App Check વેરિફિકેશન પૂર્ણ થયું નથી. કૃપા કરીને ઇન્ટરનેટ તપાસો અને થોડી વાર પછી ફરી પ્રયાસ કરો."
+                } else {
+                    "Firebase App Check verification failed. Please check your connection and try again."
+                }
+            }
+            "quota" in raw || "429" in raw || "resource_exhausted" in raw -> {
+                if (isGu) {
+                    "SARTHI AI પર હાલમાં વધુ વિનંતીઓ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
+                } else {
+                    "SARTHI AI is experiencing high demand. Please retry in a few seconds."
+                }
+            }
+            "unable to resolve host" in raw || "network" in raw || "failed to connect" in raw || "timeout" in raw -> {
+                if (isGu) {
+                    "ઇન્ટરનેટ કનેક્શન ઉપલબ્ધ નથી અથવા નેટવર્ક ધીમું છે. કૃપા કરીને ઇન્ટરનેટ તપાસી ફરી પ્રયાસ કરો."
+                } else {
+                    "No internet connection or slow network. Please check your connection and retry."
+                }
+            }
+            else -> {
+                if (isGu) {
+                    "SARTHI AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો."
+                } else {
+                    "SARTHI AI could not complete the request. Please tap Retry."
+                }
+            }
+        }
+    }
+
     private fun buildFamilyContext(
         members: List<FamilyMember>,
+        familyProfiles: List<FamilyProfile>,
         events: List<FamilyEvent>,
         language: AppLanguage
     ): String {
+        val normalized = FamilyLineageEngine.recalculateAll(members)
         val sb = StringBuilder()
         sb.appendLine("Active UI Language: ${if (language == AppLanguage.GUJARATI) "Gujarati" else "English"}")
-        sb.appendLine("AUTHORIZED FAMILY MEMBERS (${members.size}):")
-        if (members.isEmpty()) {
+        sb.appendLine("TOTAL MEMBERS: ${normalized.size} (Living: ${normalized.count { !it.isDeceased }}, Deceased: ${normalized.count { it.isDeceased }})")
+        if (familyProfiles.isNotEmpty()) {
+            sb.appendLine("AUTHORIZED FAMILY PROFILES (${familyProfiles.size}):")
+            familyProfiles.take(15).forEach { fp ->
+                sb.appendLine(
+                    "- Family: ${fp.familyName} (${fp.gujaratiFamilyName}) | Village: ${fp.mainVillage} | Location: ${fp.currentLocation} | Intro: ${fp.introduction.take(140)}"
+                )
+            }
+        }
+        sb.appendLine("AUTHORIZED FAMILY MEMBERS (${normalized.size}):")
+        if (normalized.isEmpty()) {
             sb.appendLine("- No family members added yet.")
         } else {
-            val byId = members.associateBy { it.id }
-            members.take(80).forEach { m ->
-                val fatherName = byId[m.fatherId]?.fullName.orEmpty()
+            val byId = normalized.associateBy { it.id }
+            normalized.take(90).forEach { m ->
+                val fatherName = byId[m.fatherId]?.fullName ?: m.fatherName
+                val motherName = byId[m.motherId]?.fullName ?: m.motherName
                 val spouseName = byId[m.spouseId]?.fullName.orEmpty()
+                val age = FamilyInsightsHelper.calculateAge(m.birthDate, m.deathDate)
+                val lifeStatus = if (m.isDeceased) "Deceased (${m.deathDate}, Age at death: ${age ?: "N/A"})" else "Living (Age: ${age ?: "N/A"})"
+                val location = listOf(m.village, m.city, m.taluka, m.district, m.state)
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .joinToString(", ")
                 sb.appendLine(
-                    "- Name: ${m.fullName} (${m.gujaratiName}) | Branch: ${m.branchName} | Gen: ${m.generation} | " +
-                        "Blood: ${m.bloodGroup} | City: ${m.city} | Phone: ${m.phone} | " +
+                    "- Name: ${m.fullName} (${m.gujaratiName}) | Branch: ${m.branchName} | Gen: ${m.generation} | Status: $lifeStatus | " +
+                        "Blood: ${m.bloodGroup} | Location: $location | Phone: ${m.phone} | WhatsApp: ${m.whatsappNumber} | " +
                         "Edu: ${m.education} | Profession: ${m.profession} | Business: ${m.businessName} | " +
-                        "DOB: ${m.birthDate} | Anniversary: ${m.anniversaryDate} | Father: $fatherName | Spouse: $spouseName | Status: ${m.approvalStatus}"
+                        "DOB: ${m.birthDate} | Marriage: ${m.anniversaryDate} | Father: $fatherName | Mother: $motherName | Spouse: $spouseName"
                 )
             }
         }
@@ -179,26 +247,34 @@ class BaglaAiViewModel : ViewModel() {
         userText: String,
         members: List<FamilyMember>,
         events: List<FamilyEvent>,
-        language: AppLanguage
+        language: AppLanguage,
+        familyProfiles: List<FamilyProfile> = emptyList(),
+        isRetry: Boolean = false
     ) {
         val trimmed = userText.trim()
         if (trimmed.isEmpty() || _uiState.value.busy) return
 
-        val userMsg = AiChatMessage(
-            id = "u_${System.currentTimeMillis()}",
-            fromUser = true,
-            text = trimmed
-        )
+        val nextMessages = if (isRetry) {
+            _uiState.value.messages
+        } else {
+            _uiState.value.messages + AiChatMessage(
+                id = "u_${System.currentTimeMillis()}",
+                fromUser = true,
+                text = trimmed
+            )
+        }
+
         _uiState.value = _uiState.value.copy(
-            messages = _uiState.value.messages + userMsg,
+            messages = nextMessages,
             streamingText = "",
             busy = true,
-            errorMessage = null
+            errorMessage = null,
+            lastUserPrompt = trimmed
         )
 
         val groundedPrompt = buildString {
             appendLine("[AUTHORIZED FAMILY CONTEXT]")
-            appendLine(buildFamilyContext(members, events, language))
+            appendLine(buildFamilyContext(members, familyProfiles, events, language))
             appendLine("[USER QUESTION]")
             append(trimmed)
         }
@@ -220,7 +296,6 @@ class BaglaAiViewModel : ViewModel() {
                 if (replyText.isNotBlank()) {
                     chatHistory.add(content("user") { text(trimmed) })
                     chatHistory.add(content("model") { text(replyText) })
-                    // Keep history bounded for crisp mobile performance
                     if (chatHistory.size > 16) {
                         chatHistory.subList(0, chatHistory.size - 16).clear()
                     }
@@ -232,21 +307,22 @@ class BaglaAiViewModel : ViewModel() {
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + aiMsg,
                         streamingText = "",
-                        busy = false
+                        busy = false,
+                        errorMessage = null
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
                         busy = false,
                         streamingText = "",
                         errorMessage = if (language == AppLanguage.GUJARATI) {
-                            "BAGLA AI તરફથી ખાલી જવાબ મળ્યો. ફરી પ્રયાસ કરો."
+                            "SARTHI AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
                         } else {
-                            "BAGLA AI returned an empty response. Please try again."
+                            "SARTHI AI returned an empty response. Please try again."
                         }
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(AI_TAG, "BAGLA AI timed out after fallback attempt", e)
+                Log.e(AI_TAG, "SARTHI AI timed out after fallback attempt", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
                     streamingText = "",
@@ -259,14 +335,31 @@ class BaglaAiViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(AI_TAG, "BAGLA AI generation failed", e)
+                Log.e(AI_TAG, "SARTHI AI generation failed", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
                     streamingText = "",
-                    errorMessage = e.localizedMessage ?: "BAGLA AI error occurred."
+                    errorMessage = formatFriendlyError(e, language)
                 )
             }
         }
+    }
+
+    fun retryLastMessage(
+        members: List<FamilyMember>,
+        events: List<FamilyEvent>,
+        language: AppLanguage,
+        familyProfiles: List<FamilyProfile> = emptyList()
+    ) {
+        val lastPrompt = _uiState.value.lastUserPrompt ?: return
+        sendMessage(
+            userText = lastPrompt,
+            members = members,
+            events = events,
+            language = language,
+            familyProfiles = familyProfiles,
+            isRetry = true
+        )
     }
 
     fun generateCelebrationWish(
@@ -324,9 +417,7 @@ class BaglaAiViewModel : ViewModel() {
                 throw e
             } catch (e: Exception) {
                 Log.e(AI_TAG, "Wish generation failed", e)
-                _wishState.value = WishUiState.Error(
-                    e.localizedMessage ?: "Failed to generate wish."
-                )
+                _wishState.value = WishUiState.Error(formatFriendlyError(e, language))
             }
         }
     }
@@ -337,6 +428,6 @@ class BaglaAiViewModel : ViewModel() {
 
     fun clearChat() {
         chatHistory.clear()
-        _uiState.value = BaglaAiUiState()
+        _uiState.value = SarthiAiUiState()
     }
 }

@@ -162,7 +162,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "એક પરિવાર • એક ઓળખ • એક ડિજિટલ વારસો",
+                        text = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.9f),
                         textAlign = TextAlign.Center
@@ -200,8 +200,8 @@ fun AuthScreen(
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.AutoAwesome,
-                            title = "BAGLA AI (ગુજરાતી & English)",
-                            subtitle = "પરિવારની માહિતી તરત જ પૂછો અને મેળવો"
+                            title = "સારથી AI – SARTHI AI (ગુજરાતી & English)",
+                            subtitle = "બુદ્ધિશાળી પરિવાર માર્ગદર્શક • માહિતી તરત મેળવો"
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.Security,

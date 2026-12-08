@@ -9,54 +9,118 @@
         "displayName": { "type": "string", "description": "User display name" },
         "email": { "type": "string", "description": "Google account email" },
         "preferredLanguage": { "type": "string", "enum": ["gu", "en"], "description": "Preferred app UI language" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
     },
     "FamilyMember": {
       "title": "FamilyMember",
-      "description": "Individual member in the Bagla Parivar directory and family tree.",
+      "description": "Individual member in Bagla Parivar with automatic lineage calculation, complete personal/address/contact/social profiles, DOB/death date, and photos.",
       "type": "object",
       "properties": {
-        "fullName": { "type": "string", "description": "Member full name in English" },
-        "gujaratiName": { "type": "string", "description": "Member name in Gujarati" },
-        "branchName": { "type": "string", "description": "Family branch (Shakha)" },
-        "generation": { "type": "integer", "description": "Generation level in family tree (1-8)" },
+        "fullName": { "type": "string" },
+        "gujaratiName": { "type": "string" },
+        "nickname": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "motherName": { "type": "string" },
+        "branchName": { "type": "string", "description": "Automatically derived family branch (Shakha)" },
+        "generation": { "type": "integer", "description": "Automatically calculated generation level (1-12)" },
         "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
-        "fatherId": { "type": "string", "description": "Optional father member document ID" },
-        "motherId": { "type": "string", "description": "Optional mother member document ID" },
-        "spouseId": { "type": "string", "description": "Optional spouse member document ID" },
-        "birthDate": { "type": "string", "description": "Birth date YYYY-MM-DD" },
-        "anniversaryDate": { "type": "string", "description": "Optional anniversary date YYYY-MM-DD" },
+        "fatherId": { "type": "string" },
+        "motherId": { "type": "string" },
+        "spouseId": { "type": "string" },
+        "birthDate": { "type": "string" },
+        "deathDate": { "type": "string" },
+        "maritalStatus": { "type": "string", "enum": ["SINGLE", "MARRIED", "WIDOWED", "DIVORCED", "OTHER"] },
+        "anniversaryDate": { "type": "string" },
         "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "UNKNOWN"] },
-        "phone": { "type": "string", "description": "Contact phone number" },
-        "address": { "type": "string", "description": "Residential address" },
-        "city": { "type": "string", "description": "City or village" },
-        "education": { "type": "string", "description": "Education qualification" },
-        "profession": { "type": "string", "description": "Profession or occupation" },
-        "businessName": { "type": "string", "description": "Business or company name" },
-        "healthNotes": { "type": "string", "description": "Optional health or medical notes" },
+        "phone": { "type": "string" },
+        "secondaryPhone": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "email": { "type": "string" },
+        "village": { "type": "string" },
+        "city": { "type": "string" },
+        "taluka": { "type": "string" },
+        "district": { "type": "string" },
+        "state": { "type": "string" },
+        "country": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "currentLocation": { "type": "string" },
+        "address": { "type": "string" },
+        "permanentAddress": { "type": "string" },
+        "currentAddress": { "type": "string" },
+        "education": { "type": "string" },
+        "profession": { "type": "string" },
+        "businessName": { "type": "string" },
+        "instagramId": { "type": "string" },
+        "facebookUrl": { "type": "string" },
+        "youtubeUrl": { "type": "string" },
+        "linkedinUrl": { "type": "string" },
+        "twitterUrl": { "type": "string" },
+        "telegramUsername": { "type": "string" },
+        "otherSocialLinks": { "type": "string" },
+        "profilePhotoUri": { "type": "string" },
+        "galleryUris": { "type": "array", "items": { "type": "string" } },
+        "contributions": { "type": "string" },
+        "healthNotes": { "type": "string" },
+        "memberRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "READ_ONLY_MEMBER"] },
+        "hideSensitiveDates": { "type": "boolean" },
         "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "ARCHIVED"] },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["fullName", "branchName", "generation", "gender", "bloodGroup", "approvalStatus", "createdAt", "updatedAt"]
     },
-    "FamilyEvent": {
-      "title": "FamilyEvent",
-      "description": "Family events, celebrations, announcements, and shared document entries.",
+    "FamilyProfile": {
+      "title": "FamilyProfile",
+      "description": "Dedicated family or branch profile with introduction, history, achievements, logo, cover photo, and gallery.",
       "type": "object",
       "properties": {
-        "title": { "type": "string", "description": "Event title" },
-        "gujaratiTitle": { "type": "string", "description": "Gujarati title" },
-        "category": { "type": "string", "enum": ["EVENT", "BIRTHDAY", "ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT"] },
-        "eventDate": { "type": "string", "description": "Date YYYY-MM-DD" },
-        "location": { "type": "string", "description": "Venue or location" },
-        "description": { "type": "string", "description": "Event details or announcement body" },
-        "attachmentUri": { "type": "string", "description": "Optional attachment URL or URI" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+        "familyName": { "type": "string" },
+        "gujaratiFamilyName": { "type": "string" },
+        "logoUri": { "type": "string" },
+        "coverPhotoUri": { "type": "string" },
+        "introduction": { "type": "string" },
+        "mainVillage": { "type": "string" },
+        "currentLocation": { "type": "string" },
+        "history": { "type": "string" },
+        "achievements": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "branchDetails": { "type": "string" },
+        "galleryUris": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyName", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Append-only family/admin activity log entries.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "READ_ONLY_MEMBER"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "summary", "createdAt"]
+    },
+    "FamilyEvent": {
+      "title": "FamilyEvent",
+      "description": "Family events, celebrations, death anniversaries, announcements, and shared document entries.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "gujaratiTitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["EVENT", "BIRTHDAY", "ANNIVERSARY", "DEATH_ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT"] },
+        "eventDate": { "type": "string" },
+        "location": { "type": "string" },
+        "description": { "type": "string" },
+        "attachmentUri": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "eventDate", "createdAt", "updatedAt"]
     },
@@ -65,13 +129,13 @@
       "description": "Family photo gallery item metadata.",
       "type": "object",
       "properties": {
-        "title": { "type": "string", "description": "Photo caption" },
-        "albumName": { "type": "string", "description": "Album or occasion name" },
-        "photoUri": { "type": "string", "description": "Photo picker URI or HTTPS URL" },
-        "capturedDate": { "type": "string", "description": "Date string YYYY-MM-DD" },
-        "notes": { "type": "string", "description": "Optional photo memory note" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+        "title": { "type": "string" },
+        "albumName": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "capturedDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "albumName", "photoUri", "createdAt", "updatedAt"]
     },
@@ -80,21 +144,21 @@
       "description": "Admin-managed Android APK release metadata for Download Portal and OTA updates.",
       "type": "object",
       "properties": {
-        "versionName": { "type": "string", "description": "Semantic version name e.g. 1.0.0" },
-        "versionCode": { "type": "integer", "description": "Android integer version code" },
-        "buildNumber": { "type": "integer", "description": "CI/CD build number" },
+        "versionName": { "type": "string" },
+        "versionCode": { "type": "integer" },
+        "buildNumber": { "type": "integer" },
         "buildType": { "type": "string", "enum": ["DEBUG", "RELEASE"] },
-        "apkUrl": { "type": "string", "description": "HTTPS download URL for the APK artifact" },
-        "apkSizeMb": { "type": "number", "description": "APK file size in MB" },
-        "sha256Checksum": { "type": "string", "description": "SHA-256 checksum for APK integrity verification" },
-        "releaseNotes": { "type": "string", "description": "Gujarati/English release notes" },
+        "apkUrl": { "type": "string" },
+        "apkSizeMb": { "type": "number" },
+        "sha256Checksum": { "type": "string" },
+        "releaseNotes": { "type": "string" },
         "releaseStatus": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "ARCHIVED"] },
-        "latestRelease": { "type": "boolean", "description": "Whether this release is the current recommended version" },
-        "minimumSupportedVersionCode": { "type": "integer", "description": "Minimum required version code" },
-        "createdBy": { "type": "string", "description": "Admin UID who created this release" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
-        "publishedAt": { "type": "string", "format": "date-time", "description": "Optional server timestamp when published" }
+        "latestRelease": { "type": "boolean" },
+        "minimumSupportedVersionCode": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["versionName", "versionCode", "buildNumber", "buildType", "apkUrl", "apkSizeMb", "sha256Checksum", "releaseNotes", "releaseStatus", "latestRelease", "minimumSupportedVersionCode", "createdBy", "createdAt", "updatedAt"]
     },
@@ -122,7 +186,7 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
-        "role": { "type": "string", "enum": ["SUPER_ADMIN", "RELEASE_MANAGER"] },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "RELEASE_MANAGER"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "role", "createdAt"]
@@ -135,11 +199,19 @@
     },
     "/users/{userId}/family_members/{memberId}": {
       "schema": { "$ref": "#/entities/FamilyMember" },
-      "description": "User-scoped Bagla Parivar family members with PII isolation."
+      "description": "User-scoped Bagla Parivar family members with full profile details and automatic lineage."
+    },
+    "/users/{userId}/family_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/FamilyProfile" },
+      "description": "User-scoped dedicated family and branch profiles."
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "User-scoped append-only admin/family activity history."
     },
     "/users/{userId}/family_events/{eventId}": {
       "schema": { "$ref": "#/entities/FamilyEvent" },
-      "description": "User-scoped family events, birthdays, anniversaries, announcements, and documents."
+      "description": "User-scoped family events, birthdays, anniversaries, death anniversaries, announcements, and documents."
     },
     "/users/{userId}/gallery_items/{itemId}": {
       "schema": { "$ref": "#/entities/GalleryItem" },

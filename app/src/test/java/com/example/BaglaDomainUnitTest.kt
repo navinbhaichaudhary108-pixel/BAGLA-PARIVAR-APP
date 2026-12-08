@@ -6,6 +6,7 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.ReleaseRepository
 import com.example.domain.FamilyInsightsHelper
+import com.example.domain.FamilyLineageEngine
 import com.example.domain.RelationshipFinder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,17 +20,19 @@ class BaglaDomainUnitTest {
     private fun buildSampleFamily(): List<FamilyMember> = listOf(
         FamilyMember(
             id = "gf_p",
-            fullName = "Rameshbhai Bagla",
-            gujaratiName = "રમેશભાઈ બગલા",
+            fullName = "Karsanbhai Chaudhary",
+            gujaratiName = "કરસનભાઈ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 1,
             gender = "MALE",
-            spouseId = "gm_p"
+            spouseId = "gm_p",
+            birthDate = "1940-05-10",
+            deathDate = "2018-11-20"
         ),
         FamilyMember(
             id = "gm_p",
-            fullName = "Shantaben Bagla",
-            gujaratiName = "શાંતાબેન બગલા",
+            fullName = "Shantaben Chaudhary",
+            gujaratiName = "શાંતાબેન ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 1,
             gender = "FEMALE",
@@ -37,8 +40,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "father",
-            fullName = "Maheshbhai Bagla",
-            gujaratiName = "મહેશભાઈ બગલા",
+            fullName = "Kanabhai Chaudhary",
+            gujaratiName = "કાનાભાઈ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 2,
             gender = "MALE",
@@ -48,8 +51,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "mother",
-            fullName = "Gitaben Bagla",
-            gujaratiName = "ગીતાબેન બગલા",
+            fullName = "Gitaben Chaudhary",
+            gujaratiName = "ગીતાબેન ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 2,
             gender = "FEMALE",
@@ -77,8 +80,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "uncle_p",
-            fullName = "Sureshbhai Bagla",
-            gujaratiName = "સુરેશભાઈ બગલા",
+            fullName = "Sureshbhai Chaudhary",
+            gujaratiName = "સુરેશભાઈ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 2,
             gender = "MALE",
@@ -95,8 +98,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "me",
-            fullName = "Navinbhai Bagla",
-            gujaratiName = "નવીનભાઈ બગલા",
+            fullName = "NAVINBHAI KANABHAI CHAUDHARY",
+            gujaratiName = "નવીનભાઈ કાનાભાઈ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 3,
             gender = "MALE",
@@ -106,12 +109,13 @@ class BaglaDomainUnitTest {
             bloodGroup = "B+",
             birthDate = "1995-08-15",
             anniversaryDate = "2020-12-01",
-            city = "Surat"
+            city = "Palanpur",
+            phone = "9876543210"
         ),
         FamilyMember(
             id = "sister",
-            fullName = "Priyaben Bagla",
-            gujaratiName = "પ્રિયાબેન બગલા",
+            fullName = "Priyaben Chaudhary",
+            gujaratiName = "પ્રિયાબેન ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 3,
             gender = "FEMALE",
@@ -129,8 +133,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "wife",
-            fullName = "Kajalben Bagla",
-            gujaratiName = "કાજલબેન બગલા",
+            fullName = "Kajalben Chaudhary",
+            gujaratiName = "કાજલબેન ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 3,
             gender = "FEMALE",
@@ -156,8 +160,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "cousin",
-            fullName = "Aarav Bagla",
-            gujaratiName = "આરવ બગલા",
+            fullName = "Aarav Chaudhary",
+            gujaratiName = "આરવ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 3,
             gender = "MALE",
@@ -165,8 +169,8 @@ class BaglaDomainUnitTest {
         ),
         FamilyMember(
             id = "unlinked_same_branch",
-            fullName = "Harishbhai Bagla",
-            gujaratiName = "હરીશભાઈ બગલા",
+            fullName = "Harishbhai Chaudhary",
+            gujaratiName = "હરીશભાઈ ચૌધરી",
             branchName = "મુખ્ય શાખા",
             generation = 2,
             gender = "MALE"
@@ -182,7 +186,7 @@ class BaglaDomainUnitTest {
     )
 
     @Test
-    fun relationshipFinder_directAndExtendedKinship() {
+    fun relationshipFinder_directExtendedAndStrictNoGuessing() {
         val family = buildSampleFamily()
 
         assertEquals(
@@ -201,10 +205,11 @@ class BaglaDomainUnitTest {
             "Sister",
             RelationshipFinder.findRelationship(family, "me", "sister", AppLanguage.ENGLISH).englishTitle
         )
-        assertEquals(
-            "Paternal Grandfather",
-            RelationshipFinder.findRelationship(family, "me", "gf_p", AppLanguage.ENGLISH).englishTitle
-        )
+        val gfRel = RelationshipFinder.findRelationship(family, "me", "gf_p", AppLanguage.ENGLISH)
+        assertEquals("Paternal Grandfather", gfRel.englishTitle)
+        assertEquals(2, gfRel.generationDifference)
+        assertTrue(gfRel.connected)
+
         assertEquals(
             "Paternal Uncle",
             RelationshipFinder.findRelationship(family, "me", "uncle_p", AppLanguage.ENGLISH).englishTitle
@@ -225,22 +230,62 @@ class BaglaDomainUnitTest {
             "Brother-in-law",
             RelationshipFinder.findRelationship(family, "me", "bil", AppLanguage.ENGLISH).englishTitle
         )
-        assertEquals(
-            "Cousin",
-            RelationshipFinder.findRelationship(family, "me", "cousin", AppLanguage.ENGLISH).englishTitle
-        )
-        assertTrue(
-            RelationshipFinder.findRelationship(family, "me", "unlinked_same_branch", AppLanguage.ENGLISH)
-                .englishTitle.contains("Same Family Branch")
-        )
-        assertEquals(
-            "No direct tree link yet",
-            RelationshipFinder.findRelationship(family, "me", "unlinked_other", AppLanguage.ENGLISH).englishTitle
-        )
+        val cousinRel = RelationshipFinder.findRelationship(family, "me", "cousin", AppLanguage.GUJARATI)
+        assertEquals("Cousin", cousinRel.englishTitle)
+        assertTrue(cousinRel.connected)
+        assertTrue(!cousinRel.commonAncestorGu.isNullOrBlank())
+
+        // Strict non-guessing: even same branch must NOT fabricate a kinship link
+        val unlinkedSame = RelationshipFinder.findRelationship(family, "me", "unlinked_same_branch", AppLanguage.GUJARATI)
+        assertFalse(unlinkedSame.connected)
+        assertEquals(RelationshipFinder.NOT_AVAILABLE_GU, unlinkedSame.gujaratiTitle)
+
+        val unlinkedOther = RelationshipFinder.findRelationship(family, "me", "unlinked_other", AppLanguage.GUJARATI)
+        assertFalse(unlinkedOther.connected)
+        assertEquals(RelationshipFinder.NOT_AVAILABLE_GU, unlinkedOther.gujaratiTitle)
     }
 
     @Test
-    fun familyInsights_bloodCompatibilityAndDates() {
+    fun familyLineageEngine_autoCalculatesGenerationBranchAndDuplicates() {
+        val raw = listOf(
+            FamilyMember(id = "root", fullName = "Karsanbhai", gujaratiName = "કરસનભાઈ", branchName = "", generation = 1, gender = "MALE"),
+            FamilyMember(id = "son", fullName = "Kanabhai", gujaratiName = "કાનાભાઈ", branchName = "", generation = 1, gender = "MALE", fatherId = "root", spouseId = "dil"),
+            FamilyMember(id = "dil", fullName = "Gitaben", gujaratiName = "ગીતાબેન", branchName = "", generation = 1, gender = "FEMALE", spouseId = "son"),
+            FamilyMember(id = "grandson", fullName = "Navinbhai", gujaratiName = "નવીનભાઈ", branchName = "", generation = 1, gender = "MALE", fatherId = "son", motherId = "dil", phone = "9876543210")
+        )
+
+        val computed = FamilyLineageEngine.recalculateAll(raw).associateBy { it.id }
+        assertEquals(1, computed.getValue("root").generation)
+        assertEquals(2, computed.getValue("son").generation)
+        assertEquals(2, computed.getValue("dil").generation)
+        assertEquals(3, computed.getValue("grandson").generation)
+        assertTrue(computed.getValue("grandson").branchName.contains("કરસનભાઈ"))
+
+        val (previewGen, previewBranch) = FamilyLineageEngine.previewForCandidate(
+            candidate = FamilyMember(
+                fullName = "New Member",
+                gujaratiName = "નવો સભ્ય",
+                fatherId = "grandson"
+            ),
+            existingMembers = computed.values.toList()
+        )
+        assertEquals(4L, previewGen)
+        assertTrue(previewBranch.contains("કરસનભાઈ"))
+
+        val duplicates = FamilyLineageEngine.findPotentialDuplicates(
+            candidate = FamilyMember(
+                fullName = "Navinbhai",
+                gujaratiName = "નવીનભાઈ",
+                phone = "9876543210"
+            ),
+            existingMembers = computed.values.toList()
+        )
+        assertEquals(1, duplicates.size)
+        assertEquals("grandson", duplicates.first().id)
+    }
+
+    @Test
+    fun familyInsights_bloodCompatibilityAgesAndDeathAnniversaries() {
         assertEquals(listOf("O-"), FamilyInsightsHelper.compatibleDonorGroups("O-"))
         assertEquals(8, FamilyInsightsHelper.compatibleDonorGroups("AB+").size)
         assertEquals(listOf("B+", "B-", "O+", "O-"), FamilyInsightsHelper.compatibleDonorGroups("B+"))
@@ -251,14 +296,25 @@ class BaglaDomainUnitTest {
         assertNull(FamilyInsightsHelper.daysUntilNextAnnualDate("invalid-date"))
         assertNull(FamilyInsightsHelper.daysUntilNextAnnualDate("2020-13-40"))
 
+        // Age at death calculation
+        assertEquals(78, FamilyInsightsHelper.calculateAge("1940-05-10", "2018-11-20"))
+        assertNull(FamilyInsightsHelper.calculateAge("invalid", ""))
+
         val family = buildSampleFamily()
+        // Deceased member birthday is skipped; only living member's birthday + anniversary remain
         val celebrations = FamilyInsightsHelper.upcomingCelebrations(family)
         assertEquals(2, celebrations.size)
+        assertTrue(celebrations.none { it.member.id == "gf_p" })
         assertTrue(celebrations[0].daysRemaining <= celebrations[1].daysRemaining)
+
+        // Death anniversary reminder includes deceased member with valid deathDate
+        val deathAnniversaries = FamilyInsightsHelper.upcomingDeathAnniversaries(family)
+        assertEquals(1, deathAnniversaries.size)
+        assertEquals("gf_p", deathAnniversaries.first().member.id)
 
         val reportGu = FamilyInsightsHelper.buildDirectoryExportReport(family, AppLanguage.GUJARATI)
         assertTrue(reportGu.contains("બગલા પરિવાર"))
-        assertTrue(reportGu.contains("નવીનભાઈ બગલા"))
+        assertTrue(reportGu.contains("નવીનભાઈ કાનાભાઈ ચૌધરી"))
     }
 
     @Test

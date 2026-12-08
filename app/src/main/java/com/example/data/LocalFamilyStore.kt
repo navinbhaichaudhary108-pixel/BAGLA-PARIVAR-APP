@@ -21,6 +21,22 @@ class LocalFamilyStore(context: Context) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
     }
 
+    private fun jsonArrayToStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty()) add(item)
+            }
+        }
+    }
+
+    private fun stringListToJsonArray(items: List<String>): JSONArray {
+        val arr = JSONArray()
+        items.forEach { if (it.isNotBlank()) arr.put(it) }
+        return arr
+    }
+
     fun loadMembers(): List<FamilyMember> = runCatching {
         val raw = prefs.getString(KEY_MEMBERS, null) ?: return emptyList()
         val arr = JSONArray(raw)
@@ -32,6 +48,9 @@ class LocalFamilyStore(context: Context) {
                         id = obj.optString("id"),
                         fullName = obj.optString("fullName"),
                         gujaratiName = obj.optString("gujaratiName"),
+                        nickname = obj.optString("nickname"),
+                        fatherName = obj.optString("fatherName"),
+                        motherName = obj.optString("motherName"),
                         branchName = obj.optString("branchName", "મુખ્ય શાખા"),
                         generation = obj.optLong("generation", 1L),
                         gender = obj.optString("gender", "MALE"),
@@ -39,15 +58,41 @@ class LocalFamilyStore(context: Context) {
                         motherId = obj.optString("motherId"),
                         spouseId = obj.optString("spouseId"),
                         birthDate = obj.optString("birthDate"),
+                        deathDate = obj.optString("deathDate"),
+                        maritalStatus = obj.optString("maritalStatus", "SINGLE"),
                         anniversaryDate = obj.optString("anniversaryDate"),
                         bloodGroup = obj.optString("bloodGroup", "UNKNOWN"),
                         phone = obj.optString("phone"),
-                        address = obj.optString("address"),
+                        secondaryPhone = obj.optString("secondaryPhone"),
+                        whatsappNumber = obj.optString("whatsappNumber"),
+                        email = obj.optString("email"),
+                        village = obj.optString("village"),
                         city = obj.optString("city"),
+                        taluka = obj.optString("taluka"),
+                        district = obj.optString("district"),
+                        state = obj.optString("state", "Gujarat"),
+                        country = obj.optString("country", "India"),
+                        pinCode = obj.optString("pinCode"),
+                        currentLocation = obj.optString("currentLocation"),
+                        address = obj.optString("address"),
+                        permanentAddress = obj.optString("permanentAddress"),
+                        currentAddress = obj.optString("currentAddress"),
                         education = obj.optString("education"),
                         profession = obj.optString("profession"),
                         businessName = obj.optString("businessName"),
+                        instagramId = obj.optString("instagramId"),
+                        facebookUrl = obj.optString("facebookUrl"),
+                        youtubeUrl = obj.optString("youtubeUrl"),
+                        linkedinUrl = obj.optString("linkedinUrl"),
+                        twitterUrl = obj.optString("twitterUrl"),
+                        telegramUsername = obj.optString("telegramUsername"),
+                        otherSocialLinks = obj.optString("otherSocialLinks"),
+                        profilePhotoUri = obj.optString("profilePhotoUri"),
+                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
+                        contributions = obj.optString("contributions"),
                         healthNotes = obj.optString("healthNotes"),
+                        memberRole = obj.optString("memberRole", "FAMILY_MEMBER"),
+                        hideSensitiveDates = obj.optBoolean("hideSensitiveDates", false),
                         approvalStatus = obj.optString("approvalStatus", "APPROVED")
                     )
                 )
@@ -63,6 +108,9 @@ class LocalFamilyStore(context: Context) {
                     put("id", m.id)
                     put("fullName", m.fullName)
                     put("gujaratiName", m.gujaratiName)
+                    put("nickname", m.nickname)
+                    put("fatherName", m.fatherName)
+                    put("motherName", m.motherName)
                     put("branchName", m.branchName)
                     put("generation", m.generation)
                     put("gender", m.gender)
@@ -70,20 +118,132 @@ class LocalFamilyStore(context: Context) {
                     put("motherId", m.motherId)
                     put("spouseId", m.spouseId)
                     put("birthDate", m.birthDate)
+                    put("deathDate", m.deathDate)
+                    put("maritalStatus", m.maritalStatus)
                     put("anniversaryDate", m.anniversaryDate)
                     put("bloodGroup", m.bloodGroup)
                     put("phone", m.phone)
-                    put("address", m.address)
+                    put("secondaryPhone", m.secondaryPhone)
+                    put("whatsappNumber", m.whatsappNumber)
+                    put("email", m.email)
+                    put("village", m.village)
                     put("city", m.city)
+                    put("taluka", m.taluka)
+                    put("district", m.district)
+                    put("state", m.state)
+                    put("country", m.country)
+                    put("pinCode", m.pinCode)
+                    put("currentLocation", m.currentLocation)
+                    put("address", m.address)
+                    put("permanentAddress", m.permanentAddress)
+                    put("currentAddress", m.currentAddress)
                     put("education", m.education)
                     put("profession", m.profession)
                     put("businessName", m.businessName)
+                    put("instagramId", m.instagramId)
+                    put("facebookUrl", m.facebookUrl)
+                    put("youtubeUrl", m.youtubeUrl)
+                    put("linkedinUrl", m.linkedinUrl)
+                    put("twitterUrl", m.twitterUrl)
+                    put("telegramUsername", m.telegramUsername)
+                    put("otherSocialLinks", m.otherSocialLinks)
+                    put("profilePhotoUri", m.profilePhotoUri)
+                    put("galleryUris", stringListToJsonArray(m.galleryUris))
+                    put("contributions", m.contributions)
                     put("healthNotes", m.healthNotes)
+                    put("memberRole", m.memberRole)
+                    put("hideSensitiveDates", m.hideSensitiveDates)
                     put("approvalStatus", m.approvalStatus)
                 }
             )
         }
         prefs.edit().putString(KEY_MEMBERS, arr.toString()).apply()
+    }
+
+    fun loadFamilyProfiles(): List<FamilyProfile> = runCatching {
+        val raw = prefs.getString(KEY_FAMILY_PROFILES, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                add(
+                    FamilyProfile(
+                        id = obj.optString("id"),
+                        familyName = obj.optString("familyName"),
+                        gujaratiFamilyName = obj.optString("gujaratiFamilyName"),
+                        logoUri = obj.optString("logoUri"),
+                        coverPhotoUri = obj.optString("coverPhotoUri"),
+                        introduction = obj.optString("introduction"),
+                        mainVillage = obj.optString("mainVillage"),
+                        currentLocation = obj.optString("currentLocation"),
+                        history = obj.optString("history"),
+                        achievements = obj.optString("achievements"),
+                        contactInfo = obj.optString("contactInfo"),
+                        branchDetails = obj.optString("branchDetails"),
+                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris"))
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveFamilyProfiles(profiles: List<FamilyProfile>) {
+        val arr = JSONArray()
+        profiles.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("familyName", p.familyName)
+                    put("gujaratiFamilyName", p.gujaratiFamilyName)
+                    put("logoUri", p.logoUri)
+                    put("coverPhotoUri", p.coverPhotoUri)
+                    put("introduction", p.introduction)
+                    put("mainVillage", p.mainVillage)
+                    put("currentLocation", p.currentLocation)
+                    put("history", p.history)
+                    put("achievements", p.achievements)
+                    put("contactInfo", p.contactInfo)
+                    put("branchDetails", p.branchDetails)
+                    put("galleryUris", stringListToJsonArray(p.galleryUris))
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FAMILY_PROFILES, arr.toString()).apply()
+    }
+
+    fun loadActivityLogs(): List<ActivityLog> = runCatching {
+        val raw = prefs.getString(KEY_ACTIVITY_LOGS, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                add(
+                    ActivityLog(
+                        id = obj.optString("id"),
+                        action = obj.optString("action"),
+                        summary = obj.optString("summary"),
+                        actorName = obj.optString("actorName"),
+                        actorRole = obj.optString("actorRole", "FAMILY_MEMBER")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveActivityLogs(logs: List<ActivityLog>) {
+        val arr = JSONArray()
+        logs.take(50).forEach { log ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", log.id)
+                    put("action", log.action)
+                    put("summary", log.summary)
+                    put("actorName", log.actorName)
+                    put("actorRole", log.actorRole)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_ACTIVITY_LOGS, arr.toString()).apply()
     }
 
     fun loadEvents(): List<FamilyEvent> = runCatching {
@@ -164,11 +324,67 @@ class LocalFamilyStore(context: Context) {
         prefs.edit().putString(KEY_GALLERY, arr.toString()).apply()
     }
 
+    fun exportBackupJson(
+        members: List<FamilyMember>,
+        profiles: List<FamilyProfile>,
+        events: List<FamilyEvent>,
+        gallery: List<GalleryItem>
+    ): String {
+        val root = JSONObject().apply {
+            put("app", "BAGLA PARIVAR")
+            put("version", "1.1.0")
+            put("memberCount", members.size)
+            put("familyProfileCount", profiles.size)
+            put("eventCount", events.size)
+            put("galleryCount", gallery.size)
+            put("members", JSONArray().apply {
+                members.forEach { m ->
+                    put(
+                        JSONObject().apply {
+                            put("fullName", m.fullName)
+                            put("gujaratiName", m.gujaratiName)
+                            put("branchName", m.branchName)
+                            put("generation", m.generation)
+                            put("gender", m.gender)
+                            put("birthDate", m.birthDate)
+                            put("deathDate", m.deathDate)
+                            put("bloodGroup", m.bloodGroup)
+                            put("phone", m.phone)
+                            put("village", m.village)
+                            put("city", m.city)
+                            put("district", m.district)
+                            put("state", m.state)
+                            put("education", m.education)
+                            put("profession", m.profession)
+                            put("businessName", m.businessName)
+                        }
+                    )
+                }
+            })
+            put("familyProfiles", JSONArray().apply {
+                profiles.forEach { p ->
+                    put(
+                        JSONObject().apply {
+                            put("familyName", p.familyName)
+                            put("gujaratiFamilyName", p.gujaratiFamilyName)
+                            put("mainVillage", p.mainVillage)
+                            put("currentLocation", p.currentLocation)
+                            put("introduction", p.introduction)
+                        }
+                    )
+                }
+            })
+        }
+        return root.toString(2)
+    }
+
     companion object {
         private const val PREFS_NAME = "bagla_parivar_local_store"
         private const val KEY_LOCAL_MODE = "local_mode_enabled"
         private const val KEY_LANGUAGE = "preferred_language"
         private const val KEY_MEMBERS = "local_members_json"
+        private const val KEY_FAMILY_PROFILES = "local_family_profiles_json"
+        private const val KEY_ACTIVITY_LOGS = "local_activity_logs_json"
         private const val KEY_EVENTS = "local_events_json"
         private const val KEY_GALLERY = "local_gallery_json"
 

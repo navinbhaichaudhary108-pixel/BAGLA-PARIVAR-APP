@@ -118,8 +118,8 @@ jobs:
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1-build-${{ github.run_number }}
-          name: Bagla Parivar v1.0.1 (Build ${{ github.run_number }})
-          body: "બગલા પરિવાર (BAGLA PARIVAR) v1.0.1 Android APK — લોકલ મોડ (Gmail વગર), Google Sign-In સપોર્ટ અને નવો પરિવાર લોગો."
+          tag_name: v1.1.0-build-${{ github.run_number }}
+          name: Bagla Parivar v1.1.0 (Build ${{ github.run_number }})
+          body: "બગલા પરિવાર (BAGLA PARIVAR) v1.1.0 Android APK — SARTHI AI અપગ્રેડ, ઓટોમેટિક વંશવૃક્ષ અને પેઢી ગણતરી, સંપૂર્ણ સભ્ય અને પરિવાર પ્રોફાઇલ, એડમિન ડેશબોર્ડ અને સુધારેલ APK અપડેટ પોર્ટલ."
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: false

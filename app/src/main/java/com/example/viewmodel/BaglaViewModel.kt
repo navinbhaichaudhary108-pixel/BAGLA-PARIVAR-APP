@@ -4,17 +4,21 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.ActivityLog
 import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import com.example.data.FamilyRepository
 import com.example.data.GalleryItem
 import com.example.data.ReleaseRepository
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
+import com.example.data.UserRole
+import com.example.domain.FamilyLineageEngine
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,6 +63,18 @@ class BaglaViewModel(
     private val _isAdmin = MutableStateFlow(releaseRepository.isBootstrappedAdmin())
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
+    val currentUserRole: StateFlow<UserRole> = isAdmin.map { admin ->
+        when {
+            releaseRepository.isBootstrappedAdmin() -> UserRole.SUPER_ADMIN
+            admin -> UserRole.ADMIN
+            else -> UserRole.FAMILY_MEMBER
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        if (releaseRepository.isBootstrappedAdmin()) UserRole.SUPER_ADMIN else UserRole.FAMILY_MEMBER
+    )
+
     private val _language = MutableStateFlow(AppLanguage.GUJARATI)
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
@@ -72,9 +88,19 @@ class BaglaViewModel(
         familyRepository.observeUserProfile(currentUserId)
             .toUiState(TAG, "Failed to load user profile")
 
+    // Always apply automatic lineage calculation (Branch & Generation) dynamically from relationships!
     val membersState: StateFlow<UiState<List<FamilyMember>>> =
         familyRepository.observeFamilyMembers(currentUserId)
+            .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
             .toUiState(TAG, "Failed to load family members")
+
+    val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
+        familyRepository.observeFamilyProfiles(currentUserId)
+            .toUiState(TAG, "Failed to load family profiles")
+
+    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> =
+        familyRepository.observeActivityLogs(currentUserId)
+            .toUiState(TAG, "Failed to load activity logs")
 
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
         familyRepository.observeFamilyEvents(currentUserId)
@@ -181,12 +207,37 @@ class BaglaViewModel(
 
     fun saveMember(member: FamilyMember, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            val result = familyRepository.saveFamilyMember(currentUserId, member)
-            result.onSuccess {
+            val currentList = (membersState.value as? UiState.Success)?.data.orEmpty()
+            val (autoGen, autoBranch) = FamilyLineageEngine.previewForCandidate(member, currentList)
+            val normalizedMember = member.copy(
+                generation = autoGen,
+                branchName = autoBranch
+            )
+            val result = familyRepository.saveFamilyMember(currentUserId, normalizedMember)
+            result.onSuccess { savedId ->
+                // Propagate automatic lineage recalculation to any affected relatives in Firestore
+                val updatedWithSaved = currentList.filterNot { it.id == savedId } + normalizedMember.copy(id = savedId)
+                val recalculated = FamilyLineageEngine.recalculateAll(updatedWithSaved)
+                val oldById = currentList.associateBy { it.id }
+                recalculated.forEach { m ->
+                    val old = oldById[m.id]
+                    if (old != null && m.id != savedId &&
+                        (old.generation != m.generation || old.branchName != m.branchName)
+                    ) {
+                        familyRepository.updateMemberLineage(currentUserId, m.id, m.branchName, m.generation)
+                    }
+                }
+                familyRepository.recordActivityLog(
+                    userId = currentUserId,
+                    action = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
+                    summary = "${normalizedMember.displayName(_language.value)} (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
+                    actorName = currentUserName,
+                    actorRole = currentUserRole.value.name
+                )
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "સભ્યની માહિતી સુરક્ષિત રીતે સેવ થઈ ગઈ."
+                    "સભ્યની માહિતી સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
                 } else {
-                    "Family member saved successfully."
+                    "Family member saved (${normalizedMember.branchName}, Gen ${normalizedMember.generation})."
                 }
                 onSuccess()
             }.onFailure { err ->
@@ -199,6 +250,13 @@ class BaglaViewModel(
         viewModelScope.launch {
             familyRepository.updateMemberApproval(currentUserId, memberId, status)
                 .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = "APPROVAL_$status",
+                        summary = "Member $memberId marked $status",
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "સભ્યનું સ્ટેટસ અપડેટ થયું ($status)."
                     } else {
@@ -212,7 +270,45 @@ class BaglaViewModel(
     fun deleteMember(memberId: String) {
         viewModelScope.launch {
             familyRepository.deleteFamilyMember(currentUserId, memberId)
+                .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = "MEMBER_DELETED",
+                        summary = "Removed member record $memberId",
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Delete failed" }
+        }
+    }
+
+    fun saveFamilyProfile(profile: FamilyProfile, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            familyRepository.saveFamilyProfile(currentUserId, profile)
+                .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = if (profile.id.isBlank()) "FAMILY_PROFILE_CREATED" else "FAMILY_PROFILE_UPDATED",
+                        summary = profile.displayTitle(_language.value),
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "પરિવાર પ્રોફાઇલ સુરક્ષિત રીતે સેવ થઈ."
+                    } else {
+                        "Family profile saved successfully."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save family profile" }
+        }
+    }
+
+    fun deleteFamilyProfile(profileId: String) {
+        viewModelScope.launch {
+            familyRepository.deleteFamilyProfile(currentUserId, profileId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete family profile" }
         }
     }
 
@@ -220,6 +316,13 @@ class BaglaViewModel(
         viewModelScope.launch {
             familyRepository.saveFamilyEvent(currentUserId, event)
                 .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = "EVENT_SAVED",
+                        summary = event.displayTitle(_language.value),
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "પ્રસંગ / સૂચના સેવ થઈ ગઈ."
                     } else {

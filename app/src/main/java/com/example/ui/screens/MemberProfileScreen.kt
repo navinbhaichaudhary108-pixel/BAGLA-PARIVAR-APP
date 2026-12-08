@@ -1,0 +1,765 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Bloodtype
+import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.AppLanguage
+import com.example.data.FamilyMember
+import com.example.domain.FamilyInsightsHelper
+import com.example.domain.FamilyLineageEngine
+
+/**
+ * Full Dedicated Individual Member Profile Screen.
+ * Supports DP management, 10 structured sections, clickable relative links,
+ * multi-photo personal gallery, DOB/Age/Death Date logic, and Edit/Delete actions.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MemberProfileScreen(
+    member: FamilyMember,
+    allMembers: List<FamilyMember>,
+    language: AppLanguage,
+    onBack: () -> Unit,
+    onOpenMember: (String) -> Unit,
+    onEdit: (FamilyMember) -> Unit,
+    onSaveMember: (FamilyMember) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    BackHandler { onBack() }
+
+    val isGu = language == AppLanguage.GUJARATI
+    val context = LocalContext.current
+    val lineage = remember(member, allMembers) {
+        FamilyLineageEngine.getLineageDetails(member, allMembers)
+    }
+    val byId = remember(allMembers) { allMembers.associateBy { it.id } }
+    val father = byId[member.fatherId]
+    val mother = byId[member.motherId]
+    val spouse = lineage.spouse
+    val age = remember(member.birthDate, member.deathDate) {
+        FamilyInsightsHelper.calculateAge(member.birthDate, member.deathDate)
+    }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val dpPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onSaveMember(member.copy(profilePhotoUri = uri.toString()))
+        }
+    }
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val next = (member.galleryUris + uri.toString()).distinct().take(30)
+            onSaveMember(member.copy(galleryUris = next))
+        }
+    }
+
+    fun openExternalUrl(raw: String) {
+        val cleaned = raw.trim()
+        if (cleaned.isBlank()) return
+        val finalUrl = if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+            cleaned
+        } else {
+            "https://$cleaned"
+        }
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl)))
+        }
+    }
+
+    val naText = if (isGu) "ઉપલબ્ધ નથી" else "Not Available"
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Top Hero Profile Header
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            )
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("member_profile_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White
+                            )
+                        }
+                        Row {
+                            IconButton(
+                                onClick = { onEdit(member) },
+                                modifier = Modifier.testTag("member_profile_edit_button")
+                            ) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Edit Profile", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = { confirmDelete = true },
+                                modifier = Modifier.testTag("member_profile_delete_button")
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete Member", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(86.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .border(3.dp, MaterialTheme.colorScheme.secondary, CircleShape)
+                                .clickable {
+                                    dpPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (member.profilePhotoUri.isNotBlank()) {
+                                AsyncImage(
+                                    model = member.profilePhotoUri,
+                                    contentDescription = member.displayName(language),
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Text(
+                                    text = member.displayName(language).take(1).uppercase(),
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            val titlePrefix = if (member.isDeceased) (if (isGu) "સ્વ. " else "Late ") else ""
+                            Text(
+                                text = "$titlePrefix${member.displayName(AppLanguage.GUJARATI)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (member.fullName.isNotBlank()) {
+                                Text(
+                                    text = member.fullName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                            if (member.nickname.isNotBlank()) {
+                                Text(
+                                    text = "(${member.nickname})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                HeaderPill(member.branchName.ifBlank { "મુખ્ય શાખા" })
+                                HeaderPill(if (isGu) "પેઢી ${lineage.calculatedGeneration}" else "Gen ${lineage.calculatedGeneration}")
+                                if (member.bloodGroup != "UNKNOWN") {
+                                    HeaderPill("🩸 ${member.bloodGroup}")
+                                }
+                                if (age != null) {
+                                    HeaderPill(
+                                        if (member.isDeceased) {
+                                            if (isGu) "વય (મૃત્યુ સમયે): $age વર્ષ" else "Age at death: $age yrs"
+                                        } else {
+                                            if (isGu) "ઉંમર: $age વર્ષ" else "Age: $age yrs"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                dpPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        ) {
+                            Icon(Icons.Outlined.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isGu) "DP બદલો" else "Update DP")
+                        }
+                        if (member.profilePhotoUri.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onSaveMember(member.copy(profilePhotoUri = "")) },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                            ) {
+                                Text(if (isGu) "DP દૂર કરો" else "Remove DP")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Quick Contact Strip
+        if (member.phone.isNotBlank() || member.whatsappNumber.isNotBlank() || member.email.isNotBlank()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (member.phone.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}")))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isGu) "કોલ" else "Call")
+                        }
+                    }
+                    val wa = member.whatsappNumber.ifBlank { member.phone }
+                    if (wa.isNotBlank()) {
+                        FilledTonalButton(
+                            onClick = {
+                                val digits = wa.filter { it.isDigit() }
+                                openExternalUrl("https://wa.me/$digits")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("WhatsApp")
+                        }
+                    }
+                    if (member.email.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${member.email}")))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Email")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Personal Information
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૧. વ્યક્તિગત માહિતી" else "1. Personal Information",
+                icon = Icons.Outlined.Person
+            ) {
+                ProfileRow(if (isGu) "જાતિ" else "Gender", member.gender)
+                ProfileRow(if (isGu) "જન્મ તારીખ" else "Date of Birth", member.birthDate.ifBlank { naText })
+                if (member.isDeceased) {
+                    ProfileRow(
+                        if (isGu) "મૃત્યુ તારીખ" else "Date of Death",
+                        member.deathDate,
+                        highlightColor = MaterialTheme.colorScheme.error
+                    )
+                }
+                ProfileRow(
+                    if (isGu) "ઉંમર" else "Age",
+                    when {
+                        age == null -> naText
+                        member.isDeceased -> if (isGu) "$age વર્ષ (મૃત્યુ સમયે)" else "$age years (at death)"
+                        else -> if (isGu) "$age વર્ષ" else "$age years"
+                    }
+                )
+                ProfileRow(if (isGu) "બ્લડ ગ્રુપ" else "Blood Group", member.bloodGroup)
+                ProfileRow(if (isGu) "વૈવાહિક સ્થિતિ" else "Marital Status", member.maritalStatus)
+                if (member.anniversaryDate.isNotBlank()) {
+                    ProfileRow(if (isGu) "લગ્ન તારીખ" else "Marriage Date", member.anniversaryDate)
+                }
+                ProfileRow(if (isGu) "પિતાનું નામ" else "Father's Name", father?.displayName(language) ?: member.fatherName.ifBlank { naText })
+                ProfileRow(if (isGu) "માતાનું નામ" else "Mother's Name", mother?.displayName(language) ?: member.motherName.ifBlank { naText })
+            }
+        }
+
+        // 2. Family Relationships (Clickable to open relative profile!)
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૨. પરિવારના સંબંધો અને વંશાવળી" else "2. Family Relationships & Lineage",
+                icon = Icons.Outlined.AccountTree
+            ) {
+                ProfileRow(if (isGu) "ઓટોમેટિક શાખા" else "Auto Branch", lineage.calculatedBranch)
+                ProfileRow(if (isGu) "ઓટોમેટિક પેઢી" else "Auto Generation", "${lineage.calculatedGeneration}")
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    father?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "પિતા" else "Father"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    mother?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "માતા" else "Mother"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    spouse?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "જીવનસાથી" else "Spouse"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    lineage.siblings.forEach { sib ->
+                        val role = if (sib.gender == "FEMALE") (if (isGu) "બહેન" else "Sister") else (if (isGu) "ભાઈ" else "Brother")
+                        RelativeChip(
+                            label = "$role: ${sib.displayName(language)}",
+                            onClick = { onOpenMember(sib.id) }
+                        )
+                    }
+                    lineage.children.forEach { child ->
+                        val role = if (child.gender == "FEMALE") (if (isGu) "પુત્રી" else "Daughter") else (if (isGu) "પુત્ર" else "Son")
+                        RelativeChip(
+                            label = "$role: ${child.displayName(language)}",
+                            onClick = { onOpenMember(child.id) }
+                        )
+                    }
+                }
+                if (father == null && mother == null && spouse == null && lineage.siblings.isEmpty() && lineage.children.isEmpty()) {
+                    Text(
+                        text = if (isGu) "હજી કોઈ સંબંધ લિંક નથી. Edit પ્રોફાઇલમાંથી પિતા/માતા/જીવનસાથી પસંદ કરો." else "No linked relatives yet. Edit profile to link father/mother/spouse.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 3. Address & Location
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location",
+                icon = Icons.Outlined.Home
+            ) {
+                ProfileRow(if (isGu) "મૂળ ગામ" else "Village", member.village.ifBlank { naText })
+                ProfileRow(if (isGu) "શહેર" else "City", member.city.ifBlank { naText })
+                ProfileRow(if (isGu) "તાલુકો" else "Taluka", member.taluka.ifBlank { naText })
+                ProfileRow(if (isGu) "જિલ્લો" else "District", member.district.ifBlank { naText })
+                ProfileRow(if (isGu) "રાજ્ય / દેશ" else "State / Country", listOf(member.state, member.country).filter { it.isNotBlank() }.joinToString(", ").ifBlank { naText })
+                if (member.pinCode.isNotBlank()) ProfileRow(if (isGu) "પિન કોડ" else "PIN Code", member.pinCode)
+                ProfileRow(if (isGu) "હાલનું સ્થળ" else "Current Location", member.currentLocation.ifBlank { naText })
+                ProfileRow(if (isGu) "કાયમી સરનામું" else "Permanent Address", member.permanentAddress.ifBlank { member.address }.ifBlank { naText })
+                if (member.currentAddress.isNotBlank()) {
+                    ProfileRow(if (isGu) "હાલનું સરનામું" else "Current Address", member.currentAddress)
+                }
+            }
+        }
+
+        // 4. Contact Details
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૪. સંપર્ક વિગતો" else "4. Contact Details",
+                icon = Icons.Outlined.Call
+            ) {
+                ProfileRow(if (isGu) "મુખ્ય મોબાઇલ" else "Primary Mobile", member.phone.ifBlank { naText })
+                if (member.secondaryPhone.isNotBlank()) {
+                    ProfileRow(if (isGu) "બીજો મોબાઇલ" else "Secondary Mobile", member.secondaryPhone)
+                }
+                ProfileRow("WhatsApp", member.whatsappNumber.ifBlank { naText })
+                ProfileRow("Email", member.email.ifBlank { naText })
+            }
+        }
+
+        // 5 & 6. Education, Occupation & Business
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૫–૬. શિક્ષણ, વ્યવસાય અને બિઝનેસ" else "5–6. Education, Occupation & Business",
+                icon = Icons.Outlined.WorkOutline
+            ) {
+                ProfileRow(if (isGu) "શિક્ષણ" else "Education", member.education.ifBlank { naText })
+                ProfileRow(if (isGu) "વ્યવસાય / નોકરી" else "Occupation", member.profession.ifBlank { naText })
+                ProfileRow(if (isGu) "બિઝનેસ વિગત" else "Business Details", member.businessName.ifBlank { naText })
+            }
+        }
+
+        // 7. Social Media
+        item {
+            val socials = listOfNotNull(
+                member.instagramId.takeIf { it.isNotBlank() }?.let { "Instagram" to it },
+                member.facebookUrl.takeIf { it.isNotBlank() }?.let { "Facebook" to it },
+                member.youtubeUrl.takeIf { it.isNotBlank() }?.let { "YouTube" to it },
+                member.linkedinUrl.takeIf { it.isNotBlank() }?.let { "LinkedIn" to it },
+                member.twitterUrl.takeIf { it.isNotBlank() }?.let { "X (Twitter)" to it },
+                member.telegramUsername.takeIf { it.isNotBlank() }?.let { "Telegram" to it },
+                member.otherSocialLinks.takeIf { it.isNotBlank() }?.let { (if (isGu) "અન્ય" else "Other") to it }
+            )
+            ProfileSectionCard(
+                title = if (isGu) "૭. સોશિયલ મીડિયા" else "7. Social Media",
+                icon = Icons.Outlined.Public
+            ) {
+                if (socials.isEmpty()) {
+                    Text(naText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        socials.forEach { (platform, handle) ->
+                            AssistChip(
+                                onClick = {
+                                    val url = when (platform) {
+                                        "Instagram" -> "https://instagram.com/${handle.removePrefix("@")}"
+                                        "Telegram" -> "https://t.me/${handle.removePrefix("@")}"
+                                        else -> handle
+                                    }
+                                    openExternalUrl(url)
+                                },
+                                label = { Text("$platform: $handle") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. Individual Photographs Gallery
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૮. વ્યક્તિગત ફોટો ગેલેરી (${member.galleryUris.size})" else "8. Personal Photo Gallery (${member.galleryUris.size})",
+                icon = Icons.Outlined.AddPhotoAlternate
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        galleryPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.testTag("add_member_gallery_photo_button")
+                ) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isGu) "નવો ફોટો ઉમેરો" else "Add Photo to Profile")
+                }
+                Spacer(Modifier.height(8.dp))
+                if (member.galleryUris.isEmpty()) {
+                    Text(
+                        text = if (isGu) "હજી કોઈ ફોટો અપલોડ કરેલ નથી." else "No photos uploaded yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(member.galleryUris) { uriStr ->
+                            Box(
+                                modifier = Modifier
+                                    .size(116.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                AsyncImage(
+                                    model = uriStr,
+                                    contentDescription = "Member Photo",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onSaveMember(member.copy(galleryUris = member.galleryUris - uriStr))
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete Photo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 9. Important Events & Milestones
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૯. મહત્વપૂર્ણ તારીખો અને પ્રસંગો" else "9. Important Events & Dates",
+                icon = Icons.Outlined.Cake
+            ) {
+                if (!member.isDeceased && member.birthDate.isNotBlank()) {
+                    val days = FamilyInsightsHelper.daysUntilNextAnnualDate(member.birthDate)
+                    ProfileRow(
+                        if (isGu) "જન્મદિવસ" else "Birthday",
+                        "${member.birthDate}" + (if (days != null) (if (isGu) " ($days દિવસ બાકી)" else " ($days days left)") else "")
+                    )
+                }
+                if (member.anniversaryDate.isNotBlank()) {
+                    val days = FamilyInsightsHelper.daysUntilNextAnnualDate(member.anniversaryDate)
+                    ProfileRow(
+                        if (isGu) "લગ્ન વર્ષગાંઠ" else "Marriage Anniversary",
+                        "${member.anniversaryDate}" + (if (days != null) (if (isGu) " ($days દિવસ બાકી)" else " ($days days left)") else "")
+                    )
+                }
+                if (member.isDeceased) {
+                    val days = FamilyInsightsHelper.daysUntilNextAnnualDate(member.deathDate)
+                    ProfileRow(
+                        if (isGu) "પુણ્યતિથિ" else "Death Anniversary",
+                        "${member.deathDate}" + (if (days != null) (if (isGu) " ($days દિવસ બાકી)" else " ($days days left)") else ""),
+                        highlightColor = MaterialTheme.colorScheme.error
+                    )
+                }
+                if (member.birthDate.isBlank() && member.anniversaryDate.isBlank() && member.deathDate.isBlank()) {
+                    Text(naText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        // 10. Contributions & Health Notes
+        item {
+            ProfileSectionCard(
+                title = if (isGu) "૧૦. પરિવાર યોગદાન અને આરોગ્ય નોંધ" else "10. Family Contributions & Health Notes",
+                icon = Icons.Outlined.FavoriteBorder
+            ) {
+                ProfileRow(if (isGu) "પરિવાર યોગદાન" else "Contributions", member.contributions.ifBlank { naText })
+                ProfileRow(if (isGu) "આરોગ્ય નોંધ" else "Health Notes", member.healthNotes.ifBlank { naText })
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(if (isGu) "સભ્ય દૂર કરશો?" else "Delete Member?") },
+            text = {
+                Text(
+                    if (isGu) {
+                        "શું તમે ખરેખર '${member.displayName(language)}' ની પ્રોફાઇલ દૂર કરવા માંગો છો?"
+                    } else {
+                        "Are you sure you want to delete '${member.displayName(language)}'?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete(member.id)
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "દૂર કરો" else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HeaderPill(text: String) {
+    Surface(
+        color = Color.White.copy(alpha = 0.2f),
+        shape = RoundedCornerShape(999.dp)
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun RelativeChip(label: String, onClick: () -> Unit) {
+    AssistChip(
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+    )
+}
+
+@Composable
+private fun ProfileSectionCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    label: String,
+    value: String,
+    highlightColor: Color? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = highlightColor ?: MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(0.58f)
+        )
+    }
+}

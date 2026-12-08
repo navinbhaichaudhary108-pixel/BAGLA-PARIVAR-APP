@@ -16,6 +16,22 @@ enum class AppLanguage(val code: String) {
     }
 }
 
+enum class UserRole(val guLabel: String, val enLabel: String) {
+    SUPER_ADMIN("સુપર એડમિન", "Super Admin"),
+    ADMIN("એડમિન", "Admin"),
+    BRANCH_ADMIN("શાખા એડમિન", "Branch Admin"),
+    FAMILY_MEMBER("પરિવાર સભ્ય", "Family Member"),
+    READ_ONLY_MEMBER("ફક્ત વાંચન સભ્ય", "Read-Only Member");
+
+    fun label(language: AppLanguage): String =
+        if (language == AppLanguage.GUJARATI) guLabel else enLabel
+
+    companion object {
+        fun fromRaw(raw: String?): UserRole =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FAMILY_MEMBER
+    }
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -40,31 +56,103 @@ data class FamilyMember(
     @DocumentId val id: String = "",
     val fullName: String = "",
     val gujaratiName: String = "",
-    val branchName: String = "",
+    val nickname: String = "",
+    val fatherName: String = "",
+    val motherName: String = "",
+    val branchName: String = "મુખ્ય શાખા",
     val generation: Long = 1L,
     val gender: String = "MALE",
     val fatherId: String = "",
     val motherId: String = "",
     val spouseId: String = "",
     val birthDate: String = "",
+    val deathDate: String = "",
+    val maritalStatus: String = "SINGLE",
     val anniversaryDate: String = "",
     val bloodGroup: String = "UNKNOWN",
     val phone: String = "",
-    val address: String = "",
+    val secondaryPhone: String = "",
+    val whatsappNumber: String = "",
+    val email: String = "",
+    val village: String = "",
     val city: String = "",
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "Gujarat",
+    val country: String = "India",
+    val pinCode: String = "",
+    val currentLocation: String = "",
+    val address: String = "",
+    val permanentAddress: String = "",
+    val currentAddress: String = "",
     val education: String = "",
     val profession: String = "",
     val businessName: String = "",
+    val instagramId: String = "",
+    val facebookUrl: String = "",
+    val youtubeUrl: String = "",
+    val linkedinUrl: String = "",
+    val twitterUrl: String = "",
+    val telegramUsername: String = "",
+    val otherSocialLinks: String = "",
+    val profilePhotoUri: String = "",
+    val galleryUris: List<String> = emptyList(),
+    val contributions: String = "",
     val healthNotes: String = "",
+    val memberRole: String = "FAMILY_MEMBER",
+    val hideSensitiveDates: Boolean = false,
     val approvalStatus: String = "APPROVED",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val isDeceased: Boolean
+        get() = deathDate.isNotBlank()
+
     fun displayName(language: AppLanguage): String = when (language) {
         AppLanguage.GUJARATI -> gujaratiName.ifBlank { fullName }
         AppLanguage.ENGLISH -> fullName.ifBlank { gujaratiName }
     }
+
+    fun primaryLocation(): String = listOf(currentLocation, city, village, taluka, district)
+        .firstOrNull { it.isNotBlank() }
+        .orEmpty()
 }
+
+@Keep
+@IgnoreExtraProperties
+data class FamilyProfile(
+    @DocumentId val id: String = "",
+    val familyName: String = "",
+    val gujaratiFamilyName: String = "",
+    val logoUri: String = "",
+    val coverPhotoUri: String = "",
+    val introduction: String = "",
+    val mainVillage: String = "",
+    val currentLocation: String = "",
+    val history: String = "",
+    val achievements: String = "",
+    val contactInfo: String = "",
+    val branchDetails: String = "",
+    val galleryUris: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun displayTitle(language: AppLanguage): String = when (language) {
+        AppLanguage.GUJARATI -> gujaratiFamilyName.ifBlank { familyName }
+        AppLanguage.ENGLISH -> familyName.ifBlank { gujaratiFamilyName }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ActivityLog(
+    @DocumentId val id: String = "",
+    val action: String = "",
+    val summary: String = "",
+    val actorName: String = "",
+    val actorRole: String = "FAMILY_MEMBER",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties
@@ -146,4 +234,20 @@ data class UpdateCheckResult(
 
 val BLOOD_GROUPS = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "UNKNOWN")
 val MEMBER_GENDERS = listOf("MALE", "FEMALE", "OTHER")
-val EVENT_CATEGORIES = listOf("EVENT", "BIRTHDAY", "ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT")
+val MARITAL_STATUSES = listOf("SINGLE", "MARRIED", "WIDOWED", "DIVORCED", "OTHER")
+val MEMBER_ROLES = UserRole.entries.map { it.name }
+val EVENT_CATEGORIES = listOf("EVENT", "BIRTHDAY", "ANNIVERSARY", "DEATH_ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT")
+
+val INDIAN_STATES = listOf(
+    "Gujarat", "Maharashtra", "Rajasthan", "Madhya Pradesh", "Delhi",
+    "Karnataka", "Tamil Nadu", "Uttar Pradesh", "Punjab", "Haryana",
+    "West Bengal", "Telangana", "Andhra Pradesh", "Kerala", "Other"
+)
+
+val GUJARAT_DISTRICTS = listOf(
+    "Banaskantha", "Mehsana", "Patan", "Sabarkantha", "Aravalli",
+    "Gandhinagar", "Ahmedabad", "Surat", "Vadodara", "Rajkot",
+    "Bhavnagar", "Jamnagar", "Junagadh", "Kutch", "Anand",
+    "Kheda", "Bharuch", "Navsari", "Valsad", "Morbi",
+    "Surendranagar", "Amreli", "Panchmahal", "Dahod", "Other"
+)

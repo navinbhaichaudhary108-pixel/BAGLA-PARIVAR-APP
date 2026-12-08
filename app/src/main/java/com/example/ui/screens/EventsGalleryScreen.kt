@@ -111,14 +111,18 @@ fun EventsGalleryScreen(
     val memberCelebrations = remember(members, language) {
         buildList {
             members.forEach { m ->
-                if (m.birthDate.isNotBlank()) {
+                if (!m.isDeceased && !m.hideSensitiveDates && m.birthDate.isNotBlank()) {
                     add(Triple("bd_${m.id}", m.displayName(language), "${if (isGu) "જન્મદિવસ" else "Birthday"} • ${m.birthDate}"))
                 }
-                if (m.anniversaryDate.isNotBlank()) {
+                if (!m.isDeceased && !m.hideSensitiveDates && m.anniversaryDate.isNotBlank()) {
                     add(Triple("an_${m.id}", m.displayName(language), "${if (isGu) "લગ્નતિથિ" else "Anniversary"} • ${m.anniversaryDate}"))
                 }
             }
         }
+    }
+
+    val deathRemembrances = remember(members) {
+        com.example.domain.FamilyInsightsHelper.upcomingDeathAnniversaries(members)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -180,6 +184,50 @@ fun EventsGalleryScreen(
                                     Column {
                                         Text(name, style = MaterialTheme.typography.titleSmall)
                                         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (deathRemembrances.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = if (isGu) "પુણ્યતિથિ સ્મૃતિ (શ્રદ્ધાંજલિ)" else "Death Anniversaries (Remembrance)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(deathRemembrances, key = { "rem_${it.member.id}" }) { rem ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Event,
+                                        contentDescription = "Remembrance",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column {
+                                        Text(
+                                            text = "${if (isGu) "સ્વ. " else "Late "}${rem.member.displayName(language)}",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        Text(
+                                            text = if (isGu) {
+                                                "પુણ્યતિથિ: ${rem.deathDate} • ${rem.daysRemaining} દિવસ બાકી"
+                                            } else {
+                                                "Death Anniversary: ${rem.deathDate} • ${rem.daysRemaining} days left"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }

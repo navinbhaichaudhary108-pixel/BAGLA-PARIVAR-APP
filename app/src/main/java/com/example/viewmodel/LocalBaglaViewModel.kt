@@ -3,12 +3,15 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.ActivityLog
 import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import com.example.data.GalleryItem
 import com.example.data.LocalFamilyStore
 import com.example.data.UpdateCheckResult
+import com.example.domain.FamilyLineageEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +22,8 @@ import java.util.UUID
 
 /**
  * ViewModel for offline / no-Gmail Local Device Mode.
- * Stores all data exclusively on-device via LocalFamilyStore with zero Firestore access.
+ * Stores all data exclusively on-device via LocalFamilyStore with zero Firestore access,
+ * and applies the same automatic lineage calculation as Cloud Mode.
  */
 class LocalBaglaViewModel(
     private val store: LocalFamilyStore
@@ -28,8 +32,14 @@ class LocalBaglaViewModel(
     private val _language = MutableStateFlow(store.loadLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
-    private val _members = MutableStateFlow(store.loadMembers())
+    private val _members = MutableStateFlow(FamilyLineageEngine.recalculateAll(store.loadMembers()))
     val members: StateFlow<List<FamilyMember>> = _members.asStateFlow()
+
+    private val _familyProfiles = MutableStateFlow(store.loadFamilyProfiles())
+    val familyProfiles: StateFlow<List<FamilyProfile>> = _familyProfiles.asStateFlow()
+
+    private val _activityLogs = MutableStateFlow(store.loadActivityLogs())
+    val activityLogs: StateFlow<List<ActivityLog>> = _activityLogs.asStateFlow()
 
     private val _events = MutableStateFlow(store.loadEvents())
     val events: StateFlow<List<FamilyEvent>> = _events.asStateFlow()
@@ -57,6 +67,19 @@ class LocalBaglaViewModel(
         mandatoryUpdate = false
     )
 
+    private fun logLocalActivity(action: String, summary: String) {
+        val log = ActivityLog(
+            id = "local_log_${UUID.randomUUID().toString().take(8)}",
+            action = action,
+            summary = summary,
+            actorName = "લોકલ વપરાશકર્તા",
+            actorRole = "FAMILY_MEMBER"
+        )
+        val updated = (listOf(log) + _activityLogs.value).take(50)
+        _activityLogs.value = updated
+        store.saveActivityLogs(updated)
+    }
+
     fun toggleLanguage() {
         val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
         _language.value = next
@@ -74,27 +97,61 @@ class LocalBaglaViewModel(
             _statusBanner.value = if (isGu) "કૃપા કરીને સભ્યનું નામ દાખલ કરો." else "Please enter the member's name."
             return
         }
-        val safeMember = member.copy(
-            id = member.id.ifBlank { "local_m_${UUID.randomUUID().toString().take(8)}" },
-            fullName = safeName,
-            branchName = member.branchName.trim().ifBlank { "મુખ્ય શાખા" }
+        val safeId = member.id.ifBlank { "local_m_${UUID.randomUUID().toString().take(8)}" }
+        val candidate = member.copy(id = safeId, fullName = safeName)
+        val combined = _members.value.filterNot { it.id == safeId } + candidate
+        val recalculated = FamilyLineageEngine.recalculateAll(combined)
+        val saved = recalculated.firstOrNull { it.id == safeId } ?: candidate
+
+        _members.value = recalculated
+        store.saveMembers(recalculated)
+        logLocalActivity(
+            action = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
+            summary = "${saved.displayName(_language.value)} (${saved.branchName}, પેઢી ${saved.generation})"
         )
-        val updated = _members.value
-            .filterNot { it.id == safeMember.id }
-            .plus(safeMember)
-            .sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
-        _members.value = updated
-        store.saveMembers(updated)
-        _statusBanner.value = if (isGu) "સભ્યની માહિતી ફોનમાં સાચવાઈ ગઈ છે." else "Member saved locally on this phone."
+        _statusBanner.value = if (isGu) {
+            "સભ્ય ફોનમાં સાચવાયા (શાખા: ${saved.branchName}, પેઢી: ${saved.generation})."
+        } else {
+            "Member saved locally (${saved.branchName}, Gen ${saved.generation})."
+        }
         onComplete()
     }
 
     fun deleteMember(memberId: String) {
         val isGu = _language.value == AppLanguage.GUJARATI
-        val updated = _members.value.filterNot { it.id == memberId }
+        val updated = FamilyLineageEngine.recalculateAll(_members.value.filterNot { it.id == memberId })
         _members.value = updated
         store.saveMembers(updated)
+        logLocalActivity("MEMBER_DELETED", "Removed member $memberId")
         _statusBanner.value = if (isGu) "સભ્ય દૂર કરાયો છે." else "Member removed."
+    }
+
+    fun saveFamilyProfile(profile: FamilyProfile, onComplete: () -> Unit) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val safeName = profile.familyName.trim().ifBlank { profile.gujaratiFamilyName.trim() }
+        if (safeName.isBlank()) {
+            _statusBanner.value = if (isGu) "કૃપા કરીને પરિવારનું નામ દાખલ કરો." else "Please enter the family name."
+            return
+        }
+        val safeProfile = profile.copy(
+            id = profile.id.ifBlank { "local_fp_${UUID.randomUUID().toString().take(8)}" },
+            familyName = safeName
+        )
+        val updated = (_familyProfiles.value.filterNot { it.id == safeProfile.id } + safeProfile)
+            .sortedBy { it.familyName.lowercase() }
+        _familyProfiles.value = updated
+        store.saveFamilyProfiles(updated)
+        logLocalActivity("FAMILY_PROFILE_SAVED", safeProfile.displayTitle(_language.value))
+        _statusBanner.value = if (isGu) "પરિવાર પ્રોફાઇલ ફોનમાં સાચવાઈ." else "Family profile saved locally."
+        onComplete()
+    }
+
+    fun deleteFamilyProfile(profileId: String) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val updated = _familyProfiles.value.filterNot { it.id == profileId }
+        _familyProfiles.value = updated
+        store.saveFamilyProfiles(updated)
+        _statusBanner.value = if (isGu) "પરિવાર પ્રોફાઇલ દૂર કરાઈ." else "Family profile removed."
     }
 
     fun saveEvent(event: FamilyEvent, onComplete: () -> Unit) {
@@ -114,6 +171,7 @@ class LocalBaglaViewModel(
             .sortedByDescending { it.eventDate }
         _events.value = updated
         store.saveEvents(updated)
+        logLocalActivity("EVENT_SAVED", safeEvent.displayTitle(_language.value))
         _statusBanner.value = if (isGu) "પ્રસંગ ફોનમાં ઉમેરાયો છે." else "Event saved locally."
         onComplete()
     }
@@ -147,6 +205,9 @@ class LocalBaglaViewModel(
         store.saveGallery(updated)
         _statusBanner.value = if (isGu) "ફોટો દૂર કરાયો છે." else "Photo removed."
     }
+
+    fun exportBackupJson(): String =
+        store.exportBackupJson(_members.value, _familyProfiles.value, _events.value, _gallery.value)
 
     fun showCloudSyncRequiredMessage() {
         val isGu = _language.value == AppLanguage.GUJARATI
