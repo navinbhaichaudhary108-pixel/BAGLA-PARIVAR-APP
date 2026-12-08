@@ -1,0 +1,158 @@
+{
+  "project_info": {
+    "project_number": "849684165394",
+    "project_id": "gen-lang-client-0543257986",
+    "storage_bucket": "gen-lang-client-0543257986.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849684165394:android:e06d05f14eab88077d39cb",
+        "android_client_info": {
+          "package_name": "com.aistudio.baglaparivar.kvnqrm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "849684165394-sg3houihrfq5sa1tg0tseo46blk32tt8.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.baglaparivar.kvnqrm",
+            "certificate_hash": "5feb5e68703d8704df4080136b1bd2b33cf058be"
+          }
+        },
+        {
+          "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAyQB7sM0t5KdlU7mSheEznhntF-wolcc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849684165394:android:5460e09fa8aabe3e7d39cb",
+        "android_client_info": {
+          "package_name": "com.aistudio.baglaparivar.kxmzqr"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "849684165394-afh4o1g15457n52ppdie9glmf2502sh4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.baglaparivar.kxmzqr",
+            "certificate_hash": "bf28b89b68ff042358ed6da88e517951bb3b4eb6"
+          }
+        },
+        {
+          "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAyQB7sM0t5KdlU7mSheEznhntF-wolcc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849684165394:android:85ca6c2ec6e5c3637d39cb",
+        "android_client_info": {
+          "package_name": "com.aistudio.baglaparivar.qvtxzm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "849684165394-t3tskfun0u03es8006h9h1tbf6u47br1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.baglaparivar.qvtxzm",
+            "certificate_hash": "208eba88cf0d452a369403eb7db4618d60077fe3"
+          }
+        },
+        {
+          "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAyQB7sM0t5KdlU7mSheEznhntF-wolcc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:849684165394:android:8c9b3b99a8418eb97d39cb",
+        "android_client_info": {
+          "package_name": "com.baglaparivar.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "849684165394-otpfdou0974hs26in5psifq303dnf0nu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.baglaparivar.app",
+            "certificate_hash": "9cb40db41b314aef22076ca7796b6cd63126aa78"
+          }
+        },
+        {
+          "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBAyQB7sM0t5KdlU7mSheEznhntF-wolcc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "849684165394-chkat264j5bk8ldkto7omqq2ttbgdfkt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
