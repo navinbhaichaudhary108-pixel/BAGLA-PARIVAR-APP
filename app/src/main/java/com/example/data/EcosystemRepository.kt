@@ -1,7 +1,9 @@
 package com.example.data
 
 import com.example.firebase.OperationType
+import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -30,11 +32,9 @@ class EcosystemRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
-    private fun requireAuthorizedForScope(scope: FamilyDataScope): String {
+    private suspend fun requireAuthorizedForScope(scope: FamilyDataScope): String {
         val uid = requireUserId()
         if (scope is FamilyDataScope.Personal) {
             check(uid == scope.userId) { "Signed-in user mismatch" }
@@ -62,7 +62,7 @@ class EcosystemRepository(
                     streamKey = streamKey,
                     isFromCache = true,
                     hasPendingWrites = false,
-                    errorMessage = ex.message
+                    errorMessage = formatFirestoreError(ex)
                 )
             )
             handleFirestoreError(ex, OperationType.LIST, path)
@@ -78,7 +78,7 @@ class EcosystemRepository(
         val path = "${scope.rootPath()}/businesses"
         emitAll(
             scope.rootDoc(db).collection("businesses")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
@@ -184,7 +184,7 @@ class EcosystemRepository(
         val path = "${scope.rootPath()}/bulletins"
         emitAll(
             scope.rootDoc(db).collection("bulletins")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
@@ -271,7 +271,7 @@ class EcosystemRepository(
         val path = "users/$userId/health_records"
         emitAll(
             db.collection("users").document(userId).collection("health_records")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
@@ -351,7 +351,7 @@ class EcosystemRepository(
         val path = "users/$userId/vyavahar_entries"
         emitAll(
             db.collection("users").document(userId).collection("vyavahar_entries")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(

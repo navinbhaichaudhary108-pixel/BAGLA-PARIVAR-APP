@@ -3,6 +3,7 @@ package com.example.data
 import com.example.auth.BOOTSTRAPPED_ADMIN_EMAIL
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -24,9 +25,7 @@ class ReleaseRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
     private fun releasesCollection() =
         db.collection("families").document(GLOBAL_FAMILY_ID).collection("releases")
@@ -66,7 +65,7 @@ class ReleaseRepository(
         val path = "admins/$userId"
         emitAll(
             db.collection("admins").document(userId)
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -100,7 +99,7 @@ class ReleaseRepository(
         emitAll(
             releasesCollection()
                 .whereEqualTo("releaseStatus", "PUBLISHED")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -140,7 +139,7 @@ class ReleaseRepository(
             releasesCollection().whereEqualTo("createdBy", userId)
         }
         emitAll(
-            query.snapshots(MetadataChanges.INCLUDE)
+            query.snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -179,7 +178,7 @@ class ReleaseRepository(
             db.collection("app_builds").whereEqualTo("triggeredBy", userId)
         }
         emitAll(
-            query.snapshots(MetadataChanges.INCLUDE)
+            query.snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(

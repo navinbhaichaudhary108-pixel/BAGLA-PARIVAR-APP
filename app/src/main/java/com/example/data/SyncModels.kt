@@ -134,11 +134,15 @@ data class SyncDiagnosticsState(
     val pendingWritesStreams: Int = 0,
     val lastSyncedAtMillis: Long = 0L,
     val lastErrorMessage: String? = null,
+    val lastWriteError: String? = null,
     val canMigratePersonalToFamily: Boolean = false,
     val canMigrateLocalToCloud: Boolean = false
 ) {
     val isSharedFamilyActive: Boolean
         get() = activeFamilyId.isNotBlank()
+
+    val effectiveErrorMessage: String?
+        get() = lastWriteError?.takeIf { it.isNotBlank() } ?: lastErrorMessage?.takeIf { it.isNotBlank() }
 }
 
 /**
@@ -159,5 +163,16 @@ data class MigrationSummary(
         get() = membersCopied + profilesCopied + eventsCopied + galleryCopied +
             businessesCopied + communityCopied + releasesCopied + healthCopied + vyavaharCopied
 }
+
+/**
+ * Result of a manual Force Push/Pull sync against `families/bagla_parivar_global/members`.
+ */
+data class ForceSyncResult(
+    val success: Boolean,
+    val totalCloudMembers: Int = 0,
+    val pushedMembers: Int = 0,
+    val otherRecordsSynced: Int = 0,
+    val errorMessage: String? = null
+)
 
 val FAMILY_ACCESS_STATUSES = listOf("APPROVED", "PENDING", "SUSPENDED")

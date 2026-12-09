@@ -97,6 +97,7 @@ import com.example.ai.GeminiApiKeyResolver
 import com.example.ai.GeminiApiKeySource
 import com.example.data.FamilyAccessMember
 import com.example.data.FestivalTheme
+import com.example.data.ForceSyncResult
 import com.example.data.LocalEcosystemStore
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
@@ -151,7 +152,9 @@ fun ApkPortalAndAdminScreen(
     familyAccessMembers: List<FamilyAccessMember> = emptyList(),
     isMigrationRunning: Boolean = false,
     onUpdateFamilyMemberRole: (String, com.example.data.UserRole, String) -> Unit = { _, _, _ -> },
-    onTriggerGlobalSyncCheck: () -> Unit = {}
+    onTriggerGlobalSyncCheck: () -> Unit = {},
+    forceSyncResult: ForceSyncResult? = null,
+    onDismissForceSyncResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -358,7 +361,9 @@ fun ApkPortalAndAdminScreen(
                     familyAccessMembers = familyAccessMembers,
                     isMigrationRunning = isMigrationRunning,
                     onUpdateMemberRole = onUpdateFamilyMemberRole,
-                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck
+                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
+                    forceSyncResult = forceSyncResult,
+                    onDismissForceSyncResult = onDismissForceSyncResult
                 )
             }
 

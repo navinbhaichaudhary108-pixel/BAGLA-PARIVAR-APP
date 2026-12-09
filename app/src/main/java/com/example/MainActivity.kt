@@ -74,6 +74,7 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.FestivalTheme
+import com.example.data.ForceSyncResult
 import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
@@ -491,6 +492,7 @@ private fun AuthenticatedBaglaApp(
     val syncDiagnostics by viewModel.syncDiagnostics.collectAsStateWithLifecycle()
     val familyAccessMembers by viewModel.familyAccessMembers.collectAsStateWithLifecycle()
     val isMigrationRunning by viewModel.isMigrationRunning.collectAsStateWithLifecycle()
+    val forceSyncResult by viewModel.forceSyncResult.collectAsStateWithLifecycle()
     val membersState by viewModel.membersState.collectAsStateWithLifecycle()
     val familyProfilesState by viewModel.familyProfilesState.collectAsStateWithLifecycle()
     val activityLogsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
@@ -647,7 +649,9 @@ private fun AuthenticatedBaglaApp(
         onUpdateFamilyMemberRole = { targetUid, role, status ->
             viewModel.updateFamilyAccessRole(targetUid, role, status)
         },
-        onTriggerGlobalSyncCheck = { viewModel.triggerGlobalAutoSyncMigration() }
+        onTriggerGlobalSyncCheck = { viewModel.triggerGlobalAutoSyncMigration() },
+        forceSyncResult = forceSyncResult,
+        onDismissForceSyncResult = { viewModel.dismissForceSyncResult() }
     )
 }
 
@@ -723,7 +727,9 @@ private fun BaglaAppScaffold(
     familyAccessMembers: List<FamilyAccessMember> = emptyList(),
     isMigrationRunning: Boolean = false,
     onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
-    onTriggerGlobalSyncCheck: () -> Unit = {}
+    onTriggerGlobalSyncCheck: () -> Unit = {},
+    forceSyncResult: ForceSyncResult? = null,
+    onDismissForceSyncResult: () -> Unit = {}
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -1243,7 +1249,9 @@ private fun BaglaAppScaffold(
                     familyAccessMembers = familyAccessMembers,
                     isMigrationRunning = isMigrationRunning,
                     onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
-                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck
+                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
+                    forceSyncResult = forceSyncResult,
+                    onDismissForceSyncResult = onDismissForceSyncResult
                 )
             }
         }

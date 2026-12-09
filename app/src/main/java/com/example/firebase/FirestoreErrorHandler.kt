@@ -16,6 +16,23 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+/**
+ * Extracts a concise, user-visible Firebase error string with exact Firestore error code
+ * (e.g., `[PERMISSION_DENIED] Missing or insufficient permissions.`) so sync failures
+ * are surfaced immediately instead of spinning silently.
+ */
+fun formatFirestoreError(exception: Throwable): String {
+    val causes = generateSequence(exception) { it.cause }
+    val firestoreErr = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    if (firestoreErr != null) {
+        val code = firestoreErr.code.name
+        val msg = firestoreErr.message?.trim().orEmpty().ifBlank { code }
+        return "[$code] $msg"
+    }
+    val root = causes.firstOrNull { it !is CancellationException } ?: exception
+    return root.message?.trim().orEmpty().ifBlank { root.javaClass.simpleName }
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
@@ -45,6 +62,7 @@ fun handleFirestoreError(
 
     val errorInfoJson = JSONObject().apply {
         put("error", rootError.message ?: rootError.toString())
+        put("code", (rootError as? FirebaseFirestoreException)?.code?.name ?: "UNKNOWN")
         put("operationType", operationType.value)
         put("path", path)
         put("authInfo", authInfoJson)

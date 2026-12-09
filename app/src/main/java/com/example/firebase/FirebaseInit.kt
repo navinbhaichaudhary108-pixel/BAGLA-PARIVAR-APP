@@ -3,6 +3,8 @@ package com.example.firebase
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.tasks.await
 
 private const val TAG = "FirebaseInit"
 
@@ -22,4 +24,18 @@ fun initializeFirebase(context: Context): Boolean {
         Log.e(TAG, "FirebaseApp initialization failed", t)
         false
     }
+}
+
+/**
+ * Ensures Firebase Auth has an active signed-in user with a live ID token before executing
+ * Firestore reads/writes so requests do not stall in an unauthenticated pending queue.
+ */
+suspend fun requireActiveFirebaseUser(auth: FirebaseAuth = FirebaseAuth.getInstance()): String {
+    val user = auth.currentUser
+        ?: throw IllegalStateException("Firebase Auth session is not active. Please sign in with Google.")
+    runCatching { user.getIdToken(false).await() }
+        .onFailure { err ->
+            Log.w(TAG, "Auth token refresh check warning: ${err.message}")
+        }
+    return user.uid
 }

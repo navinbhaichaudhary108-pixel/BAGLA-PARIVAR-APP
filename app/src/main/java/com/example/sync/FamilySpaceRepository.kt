@@ -5,8 +5,10 @@ import com.example.data.EcosystemRepository
 import com.example.data.FAMILY_ACCESS_STATUSES
 import com.example.data.FamilyAccessMember
 import com.example.data.FamilyDataScope
+import com.example.data.FamilyMember
 import com.example.data.FamilyRepository
 import com.example.data.FamilySpace
+import com.example.data.ForceSyncResult
 import com.example.data.GLOBAL_BAGLA_SCOPE
 import com.example.data.GLOBAL_FAMILY_ID
 import com.example.data.LocalEcosystemStore
@@ -15,7 +17,9 @@ import com.example.data.MEMBER_ROLES
 import com.example.data.MigrationSummary
 import com.example.data.StreamSyncMeta
 import com.example.firebase.OperationType
+import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -25,6 +29,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -37,8 +42,8 @@ import kotlinx.coroutines.tasks.await
 /**
  * Manages the single Global Shared Family Space (`families/bagla_parivar_global`),
  * connected member access roles (`families/bagla_parivar_global/members_access/{uid}`),
- * and automatic idempotent migration from device-local storage, personal UID paths,
- * legacy shared families, and legacy root `app_releases` into `families/bagla_parivar_global`.
+ * automatic idempotent migration, and direct manual Force Push/Pull sync against
+ * `families/bagla_parivar_global/members`.
  */
 class FamilySpaceRepository(
     private val db: FirebaseFirestore,
@@ -46,9 +51,7 @@ class FamilySpaceRepository(
     private val ecosystemRepository: EcosystemRepository,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
     fun observeFamilySpace(
         familyId: String = GLOBAL_FAMILY_ID,
@@ -58,7 +61,7 @@ class FamilySpaceRepository(
         val path = "families/$familyId"
         emitAll(
             db.collection("families").document(familyId)
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
@@ -78,6 +81,14 @@ class FamilySpaceRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
                     if (ex != null && auth.currentUser?.uid == expectedUid) {
+                        onMetadata(
+                            StreamSyncMeta(
+                                streamKey = "family_space",
+                                isFromCache = true,
+                                hasPendingWrites = false,
+                                errorMessage = formatFirestoreError(ex)
+                            )
+                        )
                         handleFirestoreError(ex, OperationType.GET, path)
                     }
                     emit(null)
@@ -93,7 +104,7 @@ class FamilySpaceRepository(
         val path = "families/$familyId/members_access"
         emitAll(
             db.collection("families").document(familyId).collection("members_access")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
@@ -112,6 +123,14 @@ class FamilySpaceRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
                     if (ex != null && auth.currentUser?.uid == expectedUid) {
+                        onMetadata(
+                            StreamSyncMeta(
+                                streamKey = "family_access",
+                                isFromCache = true,
+                                hasPendingWrites = false,
+                                errorMessage = formatFirestoreError(ex)
+                            )
+                        )
                         handleFirestoreError(ex, OperationType.LIST, path)
                     }
                     emit(emptyList())
@@ -120,10 +139,8 @@ class FamilySpaceRepository(
     }
 
     /**
-     * Automatically ensures the single shared global family document (`families/bagla_parivar_global`)
-     * exists, registers the signed-in Google account in `members_access/{uid}` without requiring
-     * any invite code, and returns any previously active custom `familyId` stored on `users/{uid}`
-     * so its data can be safely merged into `bagla_parivar_global`.
+     * Ensures `families/bagla_parivar_global` exists, registers the signed-in Google account in
+     * `members_access/{uid}` without invite codes, and returns any previous `activeFamilyId`.
      */
     suspend fun ensureGlobalFamilyMembership(
         userId: String,
@@ -135,8 +152,8 @@ class FamilySpaceRepository(
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch" }
+            runCatching { db.enableNetwork().await() }
 
-            // Read previous activeFamilyId before binding to bagla_parivar_global
             val userDocRef = db.collection("users").document(uid)
             val existingUserSnap = runCatching { userDocRef.get().await() }.getOrNull()
             val previousFamilyId = existingUserSnap?.getString("activeFamilyId")?.trim().orEmpty()
@@ -144,54 +161,48 @@ class FamilySpaceRepository(
             familyRepository.ensureUserProfile(uid, displayName, email).getOrThrow()
 
             val globalDocRef = db.collection("families").document(GLOBAL_FAMILY_ID)
-            val globalSnap = runCatching { globalDocRef.get().await() }.getOrNull()
-            if (globalSnap == null || !globalSnap.exists()) {
-                runCatching {
-                    globalDocRef.set(
-                        mapOf(
-                            "familyName" to "Global Bagla Parivar",
-                            "gujaratiFamilyName" to "ગ્લોબલ બગલા પરિવાર",
-                            "joinCode" to "GLOBAL",
-                            "createdBy" to uid,
-                            "village" to "",
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
+            val globalSnap = globalDocRef.get().await()
+            if (!globalSnap.exists()) {
+                globalDocRef.set(
+                    mapOf(
+                        "familyName" to "Global Bagla Parivar",
+                        "gujaratiFamilyName" to "ગ્લોબલ બગલા પરિવાર",
+                        "joinCode" to "GLOBAL",
+                        "createdBy" to uid,
+                        "village" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
 
             val accessDocRef = globalDocRef.collection("members_access").document(uid)
-            val accessSnap = runCatching { accessDocRef.get().await() }.getOrNull()
+            val accessSnap = accessDocRef.get().await()
             val safeName = displayName.trim().ifBlank { "Bagla Member" }.take(100)
             val safeEmail = email?.trim()?.take(160).orEmpty()
             val desiredRole = if (isBootstrappedAdmin) "SUPER_ADMIN" else "FAMILY_MEMBER"
 
-            if (accessSnap == null || !accessSnap.exists()) {
-                runCatching {
-                    accessDocRef.set(
-                        mapOf(
-                            "uid" to uid,
-                            "displayName" to safeName,
-                            "email" to safeEmail,
-                            "role" to desiredRole,
-                            "status" to "APPROVED",
-                            "joinCode" to "GLOBAL",
-                            "joinedAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
+            if (!accessSnap.exists()) {
+                accessDocRef.set(
+                    mapOf(
+                        "uid" to uid,
+                        "displayName" to safeName,
+                        "email" to safeEmail,
+                        "role" to desiredRole,
+                        "status" to "APPROVED",
+                        "joinCode" to "GLOBAL",
+                        "joinedAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             } else if (isBootstrappedAdmin && accessSnap.getString("role") != "SUPER_ADMIN") {
-                runCatching {
-                    accessDocRef.update(
-                        mapOf(
-                            "role" to "SUPER_ADMIN",
-                            "status" to "APPROVED",
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
+                accessDocRef.update(
+                    mapOf(
+                        "role" to "SUPER_ADMIN",
+                        "status" to "APPROVED",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
 
             if (previousFamilyId != GLOBAL_FAMILY_ID) {
@@ -246,17 +257,99 @@ class FamilySpaceRepository(
     }
 
     /**
-     * Automatically migrates and merges any missing records into the single global shared
-     * database `families/bagla_parivar_global/{members,events,businesses,bulletins,releases,...}`
-     * from:
-     * 1. Device-local storage (`LocalFamilyStore` & `LocalEcosystemStore`)
-     * 2. User's personal cloud path (`users/{uid}/...`)
-     * 3. Legacy subcollection names under `families/bagla_parivar_global` (`family_members`, `family_events`, `community_records`)
-     * 4. Any previously active custom family space (`previousFamilyId`)
-     * 5. Legacy root `/app_releases` (when user is admin)
-     *
-     * Idempotent & non-destructive: merges only missing document IDs and never deletes source records.
-     * Private vaults (`health_records`, `vyavahar_entries`) remain strictly under `users/{uid}/...`.
+     * Direct Force Push & Pull sync against `families/bagla_parivar_global/members` (and other global collections).
+     * Forces a live server round-trip (`Source.SERVER`), pushes any missing in-memory, local, personal,
+     * or legacy members via direct `set(...)`, re-reads `families/bagla_parivar_global/members` from server,
+     * and returns the exact verified cloud member count (or exact Firebase error code on failure).
+     */
+    suspend fun forcePushPullGlobalMembers(
+        userId: String,
+        displayName: String,
+        email: String?,
+        isBootstrappedAdmin: Boolean,
+        isAdmin: Boolean,
+        inMemoryMembers: List<FamilyMember>,
+        localFamilyStore: LocalFamilyStore?,
+        localEcosystemStore: LocalEcosystemStore?
+    ): ForceSyncResult {
+        val membersPath = "families/$GLOBAL_FAMILY_ID/members"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            runCatching { db.enableNetwork().await() }
+
+            // 1. Ensure global space & user access doc exist (surface exact error if rules deny)
+            val prevFamilyId = ensureGlobalFamilyMembership(
+                userId = uid,
+                displayName = displayName,
+                email = email,
+                isBootstrappedAdmin = isBootstrappedAdmin
+            ).getOrThrow()
+
+            val globalRoot = db.collection("families").document(GLOBAL_FAMILY_ID)
+            val globalMembersCol = globalRoot.collection("members")
+
+            // 2. Direct live server pull (`getDocs` from Source.SERVER)
+            val serverSnapBefore = globalMembersCol.get(Source.SERVER).await()
+            val existingGlobalIds = serverSnapBefore.documents.map { it.id }.toMutableSet()
+
+            var pushedMembers = 0
+
+            // 3. Direct push (`setDoc`) of any in-memory or local members missing from server
+            val candidateMembers = buildList {
+                addAll(inMemoryMembers)
+                if (localFamilyStore != null) addAll(localFamilyStore.loadMembers())
+            }
+            for (member in candidateMembers) {
+                if (member.fullName.isBlank() && member.gujaratiName.isBlank()) continue
+                val docId = sanitizeDocId(member.id, "mem")
+                if (docId !in existingGlobalIds) {
+                    val safeMember = member.copy(memberRole = "FAMILY_MEMBER")
+                    val payload = familyRepository.buildMemberMutableFields(
+                        member = safeMember,
+                        allowPrivilegedFields = true
+                    ) + ("createdAt" to FieldValue.serverTimestamp())
+                    globalMembersCol.document(docId).set(payload).await()
+                    existingGlobalIds += docId
+                    pushedMembers++
+                }
+            }
+
+            // 4. Also merge any missing records from personal UID path, legacy subcollections, and local store
+            val migrationSummary = autoMigrateAllDataToGlobal(
+                userId = uid,
+                previousFamilyId = prevFamilyId,
+                localFamilyStore = localFamilyStore,
+                localEcosystemStore = localEcosystemStore,
+                isAdmin = isAdmin
+            ).getOrDefault(MigrationSummary())
+
+            pushedMembers += migrationSummary.membersCopied
+            val otherSynced = migrationSummary.totalCopied - migrationSummary.membersCopied
+
+            // 5. Final verified server pull to get the exact authoritative cloud member count
+            val serverSnapAfter = globalMembersCol.get(Source.SERVER).await()
+            ForceSyncResult(
+                success = true,
+                totalCloudMembers = serverSnapAfter.size(),
+                pushedMembers = pushedMembers,
+                otherRecordsSynced = otherSynced
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, membersPath)
+            ForceSyncResult(
+                success = false,
+                errorMessage = formatFirestoreError(e)
+            )
+        }
+    }
+
+    /**
+     * Automatically migrates and merges any missing records into `families/bagla_parivar_global/{...}`
+     * from device-local storage, personal UID paths, legacy subcollections, and legacy `/app_releases`.
+     * Idempotent & non-destructive; private health & vyavahar vaults remain strictly under `/users/{uid}/...`.
      */
     suspend fun autoMigrateAllDataToGlobal(
         userId: String,
@@ -283,7 +376,7 @@ class FamilySpaceRepository(
             var healthCopied = 0
             var vyavaharCopied = 0
 
-            // 1. Merge from local device storage (if any local records exist)
+            // 1. Merge from local device storage
             if (localFamilyStore != null && localEcosystemStore != null) {
                 val localResult = migrateLocalDeviceToCloud(
                     userId = userId,
@@ -350,7 +443,7 @@ class FamilySpaceRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Auto-migration encountered partial error: ${e.message}")
+            Log.w(TAG, "Auto-migration encountered error: ${e.message}")
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
@@ -447,10 +540,6 @@ class FamilySpaceRepository(
         }
     }
 
-    /**
-     * Non-destructively uploads device-local data into `families/bagla_parivar_global/{...}`.
-     * Private Health Vault & Vyavahar Diary are ALWAYS uploaded strictly to `/users/{uid}/...`.
-     */
     suspend fun migrateLocalDeviceToCloud(
         userId: String,
         targetScope: FamilyDataScope = GLOBAL_BAGLA_SCOPE,
@@ -559,7 +648,6 @@ class FamilySpaceRepository(
                     }
                 }
             }
-            // Private Health Vault & Vyavahar ALWAYS go to /users/{uid}/...
             health.forEach { h ->
                 if (h.title.isNotBlank()) {
                     val docId = sanitizeDocId(h.id, "loc_hr")

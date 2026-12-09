@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppLanguage
 import com.example.data.FamilyAccessMember
+import com.example.data.ForceSyncResult
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
 import com.example.data.UserRole
@@ -77,7 +81,10 @@ fun LiveSyncStatusPill(
 
     val labelText = buildString {
         append(syncDiagnostics.status.label(language))
-        if (syncDiagnostics.isSharedFamilyActive && syncDiagnostics.connectedMemberCount > 0) {
+        if (syncDiagnostics.status == SyncStatus.ONLINE_SYNCED &&
+            syncDiagnostics.isSharedFamilyActive &&
+            syncDiagnostics.connectedMemberCount > 0
+        ) {
             append(" • ${syncDiagnostics.connectedMemberCount}")
         }
     }
@@ -133,10 +140,92 @@ fun SharedFamilySyncCard(
     familyAccessMembers: List<FamilyAccessMember>,
     isMigrationRunning: Boolean,
     onUpdateMemberRole: (targetUid: String, role: UserRole, status: String) -> Unit,
-    onTriggerGlobalSyncCheck: () -> Unit = {}
+    onTriggerGlobalSyncCheck: () -> Unit = {},
+    forceSyncResult: ForceSyncResult? = null,
+    onDismissForceSyncResult: () -> Unit = {}
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val timeFormatter = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+
+    if (forceSyncResult != null) {
+        AlertDialog(
+            onDismissRequest = onDismissForceSyncResult,
+            icon = {
+                Icon(
+                    imageVector = if (forceSyncResult.success) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                    contentDescription = if (forceSyncResult.success) "Sync Complete" else "Sync Failed",
+                    tint = if (forceSyncResult.success) GlobalSyncGreenDot else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = if (forceSyncResult.success) {
+                        if (isGu) "લાઇવ સિંક પૂર્ણ થયું" else "Live Sync Complete"
+                    } else {
+                        if (isGu) "સિંક નિષ્ફળ (Firestore Error)" else "Sync Failed (Firestore Error)"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (forceSyncResult.success) {
+                        Text(
+                            text = if (isGu) {
+                                "કુલ ${forceSyncResult.totalCloudMembers} સભ્યો ક્લાઉડમાં સિંક થયા."
+                            } else {
+                                "Total ${forceSyncResult.totalCloudMembers} members synced in cloud."
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = GlobalSyncGreenText
+                        )
+                        if (forceSyncResult.pushedMembers > 0) {
+                            Text(
+                                text = if (isGu) {
+                                    "નવા અપલોડ થયેલા સભ્યો: ${forceSyncResult.pushedMembers}"
+                                } else {
+                                    "Newly uploaded members: ${forceSyncResult.pushedMembers}"
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (forceSyncResult.otherRecordsSynced > 0) {
+                            Text(
+                                text = if (isGu) {
+                                    "અન્ય મર્જ થયેલા રેકોર્ડ્સ (પ્રસંગ/બિઝનેસ/સૂચના): ${forceSyncResult.otherRecordsSynced}"
+                                } else {
+                                    "Other merged records (events/businesses/bulletins): ${forceSyncResult.otherRecordsSynced}"
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(
+                            text = "Path: families/bagla_parivar_global/members",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = forceSyncResult.errorMessage
+                                ?: if (isGu) "ક્લાઉડ સિંક થઈ શક્યું નથી." else "Cloud sync failed.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismissForceSyncResult,
+                    modifier = Modifier.testTag("force_sync_dialog_ok_btn")
+                ) {
+                    Text(if (isGu) "બરાબર" else "OK")
+                }
+            }
+        )
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -228,6 +317,47 @@ fun SharedFamilySyncCard(
                     }
                 }
 
+                // Prominent Firestore Error Banner whenever a read/write fails
+                val activeError = syncDiagnostics.effectiveErrorMessage
+                if (!activeError.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("global_sync_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = "Firestore Sync Error",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (isGu) "ક્લાઉડ સિંક એરર (Firestore)" else "Cloud Sync Error (Firestore)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Text(
+                                    text = activeError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Live telemetry summary
                 val lastSyncedLabel = if (syncDiagnostics.lastSyncedAtMillis > 0L) {
                     timeFormatter.format(Date(syncDiagnostics.lastSyncedAtMillis))
@@ -247,9 +377,9 @@ fun SharedFamilySyncCard(
                     ) {
                         Text(
                             text = if (isGu) {
-                                "સક્રિય લાઇવ સ્ટ્રીમ્સ: ${syncDiagnostics.activeListenerCount} • છેલ્લું સિંક: $lastSyncedLabel • ઓફલાઇન કેશ: ચાલુ"
+                                "સક્રિય લાઇવ સ્ટ્રીમ્સ: ${syncDiagnostics.activeListenerCount} • છેલ્લું સિંક: $lastSyncedLabel • લાઇવ મેમરી સિંક: ચાલુ"
                             } else {
-                                "Active live streams: ${syncDiagnostics.activeListenerCount} • Last synced: $lastSyncedLabel • Offline cache: ON"
+                                "Active live streams: ${syncDiagnostics.activeListenerCount} • Last synced: $lastSyncedLabel • Live memory sync: ON"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -266,19 +396,12 @@ fun SharedFamilySyncCard(
                                     color = GlobalSyncGreenDot
                                 )
                                 Text(
-                                    text = if (isGu) "જૂનો ડેટા ગ્લોબલ ડેટાબેઝમાં ઓટો-મર્જ થઈ રહ્યો છે..." else "Auto-merging existing data into global database...",
+                                    text = if (isGu) "families/bagla_parivar_global/members સાથે લાઇવ સિંક થઈ રહ્યું છે..." else "Syncing live with families/bagla_parivar_global/members...",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = GlobalSyncGreenDot,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
-                        }
-                        if (!syncDiagnostics.lastErrorMessage.isNullOrBlank()) {
-                            Text(
-                                text = syncDiagnostics.lastErrorMessage,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
                         }
                     }
                 }

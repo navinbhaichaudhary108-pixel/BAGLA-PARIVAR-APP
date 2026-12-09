@@ -1,7 +1,9 @@
 package com.example.data
 
 import com.example.firebase.OperationType
+import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -23,11 +25,9 @@ class FamilyRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
-    private fun requireAuthorizedForScope(scope: FamilyDataScope): String {
+    private suspend fun requireAuthorizedForScope(scope: FamilyDataScope): String {
         val uid = requireUserId()
         if (scope is FamilyDataScope.Personal) {
             check(uid == scope.userId) { "Signed-in user mismatch" }
@@ -55,7 +55,7 @@ class FamilyRepository(
                     streamKey = streamKey,
                     isFromCache = true,
                     hasPendingWrites = false,
-                    errorMessage = exceptionToLog.message
+                    errorMessage = formatFirestoreError(exceptionToLog)
                 )
             )
             handleFirestoreError(exceptionToLog, OperationType.LIST, path)
@@ -69,7 +69,7 @@ class FamilyRepository(
         val path = "users/$userId"
         emitAll(
             db.collection("users").document(userId)
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -185,7 +185,7 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/members"
         emitAll(
             scope.rootDoc(db).collection("members")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -409,7 +409,7 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/family_profiles"
         emitAll(
             scope.rootDoc(db).collection("family_profiles")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -495,7 +495,7 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/activity_logs"
         emitAll(
             scope.rootDoc(db).collection("activity_logs")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -553,7 +553,7 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/events"
         emitAll(
             scope.rootDoc(db).collection("events")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
@@ -646,7 +646,7 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/gallery_items"
         emitAll(
             scope.rootDoc(db).collection("gallery_items")
-                .snapshots(MetadataChanges.INCLUDE)
+                .snapshots(MetadataChanges.EXCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(

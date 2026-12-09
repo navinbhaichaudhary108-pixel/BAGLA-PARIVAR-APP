@@ -16,6 +16,7 @@ import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.FamilySpace
 import com.example.data.FestivalTheme
+import com.example.data.ForceSyncResult
 import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
@@ -28,6 +29,7 @@ import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
+import com.example.firebase.formatFirestoreError
 import com.example.sync.GlobalBaglaSyncService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -69,6 +71,18 @@ class BaglaViewModel(
 
     private val _isMigrationRunning = MutableStateFlow(false)
     val isMigrationRunning: StateFlow<Boolean> = _isMigrationRunning.asStateFlow()
+
+    private val _forceSyncResult = MutableStateFlow<ForceSyncResult?>(null)
+    val forceSyncResult: StateFlow<ForceSyncResult?> = _forceSyncResult.asStateFlow()
+
+    fun dismissForceSyncResult() {
+        _forceSyncResult.value = null
+    }
+
+    private fun handleWriteFailure(err: Throwable, operationLabel: String) {
+        syncService.reportWriteError(err, operationLabel)
+        _statusBanner.value = formatFirestoreError(err)
+    }
 
     val userProfileState: StateFlow<UiState<UserProfile?>> = syncService.userProfileState
     val membersState: StateFlow<UiState<List<FamilyMember>>> = syncService.membersState
@@ -119,12 +133,20 @@ class BaglaViewModel(
     init {
         viewModelScope.launch {
             val isBootAdmin = releaseRepository.isBootstrappedAdmin()
-            val prevFamilyId = familySpaceRepository.ensureGlobalFamilyMembership(
+            val membershipResult = familySpaceRepository.ensureGlobalFamilyMembership(
                 userId = currentUserId,
                 displayName = currentUserName,
                 email = currentUserEmail,
                 isBootstrappedAdmin = isBootAdmin
-            ).getOrDefault("")
+            )
+            if (membershipResult.isFailure) {
+                val err = membershipResult.exceptionOrNull()
+                    ?: IllegalStateException("Global family membership failed")
+                handleWriteFailure(err, "Global Family Init")
+                return@launch
+            }
+            syncService.clearWriteError()
+            val prevFamilyId = membershipResult.getOrDefault("")
 
             val adminStatus = isBootAdmin || releaseRepository.checkIsAdmin(currentUserId)
             _isMigrationRunning.value = true
@@ -135,6 +157,7 @@ class BaglaViewModel(
                 localEcosystemStore = localEcosystemStore,
                 isAdmin = adminStatus
             ).onSuccess { summary ->
+                syncService.clearWriteError()
                 if (summary.totalCopied > 0) {
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "ગ્લોબલ બગલા પરિવાર ડેટાબેઝમાં ${summary.totalCopied} જૂના રેકોર્ડ ઓટો-સિંક થઈ ગયા છે."
@@ -142,6 +165,8 @@ class BaglaViewModel(
                         "Auto-migrated ${summary.totalCopied} existing records into Global Bagla Parivar live database."
                     }
                 }
+            }.onFailure { err ->
+                handleWriteFailure(err, "Auto Migration")
             }
             _isMigrationRunning.value = false
         }
@@ -217,13 +242,14 @@ class BaglaViewModel(
                 newRole = newRole.name,
                 newStatus = newStatus
             ).onSuccess {
+                syncService.clearWriteError()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                     "સભ્યની ભૂમિકા (${newRole.label(_language.value)}) અપડેટ થઈ."
                 } else {
                     "Member role updated to ${newRole.label(_language.value)}."
                 }
             }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to update role"
+                handleWriteFailure(err, "Update Role")
             }
         }
     }
@@ -232,29 +258,31 @@ class BaglaViewModel(
         if (_isMigrationRunning.value) return
         viewModelScope.launch {
             _isMigrationRunning.value = true
-            val adminStatus = releaseRepository.isBootstrappedAdmin() || releaseRepository.checkIsAdmin(currentUserId)
-            familySpaceRepository.autoMigrateAllDataToGlobal(
+            val isBootAdmin = releaseRepository.isBootstrappedAdmin()
+            val adminStatus = isBootAdmin || releaseRepository.checkIsAdmin(currentUserId)
+            val currentMembers = (membersState.value as? UiState.Success)?.data.orEmpty()
+            val result = familySpaceRepository.forcePushPullGlobalMembers(
                 userId = currentUserId,
-                previousFamilyId = "",
+                displayName = currentUserName,
+                email = currentUserEmail,
+                isBootstrappedAdmin = isBootAdmin,
+                isAdmin = adminStatus,
+                inMemoryMembers = currentMembers,
                 localFamilyStore = localFamilyStore,
-                localEcosystemStore = localEcosystemStore,
-                isAdmin = adminStatus
-            ).onSuccess { summary ->
+                localEcosystemStore = localEcosystemStore
+            )
+            _forceSyncResult.value = result
+            if (result.success) {
+                syncService.clearWriteError()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    if (summary.totalCopied > 0) {
-                        "ગ્લોબલ બગલા પરિવારમાં ${summary.totalCopied} રેકોર્ડ સુરક્ષિત રીતે સિંક થયા."
-                    } else {
-                        "બધા જ રેકોર્ડ ગ્લોબલ બગલા પરિવારમાં પહેલેથી લાઇવ સિંક છે."
-                    }
+                    "કુલ ${result.totalCloudMembers} સભ્યો ક્લાઉડમાં સિંક થયા."
                 } else {
-                    if (summary.totalCopied > 0) {
-                        "Synced ${summary.totalCopied} records into Global Bagla Parivar."
-                    } else {
-                        "All records are already live-synced in Global Bagla Parivar."
-                    }
+                    "Total ${result.totalCloudMembers} members synced in cloud."
                 }
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Sync check failed"
+            } else {
+                val errText = result.errorMessage ?: "Force sync failed"
+                syncService.reportWriteError(IllegalStateException(errText), "Force Sync")
+                _statusBanner.value = errText
             }
             _isMigrationRunning.value = false
         }
@@ -325,6 +353,7 @@ class BaglaViewModel(
                 actorRole = currentUserRole.value.name
             )
             result.onSuccess {
+                syncService.clearWriteError()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                     "સભ્યની માહિતી લાઇવ સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
                 } else {
@@ -332,7 +361,7 @@ class BaglaViewModel(
                 }
                 onSuccess()
             }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to save member"
+                handleWriteFailure(err, "Save Member")
             }
         }
     }
@@ -343,6 +372,7 @@ class BaglaViewModel(
             val scope = currentScope()
             familyRepository.updateMemberApproval(scope, memberId, status)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "APPROVAL_$status",
@@ -356,7 +386,7 @@ class BaglaViewModel(
                         "Member status updated ($status)."
                     }
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Update failed" }
+                .onFailure { handleWriteFailure(it, "Approve Member") }
         }
     }
 
@@ -366,6 +396,7 @@ class BaglaViewModel(
             val scope = currentScope()
             familyRepository.deleteFamilyMember(scope, memberId)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "MEMBER_DELETED",
@@ -374,7 +405,7 @@ class BaglaViewModel(
                         actorRole = currentUserRole.value.name
                     )
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Delete failed" }
+                .onFailure { handleWriteFailure(it, "Delete Member") }
         }
     }
 
@@ -384,6 +415,7 @@ class BaglaViewModel(
             val scope = currentScope()
             familyRepository.saveFamilyProfile(scope, profile)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = if (profile.id.isBlank()) "FAMILY_PROFILE_CREATED" else "FAMILY_PROFILE_UPDATED",
@@ -398,7 +430,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save family profile" }
+                .onFailure { handleWriteFailure(it, "Save Family Profile") }
         }
     }
 
@@ -406,7 +438,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             familyRepository.deleteFamilyProfile(currentScope(), profileId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete family profile" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Family Profile") }
         }
     }
 
@@ -416,6 +449,7 @@ class BaglaViewModel(
             val scope = currentScope()
             familyRepository.saveFamilyEvent(scope, event)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "EVENT_SAVED",
@@ -430,7 +464,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save event" }
+                .onFailure { handleWriteFailure(it, "Save Event") }
         }
     }
 
@@ -438,7 +472,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             familyRepository.deleteFamilyEvent(currentScope(), eventId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete event" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Event") }
         }
     }
 
@@ -447,13 +482,14 @@ class BaglaViewModel(
         viewModelScope.launch {
             ecosystemRepository.updateEventRsvpAtomic(currentScope(), event.id, choice)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "હાજરી (RSVP) લાઇવ અપડેટ થઈ ગઈ."
                     } else {
                         "RSVP synced live."
                     }
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "RSVP failed" }
+                .onFailure { handleWriteFailure(it, "Update RSVP") }
         }
     }
 
@@ -463,6 +499,7 @@ class BaglaViewModel(
             val scope = currentScope()
             ecosystemRepository.saveBusiness(scope, business)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "BUSINESS_SAVED",
@@ -477,7 +514,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save business" }
+                .onFailure { handleWriteFailure(it, "Save Business") }
         }
     }
 
@@ -485,7 +522,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.recommendBusinessAtomic(currentScope(), business.id)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Recommendation failed" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Recommend Business") }
         }
     }
 
@@ -493,7 +531,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.deleteBusiness(currentScope(), businessId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete business" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Business") }
         }
     }
 
@@ -503,6 +542,7 @@ class BaglaViewModel(
             val scope = currentScope()
             ecosystemRepository.saveCommunityRecord(scope, record)
                 .onSuccess {
+                    syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "ECO_${record.moduleType}",
@@ -517,7 +557,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save record" }
+                .onFailure { handleWriteFailure(it, "Save Bulletin") }
         }
     }
 
@@ -525,7 +565,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.deleteCommunityRecord(currentScope(), recordId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete record" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Bulletin") }
         }
     }
 
@@ -535,6 +576,7 @@ class BaglaViewModel(
         viewModelScope.launch {
             ecosystemRepository.saveHealthRecord(currentUserId, record)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "ખાનગી હેલ્થ રેકોર્ડ સેવ થયો."
                     } else {
@@ -542,14 +584,15 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save health record" }
+                .onFailure { handleWriteFailure(it, "Save Health Record") }
         }
     }
 
     fun deleteHealthRecord(recordId: String) {
         viewModelScope.launch {
             ecosystemRepository.deleteHealthRecord(currentUserId, recordId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete health record" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Health Record") }
         }
     }
 
@@ -557,6 +600,7 @@ class BaglaViewModel(
         viewModelScope.launch {
             ecosystemRepository.saveVyavaharEntry(currentUserId, entry)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "વ્યવહાર નોંધ સેવ થઈ."
                     } else {
@@ -564,14 +608,15 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save vyavahar entry" }
+                .onFailure { handleWriteFailure(it, "Save Vyavahar") }
         }
     }
 
     fun deleteVyavaharEntry(entryId: String) {
         viewModelScope.launch {
             ecosystemRepository.deleteVyavaharEntry(currentUserId, entryId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete vyavahar entry" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Vyavahar") }
         }
     }
 
@@ -580,6 +625,7 @@ class BaglaViewModel(
         viewModelScope.launch {
             familyRepository.addGalleryItem(currentScope(), item)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "ફોટો ગેલેરીમાં ઉમેરાયો."
                     } else {
@@ -587,7 +633,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to add photo" }
+                .onFailure { handleWriteFailure(it, "Add Photo") }
         }
     }
 
@@ -595,7 +641,8 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             familyRepository.deleteGalleryItem(currentScope(), itemId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete photo" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Photo") }
         }
     }
 
@@ -603,6 +650,7 @@ class BaglaViewModel(
         viewModelScope.launch {
             releaseRepository.createRelease(release)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "APK રિલીઝ v${release.versionName} સેવ થઈ ગઈ."
                     } else {
@@ -610,7 +658,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to create release" }
+                .onFailure { handleWriteFailure(it, "Create Release") }
         }
     }
 
@@ -627,19 +675,21 @@ class BaglaViewModel(
                 latestRelease = latestRelease,
                 minimumSupportedVersionCode = minimumSupportedVersionCode
             ).onSuccess {
+                syncService.clearWriteError()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                     "રિલીઝ સ્ટેટસ $newStatus અપડેટ થયું."
                 } else {
                     "Release updated to $newStatus."
                 }
-            }.onFailure { _statusBanner.value = it.localizedMessage ?: "Release update failed" }
+            }.onFailure { handleWriteFailure(it, "Update Release") }
         }
     }
 
     fun deleteRelease(releaseId: String) {
         viewModelScope.launch {
             releaseRepository.deleteRelease(releaseId)
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete release" }
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Release") }
         }
     }
 
@@ -647,6 +697,7 @@ class BaglaViewModel(
         viewModelScope.launch {
             releaseRepository.recordBuildEntry(build)
                 .onSuccess {
+                    syncService.clearWriteError()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "બિલ્ડ લોગ રેકોર્ડ થઈ ગયો."
                     } else {
@@ -654,7 +705,7 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to record build" }
+                .onFailure { handleWriteFailure(it, "Record Build") }
         }
     }
 
