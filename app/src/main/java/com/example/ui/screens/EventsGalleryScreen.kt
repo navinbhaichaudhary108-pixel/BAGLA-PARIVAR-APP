@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,10 +25,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Event
@@ -65,14 +68,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.TopAppBar
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.EVENT_CATEGORIES
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.GalleryItem
+import com.example.domain.ContactAndExportHelpers
 import com.example.ui.theme.RoyalMaroon
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventsGalleryScreen(
     language: AppLanguage,
@@ -82,8 +88,13 @@ fun EventsGalleryScreen(
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
     onDeleteEvent: (String) -> Unit,
     onAddGalleryItem: (GalleryItem, () -> Unit) -> Unit,
-    onDeleteGalleryItem: (String) -> Unit
+    onDeleteGalleryItem: (String) -> Unit,
+    onUpdateRsvp: (FamilyEvent, String) -> Unit = { _, _ -> },
+    onBack: (() -> Unit)? = null
 ) {
+    if (onBack != null) {
+        BackHandler { onBack() }
+    }
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
 
@@ -127,6 +138,16 @@ fun EventsGalleryScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            if (onBack != null) {
+                TopAppBar(
+                    title = { Text(if (isGu) "પ્રસંગો, RSVP અને ગેલેરી" else "Events, RSVP & Gallery") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("events_back_button")) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
             // Section Switcher
             Row(
                 modifier = Modifier
@@ -301,14 +322,17 @@ fun EventsGalleryScreen(
                                         }
                                         Row {
                                             IconButton(onClick = {
-                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(
-                                                        Intent.EXTRA_TEXT,
-                                                        "${event.displayTitle(language)}\n${event.eventDate} • ${event.location}\n${event.description}"
-                                                    )
-                                                }
-                                                runCatching { context.startActivity(Intent.createChooser(shareIntent, "Share Event")) }
+                                                val msg = "🎉 બગલા પરિવાર પ્રસંગ\n${event.displayTitle(language)}\n📅 ${event.eventDate}${if (event.location.isNotBlank()) " • 📍 ${event.location}" else ""}\n${event.description}"
+                                                ContactAndExportHelpers.openWhatsApp(context, "", msg)
+                                            }) {
+                                                Icon(Icons.Filled.Chat, contentDescription = "WhatsApp Share", tint = Color(0xFF1B8A4B))
+                                            }
+                                            IconButton(onClick = {
+                                                ContactAndExportHelpers.shareText(
+                                                    context,
+                                                    "${event.displayTitle(language)}\n${event.eventDate} • ${event.location}\n${event.description}",
+                                                    "Share Event"
+                                                )
                                             }) {
                                                 Icon(Icons.Filled.Share, contentDescription = "Share Event")
                                             }
@@ -327,6 +351,30 @@ fun EventsGalleryScreen(
                                             text = event.description,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    // RSVP Attendance Bar (હા / ના / કદાચ)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = event.myRsvp == "YES",
+                                            onClick = { onUpdateRsvp(event, "YES") },
+                                            label = { Text(if (isGu) "હા (${event.rsvpYes})" else "Yes (${event.rsvpYes})") },
+                                            modifier = Modifier.testTag("rsvp_yes_${event.id}")
+                                        )
+                                        FilterChip(
+                                            selected = event.myRsvp == "MAYBE",
+                                            onClick = { onUpdateRsvp(event, "MAYBE") },
+                                            label = { Text(if (isGu) "કદાચ (${event.rsvpMaybe})" else "Maybe (${event.rsvpMaybe})") },
+                                            modifier = Modifier.testTag("rsvp_maybe_${event.id}")
+                                        )
+                                        FilterChip(
+                                            selected = event.myRsvp == "NO",
+                                            onClick = { onUpdateRsvp(event, "NO") },
+                                            label = { Text(if (isGu) "ના (${event.rsvpNo})" else "No (${event.rsvpNo})") },
+                                            modifier = Modifier.testTag("rsvp_no_${event.id}")
                                         )
                                     }
                                 }

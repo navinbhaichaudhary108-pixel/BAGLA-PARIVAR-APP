@@ -145,7 +145,7 @@ class FamilyRepository(
             val safeMarital = if (member.maritalStatus in MARITAL_STATUSES) member.maritalStatus else "SINGLE"
             val safeBlood = if (member.bloodGroup in BLOOD_GROUPS) member.bloodGroup else "UNKNOWN"
             val safeRole = if (member.memberRole in MEMBER_ROLES) member.memberRole else "FAMILY_MEMBER"
-            val safeStatus = if (member.approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED")) {
+            val safeStatus = if (member.approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED")) {
                 member.approvalStatus
             } else "APPROVED"
             val safeGallery = member.galleryUris.map { it.trim().take(500) }.filter { it.isNotEmpty() }.take(30)
@@ -184,7 +184,11 @@ class FamilyRepository(
                 put("currentAddress", member.currentAddress.trim().take(260))
                 put("education", member.education.trim().take(140))
                 put("profession", member.profession.trim().take(140))
+                put("designation", member.designation.trim().take(120))
                 put("businessName", member.businessName.trim().take(160))
+                put("emergencyContact", member.emergencyContact.trim().take(40))
+                put("lastDonatedDate", member.lastDonatedDate.trim().take(20))
+                put("donorAvailable", member.donorAvailable)
                 put("instagramId", member.instagramId.trim().take(120))
                 put("facebookUrl", member.facebookUrl.trim().take(240))
                 put("youtubeUrl", member.youtubeUrl.trim().take(240))
@@ -258,7 +262,7 @@ class FamilyRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch" }
             require(memberId.isNotBlank()) { "Member ID required" }
-            require(approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED")) { "Invalid status" }
+            require(approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED")) { "Invalid status" }
             db.collection("users").document(userId)
                 .collection("family_members").document(memberId)
                 .update(
@@ -464,6 +468,10 @@ class FamilyRepository(
                 put("location", event.location.trim().take(140))
                 put("description", event.description.trim().take(600))
                 put("attachmentUri", event.attachmentUri.trim().take(500))
+                put("rsvpYes", event.rsvpYes.coerceIn(0L, 100000L))
+                put("rsvpNo", event.rsvpNo.coerceIn(0L, 100000L))
+                put("rsvpMaybe", event.rsvpMaybe.coerceIn(0L, 100000L))
+                put("myRsvp", if (event.myRsvp in listOf("", "YES", "NO", "MAYBE")) event.myRsvp else "")
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             if (isEdit) {

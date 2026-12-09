@@ -5,12 +5,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.ActivityLog
 import com.example.data.AppLanguage
+import com.example.data.CommunityRecord
+import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.GalleryItem
+import com.example.data.HealthRecord
+import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.UpdateCheckResult
+import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,7 +31,8 @@ import java.util.UUID
  * and applies the same automatic lineage calculation as Cloud Mode.
  */
 class LocalBaglaViewModel(
-    private val store: LocalFamilyStore
+    private val store: LocalFamilyStore,
+    private val ecosystemStore: LocalEcosystemStore
 ) : ViewModel() {
 
     private val _language = MutableStateFlow(store.loadLanguage())
@@ -46,6 +52,18 @@ class LocalBaglaViewModel(
 
     private val _gallery = MutableStateFlow(store.loadGallery())
     val gallery: StateFlow<List<GalleryItem>> = _gallery.asStateFlow()
+
+    private val _businesses = MutableStateFlow(ecosystemStore.loadBusinesses())
+    val businesses: StateFlow<List<FamilyBusiness>> = _businesses.asStateFlow()
+
+    private val _communityRecords = MutableStateFlow(ecosystemStore.loadCommunityRecords())
+    val communityRecords: StateFlow<List<CommunityRecord>> = _communityRecords.asStateFlow()
+
+    private val _healthRecords = MutableStateFlow(ecosystemStore.loadHealthRecords())
+    val healthRecords: StateFlow<List<HealthRecord>> = _healthRecords.asStateFlow()
+
+    private val _vyavaharEntries = MutableStateFlow(ecosystemStore.loadVyavaharEntries())
+    val vyavaharEntries: StateFlow<List<VyavaharEntry>> = _vyavaharEntries.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -176,12 +194,151 @@ class LocalBaglaViewModel(
         onComplete()
     }
 
+    fun approveMember(memberId: String, status: String) {
+        val updated = _members.value.map {
+            if (it.id == memberId) it.copy(approvalStatus = status) else it
+        }
+        _members.value = updated
+        store.saveMembers(updated)
+        logLocalActivity("APPROVAL_$status", "Member $memberId marked $status")
+        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+            "સભ્યનું સ્ટેટસ અપડેટ થયું ($status)."
+        } else {
+            "Member status updated ($status)."
+        }
+    }
+
     fun deleteEvent(eventId: String) {
         val isGu = _language.value == AppLanguage.GUJARATI
         val updated = _events.value.filterNot { it.id == eventId }
         _events.value = updated
         store.saveEvents(updated)
         _statusBanner.value = if (isGu) "પ્રસંગ દૂર કરાયો છે." else "Event removed."
+    }
+
+    fun updateEventRsvp(event: FamilyEvent, choice: String) {
+        if (choice !in listOf("YES", "NO", "MAYBE")) return
+        var yes = event.rsvpYes
+        var no = event.rsvpNo
+        var maybe = event.rsvpMaybe
+        when (event.myRsvp) {
+            "YES" -> yes = (yes - 1).coerceAtLeast(0L)
+            "NO" -> no = (no - 1).coerceAtLeast(0L)
+            "MAYBE" -> maybe = (maybe - 1).coerceAtLeast(0L)
+        }
+        when (choice) {
+            "YES" -> yes += 1
+            "NO" -> no += 1
+            "MAYBE" -> maybe += 1
+        }
+        val updatedEvent = event.copy(rsvpYes = yes, rsvpNo = no, rsvpMaybe = maybe, myRsvp = choice)
+        val updated = _events.value.map { if (it.id == event.id) updatedEvent else it }
+        _events.value = updated
+        store.saveEvents(updated)
+        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) "હાજરી (RSVP) અપડેટ થઈ." else "RSVP updated."
+    }
+
+    fun saveBusiness(business: FamilyBusiness, onComplete: () -> Unit = {}) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val safeName = business.businessName.trim()
+        if (safeName.isBlank()) {
+            _statusBanner.value = if (isGu) "બિઝનેસનું નામ દાખલ કરો." else "Enter business name."
+            return
+        }
+        val safe = business.copy(
+            id = business.id.ifBlank { "local_b_${UUID.randomUUID().toString().take(8)}" },
+            businessName = safeName
+        )
+        val updated = listOf(safe) + _businesses.value.filterNot { it.id == safe.id }
+        _businesses.value = updated
+        ecosystemStore.saveBusinesses(updated)
+        logLocalActivity("BUSINESS_SAVED", safe.businessName)
+        _statusBanner.value = if (isGu) "બિઝનેસ માહિતી ફોનમાં સેવ થઈ." else "Business saved locally."
+        onComplete()
+    }
+
+    fun recommendBusiness(business: FamilyBusiness) {
+        saveBusiness(business.copy(recommendations = business.recommendations + 1L))
+    }
+
+    fun deleteBusiness(businessId: String) {
+        val updated = _businesses.value.filterNot { it.id == businessId }
+        _businesses.value = updated
+        ecosystemStore.saveBusinesses(updated)
+    }
+
+    fun saveCommunityRecord(record: CommunityRecord, onComplete: () -> Unit = {}) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val safeTitle = record.title.trim().ifBlank { record.gujaratiTitle.trim() }
+        if (safeTitle.isBlank()) {
+            _statusBanner.value = if (isGu) "શીર્ષક દાખલ કરો." else "Enter a title."
+            return
+        }
+        val safe = record.copy(
+            id = record.id.ifBlank { "local_c_${UUID.randomUUID().toString().take(8)}" },
+            title = safeTitle
+        )
+        val updated = listOf(safe) + _communityRecords.value.filterNot { it.id == safe.id }
+        _communityRecords.value = updated
+        ecosystemStore.saveCommunityRecords(updated)
+        logLocalActivity("ECO_${safe.moduleType}", safe.displayTitle(_language.value))
+        _statusBanner.value = if (isGu) "માહિતી ફોનમાં સેવ થઈ." else "Saved locally."
+        onComplete()
+    }
+
+    fun deleteCommunityRecord(recordId: String) {
+        val updated = _communityRecords.value.filterNot { it.id == recordId }
+        _communityRecords.value = updated
+        ecosystemStore.saveCommunityRecords(updated)
+    }
+
+    fun saveHealthRecord(record: HealthRecord, onComplete: () -> Unit = {}) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val safeTitle = record.title.trim()
+        if (safeTitle.isBlank()) {
+            _statusBanner.value = if (isGu) "રેકોર્ડનું શીર્ષક દાખલ કરો." else "Enter record title."
+            return
+        }
+        val safe = record.copy(
+            id = record.id.ifBlank { "local_h_${UUID.randomUUID().toString().take(8)}" },
+            title = safeTitle
+        )
+        val updated = listOf(safe) + _healthRecords.value.filterNot { it.id == safe.id }
+        _healthRecords.value = updated
+        ecosystemStore.saveHealthRecords(updated)
+        _statusBanner.value = if (isGu) "ખાનગી હેલ્થ રેકોર્ડ ફોનમાં સેવ થયો." else "Private health record saved locally."
+        onComplete()
+    }
+
+    fun deleteHealthRecord(recordId: String) {
+        val updated = _healthRecords.value.filterNot { it.id == recordId }
+        _healthRecords.value = updated
+        ecosystemStore.saveHealthRecords(updated)
+    }
+
+    fun saveVyavaharEntry(entry: VyavaharEntry, onComplete: () -> Unit = {}) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        if (entry.eventName.isBlank() || entry.personName.isBlank()) {
+            _statusBanner.value = if (isGu) "પ્રસંગ અને વ્યક્તિનું નામ દાખલ કરો." else "Enter event and person name."
+            return
+        }
+        val safe = entry.copy(
+            id = entry.id.ifBlank { "local_v_${UUID.randomUUID().toString().take(8)}" },
+            eventName = entry.eventName.trim(),
+            personName = entry.personName.trim()
+        )
+        val updated = (listOf(safe) + _vyavaharEntries.value.filterNot { it.id == safe.id })
+            .sortedByDescending { it.entryDate }
+        _vyavaharEntries.value = updated
+        ecosystemStore.saveVyavaharEntries(updated)
+        _statusBanner.value = if (isGu) "વ્યવહાર નોંધ ફોનમાં સેવ થઈ." else "Vyavahar entry saved locally."
+        onComplete()
+    }
+
+    fun deleteVyavaharEntry(entryId: String) {
+        val updated = _vyavaharEntries.value.filterNot { it.id == entryId }
+        _vyavaharEntries.value = updated
+        ecosystemStore.saveVyavaharEntries(updated)
     }
 
     fun addGalleryPhoto(item: GalleryItem, onComplete: () -> Unit) {

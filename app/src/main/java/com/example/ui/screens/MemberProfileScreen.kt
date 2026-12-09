@@ -33,9 +33,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bloodtype
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
@@ -78,13 +80,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.FamilyLineageEngine
 
 /**
  * Full Dedicated Individual Member Profile Screen.
  * Supports DP management, 10 structured sections, clickable relative links,
- * multi-photo personal gallery, DOB/Age/Death Date logic, and Edit/Delete actions.
+ * Digital ID Card shortcut, Profile Completion %, WhatsApp & Call, and multi-photo gallery.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,7 +99,8 @@ fun MemberProfileScreen(
     onOpenMember: (String) -> Unit,
     onEdit: (FamilyMember) -> Unit,
     onSaveMember: (FamilyMember) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onOpenDigitalIdCard: (FamilyMember) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -287,12 +291,16 @@ fun MemberProfileScreen(
                                         }
                                     )
                                 }
+                                HeaderPill(if (isGu) "પ્રોફાઇલ ${ContactAndExportHelpers.profileCompletionPercent(member)}%" else "Profile ${ContactAndExportHelpers.profileCompletionPercent(member)}%")
                             }
                         }
                     }
 
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         FilledTonalButton(
                             onClick = {
                                 dpPicker.launch(
@@ -303,6 +311,14 @@ fun MemberProfileScreen(
                             Icon(Icons.Outlined.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (isGu) "DP બદલો" else "Update DP")
+                        }
+                        FilledTonalButton(
+                            onClick = { onOpenDigitalIdCard(member) },
+                            modifier = Modifier.testTag("member_open_id_card_button")
+                        ) {
+                            Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isGu) "ડિજિટલ ID કાર્ડ" else "Digital ID")
                         }
                         if (member.profilePhotoUri.isNotBlank()) {
                             OutlinedButton(
@@ -326,11 +342,7 @@ fun MemberProfileScreen(
                 ) {
                     if (member.phone.isNotBlank()) {
                         Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}")))
-                                }
-                            },
+                            onClick = { ContactAndExportHelpers.dialPhone(context, member.phone) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -340,13 +352,19 @@ fun MemberProfileScreen(
                     }
                     val wa = member.whatsappNumber.ifBlank { member.phone }
                     if (wa.isNotBlank()) {
-                        FilledTonalButton(
+                        Button(
                             onClick = {
-                                val digits = wa.filter { it.isDigit() }
-                                openExternalUrl("https://wa.me/$digits")
+                                ContactAndExportHelpers.openWhatsApp(
+                                    context,
+                                    wa,
+                                    if (isGu) "જય શ્રી કૃષ્ણ! બગલા પરિવાર એપમાંથી સંપર્ક." else "Namaste from Bagla Parivar app."
+                                )
                             },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B8A4B), contentColor = Color.White),
                             modifier = Modifier.weight(1f)
                         ) {
+                            Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text("WhatsApp")
                         }
                     }

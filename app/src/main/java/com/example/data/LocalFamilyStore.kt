@@ -79,7 +79,11 @@ class LocalFamilyStore(context: Context) {
                         currentAddress = obj.optString("currentAddress"),
                         education = obj.optString("education"),
                         profession = obj.optString("profession"),
+                        designation = obj.optString("designation"),
                         businessName = obj.optString("businessName"),
+                        emergencyContact = obj.optString("emergencyContact"),
+                        lastDonatedDate = obj.optString("lastDonatedDate"),
+                        donorAvailable = obj.optBoolean("donorAvailable", true),
                         instagramId = obj.optString("instagramId"),
                         facebookUrl = obj.optString("facebookUrl"),
                         youtubeUrl = obj.optString("youtubeUrl"),
@@ -139,7 +143,11 @@ class LocalFamilyStore(context: Context) {
                     put("currentAddress", m.currentAddress)
                     put("education", m.education)
                     put("profession", m.profession)
+                    put("designation", m.designation)
                     put("businessName", m.businessName)
+                    put("emergencyContact", m.emergencyContact)
+                    put("lastDonatedDate", m.lastDonatedDate)
+                    put("donorAvailable", m.donorAvailable)
                     put("instagramId", m.instagramId)
                     put("facebookUrl", m.facebookUrl)
                     put("youtubeUrl", m.youtubeUrl)
@@ -261,7 +269,11 @@ class LocalFamilyStore(context: Context) {
                         eventDate = obj.optString("eventDate"),
                         location = obj.optString("location"),
                         description = obj.optString("description"),
-                        attachmentUri = obj.optString("attachmentUri")
+                        attachmentUri = obj.optString("attachmentUri"),
+                        rsvpYes = obj.optLong("rsvpYes", 0L),
+                        rsvpNo = obj.optLong("rsvpNo", 0L),
+                        rsvpMaybe = obj.optLong("rsvpMaybe", 0L),
+                        myRsvp = obj.optString("myRsvp")
                     )
                 )
             }
@@ -281,6 +293,10 @@ class LocalFamilyStore(context: Context) {
                     put("location", ev.location)
                     put("description", ev.description)
                     put("attachmentUri", ev.attachmentUri)
+                    put("rsvpYes", ev.rsvpYes)
+                    put("rsvpNo", ev.rsvpNo)
+                    put("rsvpMaybe", ev.rsvpMaybe)
+                    put("myRsvp", ev.myRsvp)
                 }
             )
         }
@@ -332,7 +348,7 @@ class LocalFamilyStore(context: Context) {
     ): String {
         val root = JSONObject().apply {
             put("app", "BAGLA PARIVAR")
-            put("version", "1.1.0")
+            put("version", "1.2.0")
             put("memberCount", members.size)
             put("familyProfileCount", profiles.size)
             put("eventCount", events.size)

@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppLanguage
+import com.example.data.CommunityRecord
+import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
@@ -51,7 +53,8 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 data class AiChatMessage(
     val id: String,
     val fromUser: Boolean,
-    val text: String
+    val text: String,
+    val matchedMembers: List<FamilyMember> = emptyList()
 )
 
 data class SarthiAiUiState(
@@ -79,11 +82,13 @@ class SarthiAiViewModel : ViewModel() {
         text(
             """
             You are SARTHI AI (સારથી AI), the intelligent, respectful, and accurate digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
-            Rules:
+            Capabilities & Rules:
             1. Reply in natural, warm, polite Gujarati when the user asks in Gujarati (or when Gujarati is the active language), and in clear English when asked in English.
-            2. Answer family directory, blood group, profession, branch, generation, relationship, birthday, anniversary, death anniversary, location, and family profile questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
-            3. Never invent fake family members, phone numbers, blood groups, relationships, or dates that are not in the provided context. If information is not available in the database, politely state that it is not available yet and suggest updating the member profile.
-            4. Keep responses concise, structured, respectful (use 'સ્વ.' for deceased elders), and easy to read on mobile phones.
+            2. Answer family directory, blood group, profession, business, branch, generation, relationship, birthday, anniversary, death anniversary, location, heritage/Kuldevi, and family profile questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
+            3. Never invent fake family members, phone numbers, blood groups, relationships, or dates not in the provided context. If a member/record is missing, politely say so and suggest adding it in the app.
+            4. Writing Studio: When asked to write birthday wishes, wedding invitations (લગ્ન આમંત્રણ), anniversary wishes, condolence/Shradhanjali/Besna messages (શ્રદ્ધાંજલિ / બેસણું), or family announcements, write culturally authentic, ready-to-share Gujarati or English messages.
+            5. Career & Gujarat Guidance: Provide helpful, honest general guidance on Gujarat Government schemes, scholarships, farmer support, and competitive exams (GPSC, GSSSB, Gujarat PSI, Forest Guard, Forester, UPSC, SSC) while advising users to verify final official circulars on government portals.
+            6. Keep responses concise, structured, respectful (use 'સ્વ.' for deceased elders), and easy to read on mobile phones.
             """.trimIndent()
         )
     }
@@ -191,10 +196,69 @@ class SarthiAiViewModel : ViewModel() {
         }
     }
 
+    private fun findMatchingMembers(
+        query: String,
+        members: List<FamilyMember>
+    ): List<FamilyMember> {
+        if (members.isEmpty()) return emptyList()
+        val q = query.lowercase()
+        val isDirectoryIntent = listOf(
+            "બ્લડ", "blood", "લોહી", "ડોક્ટર", "ડૉક્ટર", "doctor", "એન્જિનિયર", "engineer",
+            "શિક્ષક", "teacher", "વકીલ", "lawyer", "પોલીસ", "police", "બિઝનેસ", "business",
+            "કોણ", "who", "નંબર", "phone", "call", "ગામ", "શહેર", "village", "city",
+            "જન્મદિવસ", "birthday", "સભ્ય", "member", "a+", "a-", "b+", "b-", "ab+", "ab-", "o+", "o-"
+        ).any { it in q }
+        if (!isDirectoryIntent) return emptyList()
+
+        // 1. Exact blood group match
+        val bloodMatch = listOf("ab+", "ab-", "a+", "a-", "b+", "b-", "o+", "o-")
+            .firstOrNull { bg ->
+                Regex("(?<![a-z])${Regex.escape(bg)}(?![a-z])").containsMatchIn(q)
+            }
+        if (bloodMatch != null) {
+            return members.filter { it.bloodGroup.equals(bloodMatch, ignoreCase = true) && !it.isDeceased }.take(6)
+        }
+
+        // 2. Profession / Location / Name token match
+        val synonyms = mapOf(
+            "ડૉક્ટર" to listOf("doctor", "mbbs", "md", "dr", "ડૉક્ટર", "ડોક્ટર"),
+            "ડોક્ટર" to listOf("doctor", "mbbs", "md", "dr", "ડૉક્ટર", "ડોક્ટર"),
+            "doctor" to listOf("doctor", "mbbs", "md", "dr", "ડૉક્ટર", "ડોક્ટર"),
+            "એન્જિનિયર" to listOf("engineer", "b.tech", "be", "એન્જિનિયર"),
+            "engineer" to listOf("engineer", "b.tech", "be", "એન્જિનિયર"),
+            "બિઝનેસ" to listOf("business", "trader", "owner", "shop", "બિઝનેસ", "વ્યવસાય"),
+            "business" to listOf("business", "trader", "owner", "shop", "બિઝનેસ", "વ્યવસાય"),
+            "શિક્ષક" to listOf("teacher", "professor", "શિક્ષક"),
+            "અમદાવાદ" to listOf("ahmedabad", "અમદાવાદ"),
+            "પાલનપુર" to listOf("palanpur", "પાલનપુર"),
+            "જૂનાગઢ" to listOf("junagadh", "જૂનાગઢ"),
+            "સુરત" to listOf("surat", "સુરત"),
+            "રાજકોટ" to listOf("rajkot", "રાજકોટ")
+        )
+        val expandedTokens = mutableSetOf<String>()
+        synonyms.forEach { (k, vals) -> if (k in q) expandedTokens.addAll(vals) }
+        q.split(Regex("[\\s,?।.]+"))
+            .filter { it.length >= 3 }
+            .forEach { expandedTokens.add(it) }
+
+        if (expandedTokens.isEmpty()) return emptyList()
+
+        return members.filter { m ->
+            val blob = listOf(
+                m.fullName, m.gujaratiName, m.nickname, m.village, m.city,
+                m.district, m.currentLocation, m.profession, m.designation,
+                m.businessName, m.education, m.branchName
+            ).joinToString(" ").lowercase()
+            expandedTokens.any { token -> token in blob }
+        }.take(6)
+    }
+
     private fun buildFamilyContext(
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         events: List<FamilyEvent>,
+        businesses: List<FamilyBusiness>,
+        communityRecords: List<CommunityRecord>,
         language: AppLanguage
     ): String {
         val normalized = FamilyLineageEngine.recalculateAll(members)
@@ -205,7 +269,7 @@ class SarthiAiViewModel : ViewModel() {
             sb.appendLine("AUTHORIZED FAMILY PROFILES (${familyProfiles.size}):")
             familyProfiles.take(15).forEach { fp ->
                 sb.appendLine(
-                    "- Family: ${fp.familyName} (${fp.gujaratiFamilyName}) | Village: ${fp.mainVillage} | Location: ${fp.currentLocation} | Intro: ${fp.introduction.take(140)}"
+                    "- Family: ${fp.familyName} (${fp.gujaratiFamilyName}) | Village: ${fp.mainVillage} | Location: ${fp.currentLocation} | History: ${fp.history.take(180)} | Intro: ${fp.introduction.take(140)}"
                 )
             }
         }
@@ -227,9 +291,24 @@ class SarthiAiViewModel : ViewModel() {
                 sb.appendLine(
                     "- Name: ${m.fullName} (${m.gujaratiName}) | Branch: ${m.branchName} | Gen: ${m.generation} | Status: $lifeStatus | " +
                         "Blood: ${m.bloodGroup} | Location: $location | Phone: ${m.phone} | WhatsApp: ${m.whatsappNumber} | " +
-                        "Edu: ${m.education} | Profession: ${m.profession} | Business: ${m.businessName} | " +
+                        "Edu: ${m.education} | Profession: ${m.profession} (${m.designation}) | Business: ${m.businessName} | " +
                         "DOB: ${m.birthDate} | Marriage: ${m.anniversaryDate} | Father: $fatherName | Mother: $motherName | Spouse: $spouseName"
                 )
+            }
+        }
+        if (businesses.isNotEmpty()) {
+            sb.appendLine("FAMILY BUSINESSES (${businesses.size}):")
+            businesses.take(30).forEach { b ->
+                sb.appendLine("- ${b.businessName} [${b.category}] by ${b.ownerName} | City: ${b.city} | Phone: ${b.phone} | Discount: ${b.familyDiscount}")
+            }
+        }
+        val heritageAndPride = communityRecords.filter {
+            it.moduleType in listOf("HERITAGE_STORY", "PRIDE_VIP", "JOB_CAREER", "RIDE_SHARE", "LOCAL_SKILL")
+        }
+        if (heritageAndPride.isNotEmpty()) {
+            sb.appendLine("FAMILY KNOWLEDGE BASE, PRIDE, JOBS & RURAL UPDATES (${heritageAndPride.size}):")
+            heritageAndPride.take(30).forEach { r ->
+                sb.appendLine("- [${r.moduleType}/${r.category}] ${r.title} (${r.gujaratiTitle}) | ${r.subtitle} | Loc: ${r.location} | Details: ${r.details.take(220)}")
             }
         }
         sb.appendLine("AUTHORIZED FAMILY EVENTS & NOTICES (${events.size}):")
@@ -237,7 +316,7 @@ class SarthiAiViewModel : ViewModel() {
             sb.appendLine("- No events added yet.")
         } else {
             events.take(30).forEach { ev ->
-                sb.appendLine("- [${ev.category}] ${ev.title} (${ev.gujaratiTitle}) | Date: ${ev.eventDate} | Location: ${ev.location} | Details: ${ev.description}")
+                sb.appendLine("- [${ev.category}] ${ev.title} (${ev.gujaratiTitle}) | Date: ${ev.eventDate} | Location: ${ev.location} | RSVP Yes:${ev.rsvpYes} | Details: ${ev.description}")
             }
         }
         return sb.toString()
@@ -249,6 +328,8 @@ class SarthiAiViewModel : ViewModel() {
         events: List<FamilyEvent>,
         language: AppLanguage,
         familyProfiles: List<FamilyProfile> = emptyList(),
+        businesses: List<FamilyBusiness> = emptyList(),
+        communityRecords: List<CommunityRecord> = emptyList(),
         isRetry: Boolean = false
     ) {
         val trimmed = userText.trim()
@@ -272,9 +353,10 @@ class SarthiAiViewModel : ViewModel() {
             lastUserPrompt = trimmed
         )
 
+        val matched = findMatchingMembers(trimmed, members)
         val groundedPrompt = buildString {
             appendLine("[AUTHORIZED FAMILY CONTEXT]")
-            appendLine(buildFamilyContext(members, familyProfiles, events, language))
+            appendLine(buildFamilyContext(members, familyProfiles, events, businesses, communityRecords, language))
             appendLine("[USER QUESTION]")
             append(trimmed)
         }
@@ -302,7 +384,8 @@ class SarthiAiViewModel : ViewModel() {
                     val aiMsg = AiChatMessage(
                         id = "a_${System.currentTimeMillis()}",
                         fromUser = false,
-                        text = replyText
+                        text = replyText,
+                        matchedMembers = matched
                     )
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + aiMsg,
@@ -349,7 +432,9 @@ class SarthiAiViewModel : ViewModel() {
         members: List<FamilyMember>,
         events: List<FamilyEvent>,
         language: AppLanguage,
-        familyProfiles: List<FamilyProfile> = emptyList()
+        familyProfiles: List<FamilyProfile> = emptyList(),
+        businesses: List<FamilyBusiness> = emptyList(),
+        communityRecords: List<CommunityRecord> = emptyList()
     ) {
         val lastPrompt = _uiState.value.lastUserPrompt ?: return
         sendMessage(
@@ -358,6 +443,8 @@ class SarthiAiViewModel : ViewModel() {
             events = events,
             language = language,
             familyProfiles = familyProfiles,
+            businesses = businesses,
+            communityRecords = communityRecords,
             isRetry = true
         )
     }

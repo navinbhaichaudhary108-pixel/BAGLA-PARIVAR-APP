@@ -76,6 +76,20 @@ import com.example.ui.theme.RoyalMaroon
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material3.Switch
+import com.example.data.FestivalTheme
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApkPortalAndAdminScreen(
     language: AppLanguage,
@@ -102,20 +116,34 @@ fun ApkPortalAndAdminScreen(
     onRecordBuild: (AppBuild, () -> Unit) -> Unit,
     onApproveMember: (String, String) -> Unit,
     onSignOut: () -> Unit,
-    isLocalMode: Boolean = false
+    isLocalMode: Boolean = false,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
+    fontScale: Float = 1.0f,
+    onChangeFontScale: (Float) -> Unit = {},
+    festivalTheme: FestivalTheme = FestivalTheme.CLASSIC,
+    onSelectFestivalTheme: (FestivalTheme) -> Unit = {},
+    lowDataMode: Boolean = false,
+    onToggleLowDataMode: (Boolean) -> Unit = {},
+    morningReminders: Boolean = true,
+    onToggleMorningReminders: (Boolean) -> Unit = {},
+    onOpenDigitalIdCard: () -> Unit = {},
+    onOpenHealthVault: () -> Unit = {},
+    onOpenVyavaharDiary: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
-    var activeSection by remember { mutableStateOf(0) } // 0 = Download Portal, 1 = Admin Profile & Center
+    // 0 = Profile & Settings, 1 = Admin / Dashboard & Backup, 2 = APK Updates Portal
+    var activeSection by remember { mutableStateOf(0) }
     var showRegisterReleaseDialog by remember { mutableStateOf(false) }
     var showRecordBuildDialog by remember { mutableStateOf(false) }
     var releasePendingDelete by remember { mutableStateOf<AppRelease?>(null) }
     var downloadStatusMessage by remember { mutableStateOf<String?>(null) }
 
     val latestPublished = updateResult.latestRelease
-    val pendingMembers = remember(members) { members.filter { it.approvalStatus == "PENDING" } }
     val nextVersionCode = remember(adminReleases) {
         (adminReleases.maxOfOrNull { it.versionCode } ?: BuildConfig.VERSION_CODE.toLong()) + 1L
     }
@@ -195,7 +223,7 @@ fun ApkPortalAndAdminScreen(
                                     .clip(CircleShape)
                             )
                             Column {
-                                Text(userName, style = MaterialTheme.typography.titleMedium)
+                                Text(userName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = if (isLocalMode) {
                                         if (isGu) "લોકલ મોડ (Gmail વગર — ફોન સ્ટોરેજ)" else "Local Mode (No Gmail — On-Device)"
@@ -206,13 +234,19 @@ fun ApkPortalAndAdminScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "${if (isGu) "ભૂમિકા" else "Role"}: ${userRole.label(language)}",
+                                    text = "${if (isGu) "ભૂમિકા" else "Role"}: ${userRole.label(language)} • v${BuildConfig.VERSION_NAME}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                         Row {
+                            IconButton(onClick = onToggleTheme) {
+                                Icon(
+                                    imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                    contentDescription = "Toggle Theme"
+                                )
+                            }
                             IconButton(onClick = onToggleLanguage) {
                                 Icon(Icons.Filled.Translate, contentDescription = "Switch Language")
                             }
@@ -228,6 +262,7 @@ fun ApkPortalAndAdminScreen(
                             }
                         }
                     }
+
                     if (isLocalMode) {
                         Button(
                             onClick = onSignOut,
@@ -247,13 +282,16 @@ fun ApkPortalAndAdminScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         FilterChip(
                             selected = activeSection == 0,
                             onClick = { activeSection = 0 },
-                            leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isGu) "APK પોર્ટલ" else "APK Portal") },
-                            modifier = Modifier.testTag("portal_tab_chip")
+                            leadingIcon = { Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(if (isGu) "પ્રોફાઇલ & સેટિંગ્સ" else "Profile & Settings") },
+                            modifier = Modifier.testTag("profile_settings_tab_chip")
                         )
                         FilterChip(
                             selected = activeSection == 1,
@@ -262,7 +300,7 @@ fun ApkPortalAndAdminScreen(
                             label = {
                                 Text(
                                     if (isAdmin) {
-                                        if (isGu) "એડમિન ડેશબોર્ડ" else "Admin Dashboard"
+                                        if (isGu) "એડમિન & મંજૂરી" else "Admin & Approvals"
                                     } else {
                                         if (isGu) "ડેશબોર્ડ & બેકઅપ" else "Dashboard & Backup"
                                     }
@@ -270,12 +308,227 @@ fun ApkPortalAndAdminScreen(
                             },
                             modifier = Modifier.testTag("admin_center_tab_chip")
                         )
+                        FilterChip(
+                            selected = activeSection == 2,
+                            onClick = { activeSection = 2 },
+                            leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            label = { Text(if (isGu) "APK અપડેટ્સ" else "APK Updates") },
+                            modifier = Modifier.testTag("portal_tab_chip")
+                        )
                     }
                 }
             }
         }
 
         if (activeSection == 0) {
+            // === PROFILE SHORTCUTS: DIGITAL ID + PRIVATE VAULTS ===
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (isGu) "મારી અંગત સેવાઓ અને આઇડી" else "My Personal ID & Private Vaults",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onOpenDigitalIdCard,
+                                modifier = Modifier.weight(1f).testTag("profile_digital_id_btn"),
+                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
+                            ) {
+                                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isGu) "ડિજિટલ ID" else "Digital ID")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenNotifications,
+                                modifier = Modifier.weight(1f).testTag("profile_notifications_btn")
+                            ) {
+                                Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isGu) "સૂચનાઓ" else "Bulletin")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenHealthVault,
+                                modifier = Modifier.weight(1f).testTag("profile_health_vault_btn")
+                            ) {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isGu) "હેલ્થ વોલ્ટ" else "Health Vault")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenVyavaharDiary,
+                                modifier = Modifier.weight(1f).testTag("profile_vyavahar_btn")
+                            ) {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isGu) "વ્યવહાર ડાયરી" else "Vyavahar")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // === ELDER-FRIENDLY ACCESSIBILITY & FONT SIZE ===
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = if (isGu) "વડીલ-મૈત્રીપૂર્ણ ફોન્ટ અને દેખાવ" else "Elder-Friendly Font & Appearance",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isGu) "અક્ષરનું કદ (Font Size)" else "Font Size",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "${(fontScale * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { onChangeFontScale((fontScale - 0.1f).coerceAtLeast(0.85f)) },
+                                    modifier = Modifier.testTag("font_decrease_btn")
+                                ) {
+                                    Text("A-", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { onChangeFontScale(1.0f) },
+                                    modifier = Modifier.testTag("font_reset_btn")
+                                ) {
+                                    Text(if (isGu) "મૂળ" else "100%")
+                                }
+                                Button(
+                                    onClick = { onChangeFontScale((fontScale + 0.1f).coerceAtMost(1.35f)) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
+                                    modifier = Modifier.testTag("font_increase_btn")
+                                ) {
+                                    Text("A+", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        // Festival Themes
+                        Text(
+                            text = if (isGu) "ઉત્સવ થીમ (Festival Theme)" else "Festival Theme",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FestivalTheme.entries.forEach { theme ->
+                                FilterChip(
+                                    selected = festivalTheme == theme,
+                                    onClick = { onSelectFestivalTheme(theme) },
+                                    label = { Text(theme.label(language)) },
+                                    modifier = Modifier.testTag("festival_theme_${theme.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "ડાર્ક મોડ (Dark Mode)" else "Dark Mode",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (isGu) "રાત્રે આંખોને આરામ આપે છે" else "Comfortable viewing in low light",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() })
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "લો-ડેટા મોડ (ગામડા માટે)" else "Low-Data Mode (Rural Networks)",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (isGu) "ધીમા નેટવર્કમાં ઓછો મોબાઇલ ડેટા વાપરે છે" else "Reduces data usage on slower connections",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = lowDataMode, onCheckedChange = onToggleLowDataMode)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "સવારના શુભેચ્છા રિમાઇન્ડર" else "Morning Celebration Reminders",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (isGu) "જન્મદિવસ, લગ્ન વર્ષગાંઠ અને પ્રસંગોની યાદ" else "Reminders for birthdays, anniversaries & events",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = morningReminders, onCheckedChange = onToggleMorningReminders)
+                        }
+                    }
+                }
+            }
+        } else if (activeSection == 2) {
             // === FAMILY MEMBER APK DOWNLOAD PORTAL ===
             item {
                 Card(

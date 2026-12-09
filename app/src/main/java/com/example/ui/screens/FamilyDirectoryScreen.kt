@@ -1,17 +1,18 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -19,10 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -30,6 +34,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,10 +55,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
-import com.example.data.BLOOD_GROUPS
 import com.example.data.FamilyMember
+import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.ui.theme.RoyalMaroon
+
+private val EIGHT_BLOOD_GROUPS = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
 
 @Composable
 fun FamilyDirectoryScreen(
@@ -61,7 +68,8 @@ fun FamilyDirectoryScreen(
     members: List<FamilyMember>,
     branches: List<String>,
     onOpenMemberProfile: (String) -> Unit,
-    onSaveMember: (FamilyMember, () -> Unit) -> Unit
+    onSaveMember: (FamilyMember, () -> Unit) -> Unit,
+    onOpenDigitalIdCard: (FamilyMember) -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -70,6 +78,13 @@ fun FamilyDirectoryScreen(
     var selectedBloodGroup by remember { mutableStateOf<String?>(null) }
     var selectedBranch by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var exportNotice by remember { mutableStateOf<String?>(null) }
+
+    val bloodCounts = remember(members) {
+        EIGHT_BLOOD_GROUPS.associateWith { bg ->
+            members.count { !it.isDeceased && it.bloodGroup.equals(bg, ignoreCase = true) }
+        }
+    }
 
     val filteredMembers = remember(members, searchQuery, selectedBloodGroup, selectedBranch) {
         val q = searchQuery.trim().lowercase()
@@ -85,7 +100,7 @@ fun FamilyDirectoryScreen(
                 m.businessName.lowercase().contains(q) ||
                 m.branchName.lowercase().contains(q) ||
                 m.phone.contains(q)
-            val matchesBlood = selectedBloodGroup == null || m.bloodGroup == selectedBloodGroup
+            val matchesBlood = selectedBloodGroup == null || m.bloodGroup.equals(selectedBloodGroup, ignoreCase = true)
             val matchesBranch = selectedBranch == null || m.branchName.trim() == selectedBranch
             matchesQuery && matchesBlood && matchesBranch
         }
@@ -97,6 +112,7 @@ fun FamilyDirectoryScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Search Bar
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -110,37 +126,130 @@ fun FamilyDirectoryScreen(
                             else "Search name, village, city, profession, mobile..."
                         )
                     },
-                    leadingIcon = {
-                        Icon(Icons.Filled.Search, contentDescription = "Search")
-                    },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp)
                 )
             }
 
-            // Blood Group Filter Chips
+            // Family Book Export Strip (PDF + CSV/Excel)
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = selectedBloodGroup == null,
-                            onClick = { selectedBloodGroup = null },
-                            label = { Text(if (isGu) "બધા બ્લડ ગ્રુપ" else "All Blood") }
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val res = ContactAndExportHelpers.exportFamilyDirectoryPdf(
+                                context = context,
+                                members = filteredMembers,
+                                title = if (isGu) "બગલા પરિવાર ડિરેક્ટરી" else "Bagla Parivar Directory",
+                                language = language
+                            )
+                            exportNotice = if (res.isSuccess) {
+                                if (isGu) "પરિવાર ડિરેક્ટરી PDF તૈયાર થઈ ગઈ!" else "Family Book PDF exported!"
+                            } else {
+                                if (isGu) "PDF બનાવવામાં ભૂલ આવી." else "PDF export failed."
+                            }
+                        },
+                        enabled = filteredMembers.isNotEmpty(),
+                        modifier = Modifier.weight(1f).testTag("directory_export_pdf_button"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isGu) "PDF પરિવાર બુક" else "PDF Family Book", maxLines = 1)
                     }
-                    items(BLOOD_GROUPS.filter { it != "UNKNOWN" }) { bg ->
-                        FilterChip(
-                            selected = selectedBloodGroup == bg,
-                            onClick = { selectedBloodGroup = if (selectedBloodGroup == bg) null else bg },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Filled.Bloodtype,
-                                    contentDescription = bg,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text(bg) }
+                    OutlinedButton(
+                        onClick = {
+                            val csv = ContactAndExportHelpers.buildFamilyDirectoryCsv(filteredMembers)
+                            ContactAndExportHelpers.shareText(
+                                context,
+                                csv,
+                                if (isGu) "બગલા પરિવાર CSV/Excel યાદી" else "Bagla Parivar CSV Directory"
+                            )
+                            exportNotice = if (isGu) "CSV (Excel) યાદી શેર કરવા તૈયાર છે." else "CSV (Excel) directory ready to share."
+                        },
+                        enabled = filteredMembers.isNotEmpty(),
+                        modifier = Modifier.weight(1f).testTag("directory_export_csv_button"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isGu) "Excel / CSV" else "Excel / CSV", maxLines = 1)
+                    }
+                }
+                if (exportNotice != null) {
+                    Text(
+                        text = exportNotice!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+
+            // Responsive 4x2 Blood Group Grid (All 8 Blood Groups: A+, A-, B+, B-, AB+, AB-, O+, O-)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isGu) "બ્લડ ગ્રુપ ફિલ્ટર (તમામ ૮ ગ્રુપ)" else "Blood Group Filter (All 8 Groups)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
                         )
+                        if (selectedBloodGroup != null) {
+                            Text(
+                                text = if (isGu) "બધા બતાવો" else "Show All",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { selectedBloodGroup = null }
+                            )
+                        }
+                    }
+                    EIGHT_BLOOD_GROUPS.chunked(4).forEach { rowGroups ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowGroups.forEach { bg ->
+                                val active = selectedBloodGroup == bg
+                                val count = bloodCounts[bg] ?: 0
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { selectedBloodGroup = if (active) null else bg }
+                                        .testTag("dir_blood_tile_$bg"),
+                                    color = if (active) RoyalMaroon else MaterialTheme.colorScheme.surface,
+                                    tonalElevation = if (active) 3.dp else 1.dp,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = bg,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (active) Color.White else MaterialTheme.colorScheme.error
+                                        )
+                                        Text(
+                                            text = "$count",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (active) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -153,7 +262,7 @@ fun FamilyDirectoryScreen(
                             FilterChip(
                                 selected = selectedBranch == null,
                                 onClick = { selectedBranch = null },
-                                label = { Text(if (isGu) "બધી શાખાઓ" else "All Branches") }
+                                label = { Text(if (isGu) "બધી શાખાઓ (${members.size})" else "All Branches (${members.size})") }
                             )
                         }
                         items(branches) { branch ->
@@ -200,14 +309,23 @@ fun FamilyDirectoryScreen(
                 }
             } else {
                 items(filteredMembers, key = { it.id }) { member ->
+                    val callNum = member.phone.ifBlank { member.whatsappNumber }
+                    val waNum = member.whatsappNumber.ifBlank { member.phone }
                     MemberDirectoryCard(
                         member = member,
                         language = language,
                         onClick = { onOpenMemberProfile(member.id) },
+                        onOpenIdCard = { onOpenDigitalIdCard(member) },
                         onCall = {
-                            if (member.phone.isNotBlank()) {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
-                                runCatching { context.startActivity(intent) }
+                            if (callNum.isNotBlank()) ContactAndExportHelpers.dialPhone(context, callNum)
+                        },
+                        onWhatsApp = {
+                            if (waNum.isNotBlank()) {
+                                ContactAndExportHelpers.openWhatsApp(
+                                    context,
+                                    waNum,
+                                    if (isGu) "જય શ્રી કૃષ્ણ! બગલા પરિવાર એપમાંથી સંપર્ક." else "Namaste from Bagla Parivar app."
+                                )
                             }
                         }
                     )
@@ -246,13 +364,16 @@ private fun MemberDirectoryCard(
     member: FamilyMember,
     language: AppLanguage,
     onClick: () -> Unit,
-    onCall: () -> Unit
+    onOpenIdCard: () -> Unit,
+    onCall: () -> Unit,
+    onWhatsApp: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val age = remember(member.birthDate, member.deathDate) {
         FamilyInsightsHelper.calculateAge(member.birthDate, member.deathDate)
     }
     val prefix = if (member.isDeceased) (if (isGu) "સ્વ. " else "Late ") else ""
+    val hasPhone = (member.phone.isNotBlank() || member.whatsappNumber.isNotBlank()) && !member.isDeceased
 
     Card(
         modifier = Modifier
@@ -264,14 +385,14 @@ private fun MemberDirectoryCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 shape = CircleShape,
-                modifier = Modifier.size(52.dp)
+                modifier = Modifier.size(50.dp)
             ) {
                 if (member.profilePhotoUri.isNotBlank()) {
                     AsyncImage(
@@ -291,7 +412,7 @@ private fun MemberDirectoryCard(
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -313,6 +434,7 @@ private fun MemberDirectoryCard(
                                 text = member.bloodGroup,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
+                                fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -344,13 +466,30 @@ private fun MemberDirectoryCard(
                     )
                 }
             }
-            if (member.phone.isNotBlank() && !member.isDeceased) {
-                IconButton(onClick = onCall) {
-                    Icon(
-                        imageVector = Icons.Filled.Call,
-                        contentDescription = "Call ${member.fullName}",
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (hasPhone) {
+                    IconButton(onClick = onCall, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Call,
+                            contentDescription = "Call ${member.fullName}",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = onWhatsApp, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Chat,
+                            contentDescription = "WhatsApp ${member.fullName}",
+                            tint = Color(0xFF1B8A4B)
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onOpenIdCard, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Badge,
+                            contentDescription = "Digital ID Card",
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
             }
         }

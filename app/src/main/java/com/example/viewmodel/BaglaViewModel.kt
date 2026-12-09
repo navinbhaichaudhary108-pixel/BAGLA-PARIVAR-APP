@@ -8,16 +8,21 @@ import com.example.data.ActivityLog
 import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
+import com.example.data.CommunityRecord
+import com.example.data.EcosystemRepository
+import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.FamilyRepository
 import com.example.data.GalleryItem
+import com.example.data.HealthRecord
 import com.example.data.ReleaseRepository
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.example.data.UserRole
+import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -38,6 +43,7 @@ import kotlinx.coroutines.launch
 class BaglaViewModel(
     private val familyRepository: FamilyRepository,
     private val releaseRepository: ReleaseRepository,
+    private val ecosystemRepository: EcosystemRepository,
     val currentUserId: String,
     val currentUserName: String,
     val currentUserEmail: String?
@@ -109,6 +115,22 @@ class BaglaViewModel(
     val galleryState: StateFlow<UiState<List<GalleryItem>>> =
         familyRepository.observeGalleryItems(currentUserId)
             .toUiState(TAG, "Failed to load family gallery")
+
+    val businessesState: StateFlow<UiState<List<FamilyBusiness>>> =
+        ecosystemRepository.observeBusinesses(currentUserId)
+            .toUiState(TAG, "Failed to load businesses")
+
+    val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
+        ecosystemRepository.observeCommunityRecords(currentUserId)
+            .toUiState(TAG, "Failed to load community records")
+
+    val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> =
+        ecosystemRepository.observeHealthRecords(currentUserId)
+            .toUiState(TAG, "Failed to load health vault")
+
+    val vyavaharEntriesState: StateFlow<UiState<List<VyavaharEntry>>> =
+        ecosystemRepository.observeVyavaharEntries(currentUserId)
+            .toUiState(TAG, "Failed to load vyavahar diary")
 
     val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =
         releaseRepository.observePublishedReleases(currentUserId)
@@ -338,6 +360,126 @@ class BaglaViewModel(
         viewModelScope.launch {
             familyRepository.deleteFamilyEvent(currentUserId, eventId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete event" }
+        }
+    }
+
+    fun updateEventRsvp(event: FamilyEvent, choice: String) {
+        viewModelScope.launch {
+            ecosystemRepository.updateEventRsvp(currentUserId, event, choice)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "હાજરી (RSVP) અપડેટ થઈ ગઈ."
+                    } else {
+                        "RSVP updated successfully."
+                    }
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "RSVP failed" }
+        }
+    }
+
+    fun saveBusiness(business: FamilyBusiness, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            ecosystemRepository.saveBusiness(currentUserId, business)
+                .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = "BUSINESS_SAVED",
+                        summary = "${business.businessName} (${business.category})",
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "બિઝનેસ માહિતી સેવ થઈ ગઈ."
+                    } else {
+                        "Business listing saved."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save business" }
+        }
+    }
+
+    fun recommendBusiness(business: FamilyBusiness) {
+        saveBusiness(business.copy(recommendations = business.recommendations + 1L))
+    }
+
+    fun deleteBusiness(businessId: String) {
+        viewModelScope.launch {
+            ecosystemRepository.deleteBusiness(currentUserId, businessId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete business" }
+        }
+    }
+
+    fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            ecosystemRepository.saveCommunityRecord(currentUserId, record)
+                .onSuccess {
+                    familyRepository.recordActivityLog(
+                        userId = currentUserId,
+                        action = "ECO_${record.moduleType}",
+                        summary = record.displayTitle(_language.value),
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "માહિતી સુરક્ષિત રીતે સેવ થઈ."
+                    } else {
+                        "Record saved successfully."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save record" }
+        }
+    }
+
+    fun deleteCommunityRecord(recordId: String) {
+        viewModelScope.launch {
+            ecosystemRepository.deleteCommunityRecord(currentUserId, recordId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete record" }
+        }
+    }
+
+    fun saveHealthRecord(record: HealthRecord, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            ecosystemRepository.saveHealthRecord(currentUserId, record)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "ખાનગી હેલ્થ રેકોર્ડ સેવ થયો."
+                    } else {
+                        "Private health record saved."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save health record" }
+        }
+    }
+
+    fun deleteHealthRecord(recordId: String) {
+        viewModelScope.launch {
+            ecosystemRepository.deleteHealthRecord(currentUserId, recordId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete health record" }
+        }
+    }
+
+    fun saveVyavaharEntry(entry: VyavaharEntry, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            ecosystemRepository.saveVyavaharEntry(currentUserId, entry)
+                .onSuccess {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "વ્યવહાર નોંધ સેવ થઈ."
+                    } else {
+                        "Vyavahar entry saved."
+                    }
+                    onSuccess()
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to save vyavahar entry" }
+        }
+    }
+
+    fun deleteVyavaharEntry(entryId: String) {
+        viewModelScope.launch {
+            ecosystemRepository.deleteVyavaharEntry(currentUserId, entryId)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete vyavahar entry" }
         }
     }
 

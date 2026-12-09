@@ -20,7 +20,8 @@ enum class UserRole(val guLabel: String, val enLabel: String) {
     SUPER_ADMIN("સુપર એડમિન", "Super Admin"),
     ADMIN("એડમિન", "Admin"),
     BRANCH_ADMIN("શાખા એડમિન", "Branch Admin"),
-    FAMILY_MEMBER("પરિવાર સભ્ય", "Family Member"),
+    FAMILY_MEMBER("વેરિફાઇડ સભ્ય", "Verified Member"),
+    GUEST("મહેમાન (Guest)", "Guest"),
     READ_ONLY_MEMBER("ફક્ત વાંચન સભ્ય", "Read-Only Member");
 
     fun label(language: AppLanguage): String =
@@ -87,7 +88,11 @@ data class FamilyMember(
     val currentAddress: String = "",
     val education: String = "",
     val profession: String = "",
+    val designation: String = "",
     val businessName: String = "",
+    val emergencyContact: String = "",
+    val lastDonatedDate: String = "",
+    val donorAvailable: Boolean = true,
     val instagramId: String = "",
     val facebookUrl: String = "",
     val youtubeUrl: String = "",
@@ -165,6 +170,10 @@ data class FamilyEvent(
     val location: String = "",
     val description: String = "",
     val attachmentUri: String = "",
+    val rsvpYes: Long = 0L,
+    val rsvpNo: Long = 0L,
+    val rsvpMaybe: Long = 0L,
+    val myRsvp: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -236,7 +245,11 @@ val BLOOD_GROUPS = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "UNK
 val MEMBER_GENDERS = listOf("MALE", "FEMALE", "OTHER")
 val MARITAL_STATUSES = listOf("SINGLE", "MARRIED", "WIDOWED", "DIVORCED", "OTHER")
 val MEMBER_ROLES = UserRole.entries.map { it.name }
-val EVENT_CATEGORIES = listOf("EVENT", "BIRTHDAY", "ANNIVERSARY", "DEATH_ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT")
+val EVENT_CATEGORIES = listOf(
+    "EVENT", "BIRTHDAY", "ANNIVERSARY", "WEDDING", "ENGAGEMENT",
+    "RELIGIOUS", "GATHERING", "DEATH_ANNIVERSARY", "SHRADHANJALI", "BESNA",
+    "ANNOUNCEMENT", "DOCUMENT"
+)
 
 val INDIAN_STATES = listOf(
     "Gujarat", "Maharashtra", "Rajasthan", "Madhya Pradesh", "Delhi",

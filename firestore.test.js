@@ -428,3 +428,108 @@ test("APK releases & builds: verified admin CRUD, member published-only query, e
     })
   );
 });
+
+test("Ecosystem modules: Business Hub, Community Records, RSVP, and STRICT owner-only Health Vault & Vyavahar Diary", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const created = pastTime(10000);
+
+  // Business Hub CRUD
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("businesses").doc("biz_1").set({
+      businessName: "Bagla Agro Kendra",
+      ownerName: "Navinbhai",
+      category: "Agriculture",
+      phone: "+919876543210",
+      whatsappNumber: "+919876543210",
+      city: "Palanpur",
+      familyDiscount: "10% Family Discount",
+      verified: true,
+      recommendations: 1,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("businesses").get());
+
+  // Community Record (Family Pride / Ride Share / SOS)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("community_records").doc("com_1").set({
+      moduleType: "RIDE_SHARE",
+      category: "Junagadh",
+      title: "Ranesari -> Junagadh",
+      gujaratiTitle: "રાણેસરી → જૂનાગઢ",
+      amountOrSeats: "3 Seats",
+      publicContact: "+919876543210",
+      status: "ACTIVE",
+      verified: true,
+      consentGiven: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("community_records").get());
+
+  // Event RSVP update
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("family_events").doc("evt_rsvp").set({
+      title: "Wedding Celebration",
+      category: "WEDDING",
+      eventDate: "2026-12-28",
+      rsvpYes: 1,
+      rsvpNo: 0,
+      rsvpMaybe: 0,
+      myRsvp: "YES",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("family_events").doc("evt_rsvp").update({
+      rsvpYes: 0,
+      rsvpMaybe: 1,
+      myRsvp: "MAYBE",
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // STRICT OWNER-ONLY Private Health Vault (even Bootstrapped Admin MUST be denied!)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("health_records").doc("hr_1").set({
+      memberName: "Alice",
+      recordType: "REPORT",
+      title: "Blood Checkup Report",
+      bloodGroup: "O+",
+      notes: "Private report",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("health_records").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("health_records").get());
+  await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("health_records").doc("hr_1").get());
+  await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("health_records").get());
+
+  // STRICT OWNER-ONLY Private Vyavahar Diary (even Bootstrapped Admin MUST be denied!)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").doc("vy_1").set({
+      eventName: "Rameshbhai Son Wedding",
+      personName: "Rameshbhai",
+      entryDate: "2026-12-01",
+      amount: 1100,
+      transactionType: "GIVEN",
+      notes: "Wedding gift",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").get());
+  await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").doc("vy_1").get());
+  await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").get());
+});
+

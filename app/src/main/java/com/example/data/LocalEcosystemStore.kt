@@ -1,0 +1,254 @@
+package com.example.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Device-local persistence for ecosystem collections (Businesses, Community Records,
+ * Private Health Vault, Private Vyavahar Diary) and Accessibility/UI Preferences
+ * (Font Scale, Festival Theme, Low-Data Mode, Notification Reminders).
+ */
+class LocalEcosystemStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // --- UI & ACCESSIBILITY PREFERENCES ---
+    fun loadFontScale(): Float = prefs.getFloat(KEY_FONT_SCALE, 1.0f).coerceIn(0.85f, 1.35f)
+    fun saveFontScale(scale: Float) {
+        prefs.edit().putFloat(KEY_FONT_SCALE, scale.coerceIn(0.85f, 1.35f)).apply()
+    }
+
+    fun loadFestivalTheme(): FestivalTheme =
+        FestivalTheme.fromRaw(prefs.getString(KEY_FESTIVAL_THEME, FestivalTheme.CLASSIC.name))
+
+    fun saveFestivalTheme(theme: FestivalTheme) {
+        prefs.edit().putString(KEY_FESTIVAL_THEME, theme.name).apply()
+    }
+
+    fun loadLowDataMode(): Boolean = prefs.getBoolean(KEY_LOW_DATA, false)
+    fun saveLowDataMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_DATA, enabled).apply()
+    }
+
+    fun loadMorningReminders(): Boolean = prefs.getBoolean(KEY_REMINDERS, true)
+    fun saveMorningReminders(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REMINDERS, enabled).apply()
+    }
+
+    // --- BUSINESSES ---
+    fun loadBusinesses(): List<FamilyBusiness> = runCatching {
+        val raw = prefs.getString(KEY_BUSINESSES, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    FamilyBusiness(
+                        id = o.optString("id"),
+                        businessName = o.optString("businessName"),
+                        ownerName = o.optString("ownerName"),
+                        category = o.optString("category", "Shops"),
+                        description = o.optString("description"),
+                        phone = o.optString("phone"),
+                        whatsappNumber = o.optString("whatsappNumber"),
+                        address = o.optString("address"),
+                        city = o.optString("city"),
+                        mapsUrl = o.optString("mapsUrl"),
+                        openingHours = o.optString("openingHours"),
+                        website = o.optString("website"),
+                        familyDiscount = o.optString("familyDiscount"),
+                        logoUri = o.optString("logoUri"),
+                        verified = o.optBoolean("verified", false),
+                        recommendations = o.optLong("recommendations", 0L)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveBusinesses(list: List<FamilyBusiness>) {
+        val arr = JSONArray()
+        list.forEach { b ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", b.id)
+                    put("businessName", b.businessName)
+                    put("ownerName", b.ownerName)
+                    put("category", b.category)
+                    put("description", b.description)
+                    put("phone", b.phone)
+                    put("whatsappNumber", b.whatsappNumber)
+                    put("address", b.address)
+                    put("city", b.city)
+                    put("mapsUrl", b.mapsUrl)
+                    put("openingHours", b.openingHours)
+                    put("website", b.website)
+                    put("familyDiscount", b.familyDiscount)
+                    put("logoUri", b.logoUri)
+                    put("verified", b.verified)
+                    put("recommendations", b.recommendations)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BUSINESSES, arr.toString()).apply()
+    }
+
+    // --- COMMUNITY RECORDS ---
+    fun loadCommunityRecords(): List<CommunityRecord> = runCatching {
+        val raw = prefs.getString(KEY_COMMUNITY, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    CommunityRecord(
+                        id = o.optString("id"),
+                        moduleType = o.optString("moduleType", "HERITAGE_STORY"),
+                        category = o.optString("category"),
+                        title = o.optString("title"),
+                        gujaratiTitle = o.optString("gujaratiTitle"),
+                        subtitle = o.optString("subtitle"),
+                        details = o.optString("details"),
+                        location = o.optString("location"),
+                        eventDate = o.optString("eventDate"),
+                        publicContact = o.optString("publicContact"),
+                        whatsappNumber = o.optString("whatsappNumber"),
+                        amountOrSeats = o.optString("amountOrSeats"),
+                        upiId = o.optString("upiId"),
+                        photoUri = o.optString("photoUri"),
+                        status = o.optString("status", "ACTIVE"),
+                        verified = o.optBoolean("verified", false),
+                        consentGiven = o.optBoolean("consentGiven", false)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveCommunityRecords(list: List<CommunityRecord>) {
+        val arr = JSONArray()
+        list.forEach { r ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("moduleType", r.moduleType)
+                    put("category", r.category)
+                    put("title", r.title)
+                    put("gujaratiTitle", r.gujaratiTitle)
+                    put("subtitle", r.subtitle)
+                    put("details", r.details)
+                    put("location", r.location)
+                    put("eventDate", r.eventDate)
+                    put("publicContact", r.publicContact)
+                    put("whatsappNumber", r.whatsappNumber)
+                    put("amountOrSeats", r.amountOrSeats)
+                    put("upiId", r.upiId)
+                    put("photoUri", r.photoUri)
+                    put("status", r.status)
+                    put("verified", r.verified)
+                    put("consentGiven", r.consentGiven)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_COMMUNITY, arr.toString()).apply()
+    }
+
+    // --- PRIVATE HEALTH VAULT ---
+    fun loadHealthRecords(): List<HealthRecord> = runCatching {
+        val raw = prefs.getString(KEY_HEALTH, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    HealthRecord(
+                        id = o.optString("id"),
+                        memberName = o.optString("memberName"),
+                        recordType = o.optString("recordType", "REPORT"),
+                        title = o.optString("title"),
+                        doctorName = o.optString("doctorName"),
+                        doctorPhone = o.optString("doctorPhone"),
+                        bloodGroup = o.optString("bloodGroup", "UNKNOWN"),
+                        recordDate = o.optString("recordDate"),
+                        notes = o.optString("notes"),
+                        attachmentUri = o.optString("attachmentUri")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveHealthRecords(list: List<HealthRecord>) {
+        val arr = JSONArray()
+        list.forEach { h ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", h.id)
+                    put("memberName", h.memberName)
+                    put("recordType", h.recordType)
+                    put("title", h.title)
+                    put("doctorName", h.doctorName)
+                    put("doctorPhone", h.doctorPhone)
+                    put("bloodGroup", h.bloodGroup)
+                    put("recordDate", h.recordDate)
+                    put("notes", h.notes)
+                    put("attachmentUri", h.attachmentUri)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_HEALTH, arr.toString()).apply()
+    }
+
+    // --- PRIVATE VYAVAHAR DIARY ---
+    fun loadVyavaharEntries(): List<VyavaharEntry> = runCatching {
+        val raw = prefs.getString(KEY_VYAVAHAR, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    VyavaharEntry(
+                        id = o.optString("id"),
+                        eventName = o.optString("eventName"),
+                        personName = o.optString("personName"),
+                        entryDate = o.optString("entryDate"),
+                        amount = o.optDouble("amount", 0.0),
+                        transactionType = o.optString("transactionType", "GIVEN"),
+                        notes = o.optString("notes")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveVyavaharEntries(list: List<VyavaharEntry>) {
+        val arr = JSONArray()
+        list.forEach { v ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", v.id)
+                    put("eventName", v.eventName)
+                    put("personName", v.personName)
+                    put("entryDate", v.entryDate)
+                    put("amount", v.amount)
+                    put("transactionType", v.transactionType)
+                    put("notes", v.notes)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_VYAVAHAR, arr.toString()).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "bagla_parivar_ecosystem_store"
+        private const val KEY_FONT_SCALE = "ui_font_scale"
+        private const val KEY_FESTIVAL_THEME = "ui_festival_theme"
+        private const val KEY_LOW_DATA = "ui_low_data_mode"
+        private const val KEY_REMINDERS = "ui_morning_reminders"
+        private const val KEY_BUSINESSES = "eco_businesses_json"
+        private const val KEY_COMMUNITY = "eco_community_json"
+        private const val KEY_HEALTH = "eco_health_json"
+        private const val KEY_VYAVAHAR = "eco_vyavahar_json"
+    }
+}

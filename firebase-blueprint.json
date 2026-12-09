@@ -52,7 +52,11 @@
         "currentAddress": { "type": "string" },
         "education": { "type": "string" },
         "profession": { "type": "string" },
+        "designation": { "type": "string" },
         "businessName": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "lastDonatedDate": { "type": "string" },
+        "donorAvailable": { "type": "boolean" },
         "instagramId": { "type": "string" },
         "facebookUrl": { "type": "string" },
         "youtubeUrl": { "type": "string" },
@@ -64,9 +68,9 @@
         "galleryUris": { "type": "array", "items": { "type": "string" } },
         "contributions": { "type": "string" },
         "healthNotes": { "type": "string" },
-        "memberRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "READ_ONLY_MEMBER"] },
+        "memberRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "GUEST", "READ_ONLY_MEMBER"] },
         "hideSensitiveDates": { "type": "boolean" },
-        "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "ARCHIVED"] },
+        "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -114,15 +118,105 @@
       "properties": {
         "title": { "type": "string" },
         "gujaratiTitle": { "type": "string" },
-        "category": { "type": "string", "enum": ["EVENT", "BIRTHDAY", "ANNIVERSARY", "DEATH_ANNIVERSARY", "ANNOUNCEMENT", "DOCUMENT"] },
+        "category": { "type": "string", "enum": ["EVENT", "BIRTHDAY", "ANNIVERSARY", "WEDDING", "ENGAGEMENT", "RELIGIOUS", "GATHERING", "DEATH_ANNIVERSARY", "SHRADHANJALI", "BESNA", "ANNOUNCEMENT", "DOCUMENT"] },
         "eventDate": { "type": "string" },
         "location": { "type": "string" },
         "description": { "type": "string" },
         "attachmentUri": { "type": "string" },
+        "rsvpYes": { "type": "integer" },
+        "rsvpNo": { "type": "integer" },
+        "rsvpMaybe": { "type": "integer" },
+        "myRsvp": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "eventDate", "createdAt", "updatedAt"]
+    },
+    "FamilyBusiness": {
+      "title": "FamilyBusiness",
+      "description": "Family Business Hub listing with categories, discounts, recommendations, and contact links.",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "phone": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "mapsUrl": { "type": "string" },
+        "openingHours": { "type": "string" },
+        "website": { "type": "string" },
+        "familyDiscount": { "type": "string" },
+        "logoUri": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "recommendations": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "category", "createdAt", "updatedAt"]
+    },
+    "CommunityRecord": {
+      "title": "CommunityRecord",
+      "description": "Unified record for Family Pride, Jobs/Exams, Ride Sharing, Rural Support, Local Skills, Heritage, Bal Gokul, Seva Exchange, Consent-Gated Matrimonial, and SOS Alerts.",
+      "type": "object",
+      "properties": {
+        "moduleType": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "gujaratiTitle": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "details": { "type": "string" },
+        "location": { "type": "string" },
+        "eventDate": { "type": "string" },
+        "publicContact": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "amountOrSeats": { "type": "string" },
+        "upiId": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "status": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "consentGiven": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["moduleType", "title", "status", "createdAt", "updatedAt"]
+    },
+    "HealthRecord": {
+      "title": "HealthRecord",
+      "description": "Strict owner-only private family health document and doctor contact entry.",
+      "type": "object",
+      "properties": {
+        "memberName": { "type": "string" },
+        "recordType": { "type": "string" },
+        "title": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "doctorPhone": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "recordDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "attachmentUri": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "recordType", "createdAt", "updatedAt"]
+    },
+    "VyavaharEntry": {
+      "title": "VyavaharEntry",
+      "description": "Strict owner-only private social Vyavahar (gift/contribution) diary entry.",
+      "type": "object",
+      "properties": {
+        "eventName": { "type": "string" },
+        "personName": { "type": "string" },
+        "entryDate": { "type": "string" },
+        "amount": { "type": "number" },
+        "transactionType": { "type": "string", "enum": ["GIVEN", "RECEIVED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventName", "personName", "amount", "transactionType", "createdAt", "updatedAt"]
     },
     "GalleryItem": {
       "title": "GalleryItem",
@@ -216,6 +310,22 @@
     "/users/{userId}/gallery_items/{itemId}": {
       "schema": { "$ref": "#/entities/GalleryItem" },
       "description": "User-scoped family photo gallery metadata."
+    },
+    "/users/{userId}/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/FamilyBusiness" },
+      "description": "User-scoped Family Business Hub directory."
+    },
+    "/users/{userId}/community_records/{recordId}": {
+      "schema": { "$ref": "#/entities/CommunityRecord" },
+      "description": "User-scoped ecosystem records (Family Pride, Jobs, Ride Share, Support, Skills, Heritage, Bal Gokul, Seva, Matrimonial, SOS)."
+    },
+    "/users/{userId}/health_records/{recordId}": {
+      "schema": { "$ref": "#/entities/HealthRecord" },
+      "description": "Strict owner-only Private Health Vault records."
+    },
+    "/users/{userId}/vyavahar_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/VyavaharEntry" },
+      "description": "Strict owner-only Private Vyavahar Diary entries."
     },
     "/app_releases/{releaseId}": {
       "schema": { "$ref": "#/entities/AppRelease" },

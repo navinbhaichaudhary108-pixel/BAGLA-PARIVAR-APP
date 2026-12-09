@@ -373,4 +373,45 @@ class BaglaDomainUnitTest {
         assertEquals("સ્નેહમિલન", event.displayTitle(AppLanguage.ENGLISH))
         assertEquals("સ્નેહમિલન", event.displayTitle(AppLanguage.GUJARATI))
     }
+
+    @Test
+    fun contactAndExportHelpers_privacySafeQrAndCompletionAndCsv() {
+        val member = FamilyMember(
+            id = "m_qr_1",
+            fullName = "Navinbhai Chaudhary",
+            gujaratiName = "નવીનભાઈ ચૌધરી",
+            branchName = "મુખ્ય શાખા",
+            generation = 3,
+            gender = "MALE",
+            bloodGroup = "B+",
+            birthDate = "1995-08-15",
+            village = "Ranesari",
+            city = "Palanpur",
+            profession = "Engineer",
+            phone = "9876543210",
+            emergencyContact = "9999988888",
+            address = "SECRET HOME ADDRESS 42 PRIVATE LANE",
+            healthNotes = "PRIVATE HEALTH NOTE: DIABETES"
+        )
+
+        val completion = com.example.domain.ContactAndExportHelpers.profileCompletionPercent(member)
+        assertTrue("Expected high completion for filled profile, got $completion", completion in 70..100)
+
+        val qrPayload = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(member)
+        assertTrue(qrPayload.contains("BAGLA PARIVAR"))
+        assertTrue(qrPayload.contains("B+"))
+        assertTrue(qrPayload.contains("9999988888"))
+        assertFalse("QR must NEVER expose private home address", qrPayload.contains("SECRET HOME ADDRESS"))
+        assertFalse("QR must NEVER expose private bio/health note", qrPayload.contains("DIABETES"))
+
+        val (todayGu, todayEn) = com.example.domain.ContactAndExportHelpers.formatTodayGujaratiAndEnglish()
+        assertTrue(todayGu.isNotBlank())
+        assertTrue(todayEn.isNotBlank())
+
+        val csv = com.example.domain.ContactAndExportHelpers.buildFamilyDirectoryCsv(listOf(member))
+        assertTrue(csv.contains("Navinbhai Chaudhary"))
+        assertTrue(csv.contains("B+"))
+        assertTrue(csv.contains("Ranesari"))
+    }
 }
+

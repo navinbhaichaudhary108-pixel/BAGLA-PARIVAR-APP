@@ -188,9 +188,10 @@ fun FamilyTreeScreen(
                         }
                         Column {
                             Text(
-                                text = if (isGu) "સંબંધ શોધક – Relationship Finder" else "Relationship Finder (સંબંધ શોધક)",
+                                text = if (isGu) "મારો અને આ સભ્યનો શું સંબંધ થાય?" else "How Are We Related? (સંબંધ શોધક)",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = if (isGu) "ચોક્કસ સંબંધ, સામાન્ય પૂર્વજ અને પેઢીનો તફાવત જાણો"

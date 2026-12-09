@@ -31,3 +31,16 @@ val DarkGoldAccent = Color(0xFFF2C94C)
 val DarkRosePrimary = Color(0xFFFFB2BC)
 val DarkTextPrimary = Color(0xFFFAF0E6)
 val DarkTextSecondary = Color(0xFFD5BFC2)
+
+// Semantic aliases used across Digital ID & Cards
+val HeritageGold = SaffronGold
+val RoyalMaroonDark = DeepMaroon
+
+// Festival Accent Colors
+val DiwaliAmber = Color(0xFFC47A00)
+val DiwaliDeepGold = Color(0xFF6B3E00)
+val NavratriSaffron = Color(0xFFC63B1A)
+val NavratriDeepCrimson = Color(0xFF6B1408)
+val UttarayanTeal = Color(0xFF0E6B63)
+val UttarayanDeepTeal = Color(0xFF073E3A)
+

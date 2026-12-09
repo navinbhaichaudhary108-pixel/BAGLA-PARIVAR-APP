@@ -7,25 +7,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,15 +33,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,21 +63,32 @@ import com.example.data.ActivityLog
 import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
+import com.example.data.CommunityRecord
+import com.example.data.EcosystemRepository
+import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.FamilyRepository
+import com.example.data.FestivalTheme
 import com.example.data.GalleryItem
+import com.example.data.HealthRecord
+import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.ReleaseRepository
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
+import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.configureAppCheck
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BloodAndBusinessScreen
+import com.example.ui.screens.BusinessHubScreen
+import com.example.ui.screens.CommunityEcosystemScreen
+import com.example.ui.screens.DigitalIdCardScreen
+import com.example.ui.screens.EcosystemHubType
 import com.example.ui.screens.EventsGalleryScreen
 import com.example.ui.screens.FamilyDirectoryScreen
 import com.example.ui.screens.FamilyProfileScreen
@@ -84,6 +97,8 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.HubSection
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.MemberRegistrationDialog
+import com.example.ui.screens.PrivateModuleType
+import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.SarthiAiScreen
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.BaglaViewModel
@@ -107,25 +122,71 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
+            val context = LocalContext.current
+            val prefStore = remember(context) { LocalEcosystemStore(context) }
             val systemDark = isSystemInDarkTheme()
             var darkTheme by remember { mutableStateOf(systemDark) }
+            var uiFontScale by remember { mutableFloatStateOf(prefStore.loadFontScale()) }
+            var festivalTheme by remember { mutableStateOf(prefStore.loadFestivalTheme()) }
+            var lowDataMode by remember { mutableStateOf(prefStore.loadLowDataMode()) }
+            var morningReminders by remember { mutableStateOf(prefStore.loadMorningReminders()) }
 
-            BaglaParivarTheme(darkTheme = darkTheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = baseDensity.density,
+                    fontScale = (baseDensity.fontScale * uiFontScale).coerceIn(0.8f, 1.8f)
+                )
+            ) {
+                BaglaParivarTheme(
+                    darkTheme = darkTheme,
+                    festivalTheme = festivalTheme
                 ) {
-                    AppContent(
-                        firebaseReady = firebaseReady,
-                        darkTheme = darkTheme,
-                        onToggleTheme = { darkTheme = !darkTheme }
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        AppContent(
+                            firebaseReady = firebaseReady,
+                            darkTheme = darkTheme,
+                            onToggleTheme = { darkTheme = !darkTheme },
+                            fontScale = uiFontScale,
+                            onChangeFontScale = { scale ->
+                                val clamped = scale.coerceIn(0.85f, 1.35f)
+                                uiFontScale = clamped
+                                prefStore.saveFontScale(clamped)
+                            },
+                            festivalTheme = festivalTheme,
+                            onSelectFestivalTheme = { theme ->
+                                festivalTheme = theme
+                                prefStore.saveFestivalTheme(theme)
+                            },
+                            lowDataMode = lowDataMode,
+                            onToggleLowDataMode = { enabled ->
+                                lowDataMode = enabled
+                                prefStore.saveLowDataMode(enabled)
+                            },
+                            morningReminders = morningReminders,
+                            onToggleMorningReminders = { enabled ->
+                                morningReminders = enabled
+                                prefStore.saveMorningReminders(enabled)
+                            }
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Exact 5-Tab Bottom Navigation Bar:
+ * 1. Home (ઘર)
+ * 2. Family (પરિવાર)
+ * 3. Family Tree (વંશવૃક્ષ)
+ * 4. Business (બિઝનેસ)
+ * 5. Profile (પ્રોફાઇલ)
+ */
 private enum class MainTab(
     val guLabel: String,
     val enLabel: String,
@@ -135,16 +196,24 @@ private enum class MainTab(
 ) {
     HOME("ઘર", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     FAMILY("પરિવાર", "Family", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_family"),
-    AI("સારથી AI", "SARTHI AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_sarthi_ai"),
-    EVENTS("પ્રસંગો", "Events", Icons.Filled.Event, Icons.Outlined.Event, "nav_events"),
-    APK("APK & એપ", "APK & App", Icons.Filled.SystemUpdate, Icons.Outlined.SystemUpdate, "nav_apk")
+    TREE("વંશવૃક્ષ", "Tree", Icons.Filled.AccountTree, Icons.Outlined.AccountTree, "nav_tree"),
+    BUSINESS("બિઝનેસ", "Business", Icons.Filled.BusinessCenter, Icons.Outlined.BusinessCenter, "nav_business"),
+    PROFILE("પ્રોફાઇલ", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
 }
 
 @Composable
 private fun AppContent(
     firebaseReady: Boolean,
     darkTheme: Boolean,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    fontScale: Float,
+    onChangeFontScale: (Float) -> Unit,
+    festivalTheme: FestivalTheme,
+    onSelectFestivalTheme: (FestivalTheme) -> Unit,
+    lowDataMode: Boolean,
+    onToggleLowDataMode: (Boolean) -> Unit,
+    morningReminders: Boolean,
+    onToggleMorningReminders: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var currentUser by remember {
@@ -181,7 +250,15 @@ private fun AppContent(
                     userName = displayName,
                     userEmail = email,
                     darkTheme = darkTheme,
-                    onToggleTheme = onToggleTheme
+                    onToggleTheme = onToggleTheme,
+                    fontScale = fontScale,
+                    onChangeFontScale = onChangeFontScale,
+                    festivalTheme = festivalTheme,
+                    onSelectFestivalTheme = onSelectFestivalTheme,
+                    lowDataMode = lowDataMode,
+                    onToggleLowDataMode = onToggleLowDataMode,
+                    morningReminders = morningReminders,
+                    onToggleMorningReminders = onToggleMorningReminders
                 )
             }
         }
@@ -191,6 +268,14 @@ private fun AppContent(
                 LocalBaglaApp(
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
+                    fontScale = fontScale,
+                    onChangeFontScale = onChangeFontScale,
+                    festivalTheme = festivalTheme,
+                    onSelectFestivalTheme = onSelectFestivalTheme,
+                    lowDataMode = lowDataMode,
+                    onToggleLowDataMode = onToggleLowDataMode,
+                    morningReminders = morningReminders,
+                    onToggleMorningReminders = onToggleMorningReminders,
                     onOpenGoogleSignIn = {
                         LocalFamilyStore.setLocalModeEnabled(context, false)
                         localModeActive = false
@@ -219,6 +304,14 @@ private fun AppContent(
 private fun LocalBaglaApp(
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    fontScale: Float,
+    onChangeFontScale: (Float) -> Unit,
+    festivalTheme: FestivalTheme,
+    onSelectFestivalTheme: (FestivalTheme) -> Unit,
+    lowDataMode: Boolean,
+    onToggleLowDataMode: (Boolean) -> Unit,
+    morningReminders: Boolean,
+    onToggleMorningReminders: (Boolean) -> Unit,
     onOpenGoogleSignIn: () -> Unit
 ) {
     val localViewModel: LocalBaglaViewModel = viewModel(
@@ -228,7 +321,10 @@ private fun LocalBaglaApp(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                LocalBaglaViewModel(LocalFamilyStore(app))
+                LocalBaglaViewModel(
+                    store = LocalFamilyStore(app),
+                    ecosystemStore = LocalEcosystemStore(app)
+                )
             }
         }
     )
@@ -245,12 +341,20 @@ private fun LocalBaglaApp(
     val activityLogs by localViewModel.activityLogs.collectAsStateWithLifecycle()
     val events by localViewModel.events.collectAsStateWithLifecycle()
     val gallery by localViewModel.gallery.collectAsStateWithLifecycle()
+    val businesses by localViewModel.businesses.collectAsStateWithLifecycle()
+    val communityRecords by localViewModel.communityRecords.collectAsStateWithLifecycle()
+    val healthRecords by localViewModel.healthRecords.collectAsStateWithLifecycle()
+    val vyavaharEntries by localViewModel.vyavaharEntries.collectAsStateWithLifecycle()
     val branches by localViewModel.allBranches.collectAsStateWithLifecycle()
     val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
 
     BaglaAppScaffold(
         language = language,
         darkTheme = darkTheme,
+        fontScale = fontScale,
+        festivalTheme = festivalTheme,
+        lowDataMode = lowDataMode,
+        morningReminders = morningReminders,
         userId = "LOCAL_DEVICE",
         userName = if (language == AppLanguage.GUJARATI) "બગલા પરિવાર સભ્ય" else "Bagla Parivar Member",
         userEmail = null,
@@ -262,6 +366,10 @@ private fun LocalBaglaApp(
         activityLogs = activityLogs,
         events = events,
         gallery = gallery,
+        businesses = businesses,
+        communityRecords = communityRecords,
+        healthRecords = healthRecords,
+        vyavaharEntries = vyavaharEntries,
         branches = branches,
         publishedReleases = emptyList(),
         adminReleases = emptyList(),
@@ -273,6 +381,10 @@ private fun LocalBaglaApp(
         onClearStatusBanner = { localViewModel.clearStatusBanner() },
         onToggleLanguage = { localViewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
+        onChangeFontScale = onChangeFontScale,
+        onSelectFestivalTheme = onSelectFestivalTheme,
+        onToggleLowDataMode = onToggleLowDataMode,
+        onToggleMorningReminders = onToggleMorningReminders,
         onDismissUpdate = {},
         onSaveMember = { m, done -> localViewModel.saveMember(m, done) },
         onDeleteMember = { id -> localViewModel.deleteMember(id) },
@@ -280,15 +392,25 @@ private fun LocalBaglaApp(
         onDeleteFamilyProfile = { id -> localViewModel.deleteFamilyProfile(id) },
         onSaveEvent = { ev, done -> localViewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> localViewModel.deleteEvent(id) },
+        onUpdateEventRsvp = { ev, choice -> localViewModel.updateEventRsvp(ev, choice) },
         onAddGalleryItem = { item, done -> localViewModel.addGalleryPhoto(item, done) },
         onDeleteGalleryItem = { id -> localViewModel.deleteGalleryPhoto(id) },
+        onSaveBusiness = { b, done -> localViewModel.saveBusiness(b, done) },
+        onRecommendBusiness = { b -> localViewModel.recommendBusiness(b) },
+        onDeleteBusiness = { id -> localViewModel.deleteBusiness(id) },
+        onSaveCommunityRecord = { r, done -> localViewModel.saveCommunityRecord(r, done) },
+        onDeleteCommunityRecord = { id -> localViewModel.deleteCommunityRecord(id) },
+        onSaveHealthRecord = { h, done -> localViewModel.saveHealthRecord(h, done) },
+        onDeleteHealthRecord = { id -> localViewModel.deleteHealthRecord(id) },
+        onSaveVyavaharEntry = { v, done -> localViewModel.saveVyavaharEntry(v, done) },
+        onDeleteVyavaharEntry = { id -> localViewModel.deleteVyavaharEntry(id) },
         onExportJsonBackup = { localViewModel.exportBackupJson() },
         onRecheckUpdates = { localViewModel.showCloudSyncRequiredMessage() },
         onCreateRelease = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
         onUpdateReleaseStatus = { _, _, _, _ -> localViewModel.showCloudSyncRequiredMessage() },
         onDeleteRelease = { _ -> localViewModel.showCloudSyncRequiredMessage() },
         onRecordBuild = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
-        onApproveMember = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
+        onApproveMember = { id, status -> localViewModel.approveMember(id, status) },
         onSignOut = onOpenGoogleSignIn
     )
 }
@@ -299,7 +421,15 @@ private fun AuthenticatedBaglaApp(
     userName: String,
     userEmail: String?,
     darkTheme: Boolean,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    fontScale: Float,
+    onChangeFontScale: (Float) -> Unit,
+    festivalTheme: FestivalTheme,
+    onSelectFestivalTheme: (FestivalTheme) -> Unit,
+    lowDataMode: Boolean,
+    onToggleLowDataMode: (Boolean) -> Unit,
+    morningReminders: Boolean,
+    onToggleMorningReminders: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -320,6 +450,7 @@ private fun AuthenticatedBaglaApp(
                 BaglaViewModel(
                     familyRepository = FamilyRepository(db),
                     releaseRepository = ReleaseRepository(db),
+                    ecosystemRepository = EcosystemRepository(db),
                     currentUserId = currentUserId,
                     currentUserName = userName,
                     currentUserEmail = userEmail
@@ -343,6 +474,10 @@ private fun AuthenticatedBaglaApp(
     val activityLogsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
     val eventsState by viewModel.eventsState.collectAsStateWithLifecycle()
     val galleryState by viewModel.galleryState.collectAsStateWithLifecycle()
+    val businessesState by viewModel.businessesState.collectAsStateWithLifecycle()
+    val communityRecordsState by viewModel.communityRecordsState.collectAsStateWithLifecycle()
+    val healthRecordsState by viewModel.healthRecordsState.collectAsStateWithLifecycle()
+    val vyavaharEntriesState by viewModel.vyavaharEntriesState.collectAsStateWithLifecycle()
     val publishedReleasesState by viewModel.publishedReleasesState.collectAsStateWithLifecycle()
     val adminReleasesState by viewModel.adminReleasesState.collectAsStateWithLifecycle()
     val adminBuildsState by viewModel.adminBuildsState.collectAsStateWithLifecycle()
@@ -356,6 +491,10 @@ private fun AuthenticatedBaglaApp(
     val activityLogs = (activityLogsState as? UiState.Success)?.data.orEmpty()
     val events = (eventsState as? UiState.Success)?.data.orEmpty()
     val gallery = (galleryState as? UiState.Success)?.data.orEmpty()
+    val businesses = (businessesState as? UiState.Success)?.data.orEmpty()
+    val communityRecords = (communityRecordsState as? UiState.Success)?.data.orEmpty()
+    val healthRecords = (healthRecordsState as? UiState.Success)?.data.orEmpty()
+    val vyavaharEntries = (vyavaharEntriesState as? UiState.Success)?.data.orEmpty()
     val publishedReleases = (publishedReleasesState as? UiState.Success)?.data.orEmpty()
     val adminReleases = (adminReleasesState as? UiState.Success)?.data.orEmpty()
     val adminBuilds = (adminBuildsState as? UiState.Success)?.data.orEmpty()
@@ -363,6 +502,10 @@ private fun AuthenticatedBaglaApp(
     BaglaAppScaffold(
         language = language,
         darkTheme = darkTheme,
+        fontScale = fontScale,
+        festivalTheme = festivalTheme,
+        lowDataMode = lowDataMode,
+        morningReminders = morningReminders,
         userId = currentUserId,
         userName = userName,
         userEmail = userEmail,
@@ -374,6 +517,10 @@ private fun AuthenticatedBaglaApp(
         activityLogs = activityLogs,
         events = events,
         gallery = gallery,
+        businesses = businesses,
+        communityRecords = communityRecords,
+        healthRecords = healthRecords,
+        vyavaharEntries = vyavaharEntries,
         branches = branches,
         publishedReleases = publishedReleases,
         adminReleases = adminReleases,
@@ -385,6 +532,10 @@ private fun AuthenticatedBaglaApp(
         onClearStatusBanner = { viewModel.clearStatusBanner() },
         onToggleLanguage = { viewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
+        onChangeFontScale = onChangeFontScale,
+        onSelectFestivalTheme = onSelectFestivalTheme,
+        onToggleLowDataMode = onToggleLowDataMode,
+        onToggleMorningReminders = onToggleMorningReminders,
         onDismissUpdate = { viewModel.dismissUpdateBanner() },
         onSaveMember = { m, done -> viewModel.saveMember(m, done) },
         onDeleteMember = { id -> viewModel.deleteMember(id) },
@@ -392,8 +543,18 @@ private fun AuthenticatedBaglaApp(
         onDeleteFamilyProfile = { id -> viewModel.deleteFamilyProfile(id) },
         onSaveEvent = { ev, done -> viewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> viewModel.deleteEvent(id) },
+        onUpdateEventRsvp = { ev, choice -> viewModel.updateEventRsvp(ev, choice) },
         onAddGalleryItem = { item, done -> viewModel.addGalleryPhoto(item, done) },
         onDeleteGalleryItem = { id -> viewModel.deleteGalleryPhoto(id) },
+        onSaveBusiness = { b, done -> viewModel.saveBusiness(b, done) },
+        onRecommendBusiness = { b -> viewModel.recommendBusiness(b) },
+        onDeleteBusiness = { id -> viewModel.deleteBusiness(id) },
+        onSaveCommunityRecord = { r, done -> viewModel.saveCommunityRecord(r, done) },
+        onDeleteCommunityRecord = { id -> viewModel.deleteCommunityRecord(id) },
+        onSaveHealthRecord = { h, done -> viewModel.saveHealthRecord(h, done) },
+        onDeleteHealthRecord = { id -> viewModel.deleteHealthRecord(id) },
+        onSaveVyavaharEntry = { v, done -> viewModel.saveVyavaharEntry(v, done) },
+        onDeleteVyavaharEntry = { id -> viewModel.deleteVyavaharEntry(id) },
         onExportJsonBackup = { backupExporter.exportBackupJson(members, familyProfiles, events, gallery) },
         onRecheckUpdates = { viewModel.recheckUpdates() },
         onCreateRelease = { rel, done -> viewModel.createAppRelease(rel, done) },
@@ -418,6 +579,10 @@ private fun AuthenticatedBaglaApp(
 private fun BaglaAppScaffold(
     language: AppLanguage,
     darkTheme: Boolean,
+    fontScale: Float,
+    festivalTheme: FestivalTheme,
+    lowDataMode: Boolean,
+    morningReminders: Boolean,
     userId: String,
     userName: String,
     userEmail: String?,
@@ -429,6 +594,10 @@ private fun BaglaAppScaffold(
     activityLogs: List<ActivityLog>,
     events: List<FamilyEvent>,
     gallery: List<GalleryItem>,
+    businesses: List<FamilyBusiness>,
+    communityRecords: List<CommunityRecord>,
+    healthRecords: List<HealthRecord>,
+    vyavaharEntries: List<VyavaharEntry>,
     branches: List<String>,
     publishedReleases: List<AppRelease>,
     adminReleases: List<AppRelease>,
@@ -440,6 +609,10 @@ private fun BaglaAppScaffold(
     onClearStatusBanner: () -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
+    onChangeFontScale: (Float) -> Unit,
+    onSelectFestivalTheme: (FestivalTheme) -> Unit,
+    onToggleLowDataMode: (Boolean) -> Unit,
+    onToggleMorningReminders: (Boolean) -> Unit,
     onDismissUpdate: () -> Unit,
     onSaveMember: (FamilyMember, () -> Unit) -> Unit,
     onDeleteMember: (String) -> Unit,
@@ -447,8 +620,18 @@ private fun BaglaAppScaffold(
     onDeleteFamilyProfile: (String) -> Unit,
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
     onDeleteEvent: (String) -> Unit,
+    onUpdateEventRsvp: (FamilyEvent, String) -> Unit,
     onAddGalleryItem: (GalleryItem, () -> Unit) -> Unit,
     onDeleteGalleryItem: (String) -> Unit,
+    onSaveBusiness: (FamilyBusiness, () -> Unit) -> Unit,
+    onRecommendBusiness: (FamilyBusiness) -> Unit,
+    onDeleteBusiness: (String) -> Unit,
+    onSaveCommunityRecord: (CommunityRecord, () -> Unit) -> Unit,
+    onDeleteCommunityRecord: (String) -> Unit,
+    onSaveHealthRecord: (HealthRecord, () -> Unit) -> Unit,
+    onDeleteHealthRecord: (String) -> Unit,
+    onSaveVyavaharEntry: (VyavaharEntry, () -> Unit) -> Unit,
+    onDeleteVyavaharEntry: (String) -> Unit,
     onExportJsonBackup: () -> String,
     onRecheckUpdates: () -> Unit,
     onCreateRelease: (AppRelease, () -> Unit) -> Unit,
@@ -459,13 +642,19 @@ private fun BaglaAppScaffold(
     onSignOut: () -> Unit
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
+    val isGu = language == AppLanguage.GUJARATI
 
     var selectedTab by remember { mutableStateOf(MainTab.HOME) }
-    var familySubTab by remember { mutableIntStateOf(0) } // 0 = Directory, 1 = Vamshvruksh & Relationship Finder
     var activeHubSection by remember { mutableStateOf<HubSection?>(null) }
+    var activeEcosystemHub by remember { mutableStateOf<EcosystemHubType?>(null) }
+    var activePrivateModule by remember { mutableStateOf<PrivateModuleType?>(null) }
     var activeMemberProfileId by remember { mutableStateOf<String?>(null) }
     var editingMemberFromProfile by remember { mutableStateOf<FamilyMember?>(null) }
+    var digitalIdMemberId by remember { mutableStateOf<String?>(null) }
+    var showDigitalIdOverlay by remember { mutableStateOf(false) }
     var showFamilyProfilesOverlay by remember { mutableStateOf(false) }
+    var showSarthiAiOverlay by remember { mutableStateOf(false) }
+    var showEventsOverlay by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -477,12 +666,42 @@ private fun BaglaAppScaffold(
         }
     }
 
-    // Back handling priority: Member Profile → Family Profiles → Hub → Secondary Tabs → Home
-    BackHandler(enabled = selectedTab != MainTab.HOME && activeHubSection == null && activeMemberProfileId == null && !showFamilyProfilesOverlay) {
+    val anyOverlayOpen = activeMemberProfileId != null ||
+        showDigitalIdOverlay ||
+        showFamilyProfilesOverlay ||
+        showSarthiAiOverlay ||
+        showEventsOverlay ||
+        activeHubSection != null ||
+        activeEcosystemHub != null ||
+        activePrivateModule != null
+
+    BackHandler(enabled = selectedTab != MainTab.HOME && !anyOverlayOpen) {
         selectedTab = MainTab.HOME
     }
 
-    // 1. Full Dedicated Individual Member Profile Overlay
+    // 1. Digital Family ID Card Overlay
+    if (showDigitalIdOverlay) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { idPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(idPadding)) {
+                DigitalIdCardScreen(
+                    language = language,
+                    members = members,
+                    initialMemberId = digitalIdMemberId,
+                    onBack = {
+                        showDigitalIdOverlay = false
+                        digitalIdMemberId = null
+                    }
+                )
+            }
+        }
+        return
+    }
+
+    // 2. Full Dedicated Individual Member Profile Overlay
     val activeMember = activeMemberProfileId?.let { id -> members.firstOrNull { it.id == id } }
     if (activeMember != null) {
         Scaffold(
@@ -502,6 +721,10 @@ private fun BaglaAppScaffold(
                     onDelete = { id ->
                         onDeleteMember(id)
                         activeMemberProfileId = null
+                    },
+                    onOpenDigitalIdCard = { m ->
+                        digitalIdMemberId = m.id
+                        showDigitalIdOverlay = true
                     }
                 )
             }
@@ -520,7 +743,71 @@ private fun BaglaAppScaffold(
         return
     }
 
-    // 2. Full Dedicated Family Profile System Overlay
+    // 3. SARTHI AI Full Assistant Overlay
+    if (showSarthiAiOverlay) {
+        BackHandler { showSarthiAiOverlay = false }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (isGu) "સારથી AI • પરિવાર માર્ગદર્શક" else "SARTHI AI Assistant") },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { showSarthiAiOverlay = false },
+                            modifier = Modifier.testTag("sarthi_ai_back")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { aiPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(aiPadding)) {
+                SarthiAiScreen(
+                    aiViewModel = aiViewModel,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    events = events,
+                    language = language,
+                    businesses = businesses,
+                    communityRecords = communityRecords,
+                    onOpenMember = { m ->
+                        activeMemberProfileId = m.id
+                    }
+                )
+            }
+        }
+        return
+    }
+
+    // 4. Events, RSVP & Photo Gallery Overlay
+    if (showEventsOverlay) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { evPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(evPadding)) {
+                EventsGalleryScreen(
+                    language = language,
+                    members = members,
+                    events = events,
+                    galleryItems = gallery,
+                    onSaveEvent = onSaveEvent,
+                    onDeleteEvent = onDeleteEvent,
+                    onAddGalleryItem = onAddGalleryItem,
+                    onDeleteGalleryItem = onDeleteGalleryItem,
+                    onUpdateRsvp = onUpdateEventRsvp,
+                    onBack = { showEventsOverlay = false }
+                )
+            }
+        }
+        return
+    }
+
+    // 5. Full Dedicated Family Profile System Overlay
     if (showFamilyProfilesOverlay) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -536,32 +823,28 @@ private fun BaglaAppScaffold(
                     onBack = { showFamilyProfilesOverlay = false },
                     onSaveProfile = onSaveFamilyProfile,
                     onDeleteProfile = onDeleteFamilyProfile,
-                    onOpenMember = { memberId ->
-                        activeMemberProfileId = memberId
-                    }
+                    onOpenMember = { memberId -> activeMemberProfileId = memberId }
                 )
             }
         }
         return
     }
 
-    // 3. Blood SOS / Business / Analytics Hub Overlay
+    // 6. Blood 4x2 / 4-Type Emergency SOS / Analytics & PDF Hub Overlay
     val hubSection = activeHubSection
     if (hubSection != null) {
-        BackHandler { activeHubSection = null }
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
         ) { hubPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(hubPadding)
-            ) {
+            Box(modifier = Modifier.fillMaxSize().padding(hubPadding)) {
                 BloodAndBusinessScreen(
                     language = language,
                     members = members,
                     initialSection = hubSection,
+                    sosHistory = communityRecords.filter { it.moduleType == "SOS_ALERT" },
+                    onSaveSosRecord = onSaveCommunityRecord,
                     onBack = { activeHubSection = null }
                 )
             }
@@ -569,7 +852,61 @@ private fun BaglaAppScaffold(
         return
     }
 
-    // 4. Primary Navigation Scaffold
+    // 7. Community Ecosystem Hubs (Family Pride, Jobs & Gujarat Exams, Rural Support, Heritage & Bal Gokul)
+    val ecoHub = activeEcosystemHub
+    if (ecoHub != null) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { ecoPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(ecoPadding)) {
+                CommunityEcosystemScreen(
+                    hubType = ecoHub,
+                    language = language,
+                    records = communityRecords,
+                    onSaveRecord = onSaveCommunityRecord,
+                    onDeleteRecord = onDeleteCommunityRecord,
+                    onOpenSarthiAi = { showSarthiAiOverlay = true },
+                    onBack = { activeEcosystemHub = null }
+                )
+            }
+        }
+        return
+    }
+
+    // 8. Private & Special Modules (Health Vault, Vyavahar Diary, Matrimonial, Seva Exchange, Notification Bulletin)
+    val privModule = activePrivateModule
+    if (privModule != null) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { privPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(privPadding)) {
+                PrivateModulesScreen(
+                    moduleType = privModule,
+                    language = language,
+                    members = members,
+                    events = events,
+                    activityLogs = activityLogs,
+                    healthRecords = healthRecords,
+                    vyavaharEntries = vyavaharEntries,
+                    communityRecords = communityRecords,
+                    onSaveHealthRecord = onSaveHealthRecord,
+                    onDeleteHealthRecord = onDeleteHealthRecord,
+                    onSaveVyavaharEntry = onSaveVyavaharEntry,
+                    onDeleteVyavaharEntry = onDeleteVyavaharEntry,
+                    onSaveCommunityRecord = onSaveCommunityRecord,
+                    onDeleteCommunityRecord = onDeleteCommunityRecord,
+                    onBack = { activePrivateModule = null }
+                )
+            }
+        }
+        return
+    }
+
+    // 9. Primary 5-Tab Navigation Scaffold (Home, Family, Family Tree, Business, Profile)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -589,7 +926,7 @@ private fun BaglaAppScaffold(
                         },
                         label = {
                             Text(
-                                text = if (language == AppLanguage.GUJARATI) tab.guLabel else tab.enLabel,
+                                text = if (isGu) tab.guLabel else tab.enLabel,
                                 maxLines = 1
                             )
                         },
@@ -608,13 +945,18 @@ private fun BaglaAppScaffold(
                 MainTab.HOME -> HomeScreen(
                     language = language,
                     darkTheme = darkTheme,
+                    isLocalMode = isLocalMode,
                     userName = userName,
                     members = members,
                     events = events,
+                    businesses = businesses,
+                    communityRecords = communityRecords,
                     branches = branches,
                     updateResult = updateResult,
                     updateDismissed = updateDismissed,
                     wishState = wishState,
+                    fontScale = fontScale,
+                    onChangeFontScale = onChangeFontScale,
                     onToggleLanguage = onToggleLanguage,
                     onToggleTheme = onToggleTheme,
                     onDismissUpdate = onDismissUpdate,
@@ -626,75 +968,52 @@ private fun BaglaAppScaffold(
                         )
                     },
                     onResetWish = { aiViewModel.resetWishState() },
+                    onOpenMember = { id -> activeMemberProfileId = id },
                     onOpenHub = { section -> activeHubSection = section },
+                    onOpenEcosystemHub = { hub -> activeEcosystemHub = hub },
+                    onOpenPrivateModule = { mod -> activePrivateModule = mod },
+                    onOpenDigitalIdCard = {
+                        digitalIdMemberId = members.firstOrNull()?.id
+                        showDigitalIdOverlay = true
+                    },
                     onOpenFamilyProfiles = { showFamilyProfilesOverlay = true },
-                    onNavigateToDirectory = {
-                        familySubTab = 0
-                        selectedTab = MainTab.FAMILY
-                    },
-                    onNavigateToTree = {
-                        familySubTab = 1
-                        selectedTab = MainTab.FAMILY
-                    },
-                    onNavigateToAi = { selectedTab = MainTab.AI },
-                    onNavigateToEvents = { selectedTab = MainTab.EVENTS },
-                    onNavigateToApkPortal = { selectedTab = MainTab.APK }
+                    onNavigateToDirectory = { selectedTab = MainTab.FAMILY },
+                    onNavigateToTree = { selectedTab = MainTab.TREE },
+                    onNavigateToBusiness = { selectedTab = MainTab.BUSINESS },
+                    onNavigateToAi = { showSarthiAiOverlay = true },
+                    onNavigateToEvents = { showEventsOverlay = true },
+                    onNavigateToProfile = { selectedTab = MainTab.PROFILE }
                 )
 
-                MainTab.FAMILY -> Column(modifier = Modifier.fillMaxSize()) {
-                    val isGu = language == AppLanguage.GUJARATI
-                    TabRow(selectedTabIndex = familySubTab) {
-                        Tab(
-                            selected = familySubTab == 0,
-                            onClick = { familySubTab = 0 },
-                            text = { Text(if (isGu) "ડિરેક્ટરી" else "Directory") },
-                            icon = { Icon(Icons.Filled.Groups, contentDescription = null) }
-                        )
-                        Tab(
-                            selected = familySubTab == 1,
-                            onClick = { familySubTab = 1 },
-                            text = { Text(if (isGu) "વંશવૃક્ષ & સંબંધ" else "Vamshvruksh") },
-                            icon = { Icon(Icons.Filled.AccountTree, contentDescription = null) }
-                        )
-                    }
-                    if (familySubTab == 0) {
-                        FamilyDirectoryScreen(
-                            language = language,
-                            members = members,
-                            branches = branches,
-                            onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                            onSaveMember = onSaveMember
-                        )
-                    } else {
-                        FamilyTreeScreen(
-                            language = language,
-                            members = members,
-                            branches = branches,
-                            onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId }
-                        )
-                    }
-                }
-
-                MainTab.AI -> SarthiAiScreen(
-                    aiViewModel = aiViewModel,
-                    members = members,
-                    familyProfiles = familyProfiles,
-                    events = events,
-                    language = language
-                )
-
-                MainTab.EVENTS -> EventsGalleryScreen(
+                MainTab.FAMILY -> FamilyDirectoryScreen(
                     language = language,
                     members = members,
-                    events = events,
-                    galleryItems = gallery,
-                    onSaveEvent = onSaveEvent,
-                    onDeleteEvent = onDeleteEvent,
-                    onAddGalleryItem = onAddGalleryItem,
-                    onDeleteGalleryItem = onDeleteGalleryItem
+                    branches = branches,
+                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                    onSaveMember = onSaveMember,
+                    onOpenDigitalIdCard = { m ->
+                        digitalIdMemberId = m.id
+                        showDigitalIdOverlay = true
+                    }
                 )
 
-                MainTab.APK -> ApkPortalAndAdminScreen(
+                MainTab.TREE -> FamilyTreeScreen(
+                    language = language,
+                    members = members,
+                    branches = branches,
+                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId }
+                )
+
+                MainTab.BUSINESS -> BusinessHubScreen(
+                    language = language,
+                    businesses = businesses,
+                    members = members,
+                    onSaveBusiness = onSaveBusiness,
+                    onRecommendBusiness = onRecommendBusiness,
+                    onDeleteBusiness = onDeleteBusiness
+                )
+
+                MainTab.PROFILE -> ApkPortalAndAdminScreen(
                     language = language,
                     userId = userId,
                     userName = userName,
@@ -719,7 +1038,24 @@ private fun BaglaAppScaffold(
                     onRecordBuild = onRecordBuild,
                     onApproveMember = onApproveMember,
                     onSignOut = onSignOut,
-                    isLocalMode = isLocalMode
+                    isLocalMode = isLocalMode,
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    fontScale = fontScale,
+                    onChangeFontScale = onChangeFontScale,
+                    festivalTheme = festivalTheme,
+                    onSelectFestivalTheme = onSelectFestivalTheme,
+                    lowDataMode = lowDataMode,
+                    onToggleLowDataMode = onToggleLowDataMode,
+                    morningReminders = morningReminders,
+                    onToggleMorningReminders = onToggleMorningReminders,
+                    onOpenDigitalIdCard = {
+                        digitalIdMemberId = members.firstOrNull()?.id
+                        showDigitalIdOverlay = true
+                    },
+                    onOpenHealthVault = { activePrivateModule = PrivateModuleType.HEALTH_VAULT },
+                    onOpenVyavaharDiary = { activePrivateModule = PrivateModuleType.VYAVAHAR_DIARY },
+                    onOpenNotifications = { activePrivateModule = PrivateModuleType.NOTIFICATIONS_BULLETIN }
                 )
             }
         }

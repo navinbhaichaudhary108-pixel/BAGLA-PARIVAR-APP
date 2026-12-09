@@ -293,32 +293,65 @@ fun AdminProfileAndDashboardSection(
             Text(if (isGu) "સંપૂર્ણ પરિવાર ડેટા JSON બેકઅપ એક્સપોર્ટ કરો" else "Export Complete Family Data JSON Backup")
         }
 
-        // 5. Pending Member Approvals Queue
-        if (pendingMembers.isNotEmpty()) {
+        // 5. Pending Member Approvals Queue (Approve / Request Correction / Reject)
+        val reviewMembers = members.filter {
+            it.approvalStatus == "PENDING" || it.approvalStatus == "CORRECTION_REQUESTED"
+        }
+        if (reviewMembers.isNotEmpty()) {
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isGu) "મંજૂરી માટે બાકી સભ્યો (${pendingMembers.size})" else "Pending Approvals (${pendingMembers.size})",
+                        text = if (isGu) "મંજૂરી માટે બાકી સભ્યો (${reviewMembers.size})" else "Pending Approvals (${reviewMembers.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    pendingMembers.forEach { m ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    reviewMembers.forEach { m ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(m.displayName(language), fontWeight = FontWeight.SemiBold)
-                                Text("${m.branchName} • ${m.primaryLocation()}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Button(onClick = { onApproveMember(m.id, "APPROVED") }) {
-                                Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isGu) "મંજૂર" else "Approve")
+                                Text(
+                                    "${m.branchName} • ${m.primaryLocation()} • ${m.approvalStatus}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Button(
+                                        onClick = { onApproveMember(m.id, "APPROVED") },
+                                        modifier = Modifier.testTag("approve_member_${m.id}")
+                                    ) {
+                                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isGu) "મંજૂર" else "Approve")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onApproveMember(m.id, "CORRECTION_REQUESTED") },
+                                        modifier = Modifier.testTag("correction_member_${m.id}")
+                                    ) {
+                                        Text(if (isGu) "સુધારો માંગો" else "Correction")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onApproveMember(m.id, "REJECTED") },
+                                        modifier = Modifier.testTag("reject_member_${m.id}")
+                                    ) {
+                                        Text(
+                                            text = if (isGu) "નામંજૂર" else "Reject",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
