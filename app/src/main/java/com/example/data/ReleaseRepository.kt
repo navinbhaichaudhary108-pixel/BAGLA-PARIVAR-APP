@@ -10,6 +10,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -45,14 +46,64 @@ class ReleaseRepository(
         }
     }
 
+    /**
+     * Real-time admin status observer on `/admins/{uid}` combined with bootstrapped admin email check.
+     * Replaces one-shot `.get()` so admin role grants/revocations reflect live without app restart.
+     */
+    fun observeIsAdmin(
+        userId: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<Boolean> = flow {
+        if (isBootstrappedAdmin()) {
+            emit(true)
+            return@flow
+        }
+        val path = "admins/$userId"
+        emitAll(
+            db.collection("admins").document(userId)
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snapshot ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "admin_role",
+                            isFromCache = snapshot.metadata.isFromCache,
+                            hasPendingWrites = snapshot.metadata.hasPendingWrites()
+                        )
+                    )
+                    snapshot.exists()
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, path)
+                    }
+                    emit(false)
+                }
+        )
+    }
+
     // Aligned with firestore.rules: non-admin users MUST filter by releaseStatus == PUBLISHED
-    fun observePublishedReleases(expectedUid: String): Flow<List<AppRelease>> = flow {
+    fun observePublishedReleases(
+        expectedUid: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<List<AppRelease>> = flow {
         val path = "app_releases"
         emitAll(
             db.collection("app_releases")
                 .whereEqualTo("releaseStatus", "PUBLISHED")
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "published_releases",
+                            isFromCache = snapshot.metadata.isFromCache,
+                            hasPendingWrites = snapshot.metadata.hasPendingWrites()
+                        )
+                    )
                     snapshot.toObjects(
                         AppRelease::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -73,7 +124,10 @@ class ReleaseRepository(
     }
 
     // Aligned with firestore.rules: bootstrapped admin can list all; delegated admin lists createdBy == uid
-    fun observeAdminReleases(userId: String): Flow<List<AppRelease>> = flow {
+    fun observeAdminReleases(
+        userId: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<List<AppRelease>> = flow {
         val path = "app_releases"
         val query = if (isBootstrappedAdmin()) {
             db.collection("app_releases")
@@ -81,8 +135,15 @@ class ReleaseRepository(
             db.collection("app_releases").whereEqualTo("createdBy", userId)
         }
         emitAll(
-            query.snapshots()
+            query.snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "admin_releases",
+                            isFromCache = snapshot.metadata.isFromCache,
+                            hasPendingWrites = snapshot.metadata.hasPendingWrites()
+                        )
+                    )
                     snapshot.toObjects(
                         AppRelease::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
@@ -102,7 +163,10 @@ class ReleaseRepository(
         )
     }
 
-    fun observeAdminBuilds(userId: String): Flow<List<AppBuild>> = flow {
+    fun observeAdminBuilds(
+        userId: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<List<AppBuild>> = flow {
         val path = "app_builds"
         val query = if (isBootstrappedAdmin()) {
             db.collection("app_builds")
@@ -110,8 +174,15 @@ class ReleaseRepository(
             db.collection("app_builds").whereEqualTo("triggeredBy", userId)
         }
         emitAll(
-            query.snapshots()
+            query.snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "admin_builds",
+                            isFromCache = snapshot.metadata.isFromCache,
+                            hasPendingWrites = snapshot.metadata.hasPendingWrites()
+                        )
+                    )
                     snapshot.toObjects(
                         AppBuild::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE

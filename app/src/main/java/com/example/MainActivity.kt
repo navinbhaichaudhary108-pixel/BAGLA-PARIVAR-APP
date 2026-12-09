@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,24 +65,25 @@ import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
 import com.example.data.CommunityRecord
-import com.example.data.EcosystemRepository
+import com.example.data.FamilyAccessMember
 import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
-import com.example.data.FamilyRepository
 import com.example.data.FestivalTheme
 import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
-import com.example.data.ReleaseRepository
+import com.example.data.SyncDiagnosticsState
+import com.example.data.SyncStatus
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.configureAppCheck
+import com.example.sync.GlobalBaglaSyncService
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BloodAndBusinessScreen
@@ -107,7 +109,6 @@ import com.example.viewmodel.SarthiAiViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -224,6 +225,7 @@ private fun AppContent(
     var localModeActive by remember(context) {
         mutableStateOf(LocalFamilyStore.isLocalModeEnabled(context))
     }
+    var authSessionNonce by remember { mutableIntStateOf(0) }
 
     DisposableEffect(firebaseReady) {
         if (!firebaseReady) {
@@ -244,9 +246,10 @@ private fun AppContent(
             val uid = user.uid
             val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "બગલા સભ્ય"
             val email = user.email
-            key(uid) {
+            key("${uid}_$authSessionNonce") {
                 AuthenticatedBaglaApp(
                     currentUserId = uid,
+                    sessionNonce = authSessionNonce,
                     userName = displayName,
                     userEmail = email,
                     darkTheme = darkTheme,
@@ -258,7 +261,8 @@ private fun AppContent(
                     lowDataMode = lowDataMode,
                     onToggleLowDataMode = onToggleLowDataMode,
                     morningReminders = morningReminders,
-                    onToggleMorningReminders = onToggleMorningReminders
+                    onToggleMorningReminders = onToggleMorningReminders,
+                    onSessionSignedOut = { authSessionNonce++ }
                 )
             }
         }
@@ -418,6 +422,7 @@ private fun LocalBaglaApp(
 @Composable
 private fun AuthenticatedBaglaApp(
     currentUserId: String,
+    sessionNonce: Int,
     userName: String,
     userEmail: String?,
     darkTheme: Boolean,
@@ -429,7 +434,8 @@ private fun AuthenticatedBaglaApp(
     lowDataMode: Boolean,
     onToggleLowDataMode: (Boolean) -> Unit,
     morningReminders: Boolean,
-    onToggleMorningReminders: (Boolean) -> Unit
+    onToggleMorningReminders: (Boolean) -> Unit,
+    onSessionSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -439,18 +445,17 @@ private fun AuthenticatedBaglaApp(
     val backupExporter = remember(context) { LocalFamilyStore(context) }
 
     val viewModel: BaglaViewModel = viewModel(
-        key = currentUserId,
+        key = "${currentUserId}_$sessionNonce",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val syncService = GlobalBaglaSyncService.create(app, currentUserId)
                 BaglaViewModel(
-                    familyRepository = FamilyRepository(db),
-                    releaseRepository = ReleaseRepository(db),
-                    ecosystemRepository = EcosystemRepository(db),
+                    syncService = syncService,
+                    localFamilyStore = LocalFamilyStore(app),
+                    localEcosystemStore = LocalEcosystemStore(app),
                     currentUserId = currentUserId,
                     currentUserName = userName,
                     currentUserEmail = userEmail
@@ -469,6 +474,10 @@ private fun AuthenticatedBaglaApp(
     val language by viewModel.language.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     val userRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
+    val userProfileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val syncDiagnostics by viewModel.syncDiagnostics.collectAsStateWithLifecycle()
+    val familyAccessMembers by viewModel.familyAccessMembers.collectAsStateWithLifecycle()
+    val isMigrationRunning by viewModel.isMigrationRunning.collectAsStateWithLifecycle()
     val membersState by viewModel.membersState.collectAsStateWithLifecycle()
     val familyProfilesState by viewModel.familyProfilesState.collectAsStateWithLifecycle()
     val activityLogsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
@@ -485,6 +494,40 @@ private fun AuthenticatedBaglaApp(
     val updateResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
     val updateDismissed by viewModel.updateDismissed.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+
+    // Apply cloud-synced UI preferences when loaded on a new/reinstalled device
+    val cloudProfile = (userProfileState as? UiState.Success)?.data
+    LaunchedEffect(
+        cloudProfile?.fontScale,
+        cloudProfile?.festivalTheme,
+        cloudProfile?.lowDataMode,
+        cloudProfile?.morningReminders
+    ) {
+        if (cloudProfile != null) {
+            cloudProfile.fontScale?.let { rawScale ->
+                val remoteScale = rawScale.toFloat().coerceIn(0.85f, 1.35f)
+                if (kotlin.math.abs(remoteScale - fontScale) > 0.02f) {
+                    onChangeFontScale(remoteScale)
+                }
+            }
+            cloudProfile.festivalTheme?.let { rawTheme ->
+                val remoteTheme = FestivalTheme.fromRaw(rawTheme)
+                if (remoteTheme != festivalTheme) {
+                    onSelectFestivalTheme(remoteTheme)
+                }
+            }
+            cloudProfile.lowDataMode?.let { remoteLowData ->
+                if (remoteLowData != lowDataMode) {
+                    onToggleLowDataMode(remoteLowData)
+                }
+            }
+            cloudProfile.morningReminders?.let { remoteMorning ->
+                if (remoteMorning != morningReminders) {
+                    onToggleMorningReminders(remoteMorning)
+                }
+            }
+        }
+    }
 
     val members = (membersState as? UiState.Success)?.data.orEmpty()
     val familyProfiles = (familyProfilesState as? UiState.Success)?.data.orEmpty()
@@ -532,10 +575,22 @@ private fun AuthenticatedBaglaApp(
         onClearStatusBanner = { viewModel.clearStatusBanner() },
         onToggleLanguage = { viewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
-        onChangeFontScale = onChangeFontScale,
-        onSelectFestivalTheme = onSelectFestivalTheme,
-        onToggleLowDataMode = onToggleLowDataMode,
-        onToggleMorningReminders = onToggleMorningReminders,
+        onChangeFontScale = { scale ->
+            onChangeFontScale(scale)
+            viewModel.syncPreferencesToCloud(fontScale = scale)
+        },
+        onSelectFestivalTheme = { theme ->
+            onSelectFestivalTheme(theme)
+            viewModel.syncPreferencesToCloud(festivalTheme = theme)
+        },
+        onToggleLowDataMode = { enabled ->
+            onToggleLowDataMode(enabled)
+            viewModel.syncPreferencesToCloud(lowDataMode = enabled)
+        },
+        onToggleMorningReminders = { enabled ->
+            onToggleMorningReminders(enabled)
+            viewModel.syncPreferencesToCloud(morningReminders = enabled)
+        },
         onDismissUpdate = { viewModel.dismissUpdateBanner() },
         onSaveMember = { m, done -> viewModel.saveMember(m, done) },
         onDeleteMember = { id -> viewModel.deleteMember(id) },
@@ -565,12 +620,29 @@ private fun AuthenticatedBaglaApp(
         onRecordBuild = { b, done -> viewModel.recordBuildLog(b, done) },
         onApproveMember = { id, status -> viewModel.approveMember(id, status) },
         onSignOut = {
+            viewModel.closeSync()
+            onSessionSignedOut()
             if (credentialManager != null) {
                 signOutUser(credentialManager = credentialManager, scope = scope)
             } else {
                 runCatching { Firebase.auth.signOut() }
             }
-        }
+        },
+        syncDiagnostics = syncDiagnostics,
+        familyAccessMembers = familyAccessMembers,
+        isMigrationRunning = isMigrationRunning,
+        onCreateSharedFamily = { en, gu, village, done ->
+            viewModel.createSharedFamilySpace(en, gu, village) { done() }
+        },
+        onJoinFamilyByCode = { code, done ->
+            viewModel.joinFamilyByCode(code, done)
+        },
+        onSwitchToPersonalCloud = { viewModel.switchToPersonalCloud() },
+        onUpdateFamilyMemberRole = { targetUid, role, status ->
+            viewModel.updateFamilyAccessRole(targetUid, role, status)
+        },
+        onMigratePersonalToFamily = { viewModel.migratePersonalCloudToSharedFamily() },
+        onMigrateLocalToCloud = { viewModel.migrateLocalDeviceToCloud() }
     )
 }
 
@@ -639,7 +711,18 @@ private fun BaglaAppScaffold(
     onDeleteRelease: (String) -> Unit,
     onRecordBuild: (AppBuild, () -> Unit) -> Unit,
     onApproveMember: (String, String) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
+        status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
+    ),
+    familyAccessMembers: List<FamilyAccessMember> = emptyList(),
+    isMigrationRunning: Boolean = false,
+    onCreateSharedFamily: (String, String, String, () -> Unit) -> Unit = { _, _, _, done -> done() },
+    onJoinFamilyByCode: (String, () -> Unit) -> Unit = { _, done -> done() },
+    onSwitchToPersonalCloud: () -> Unit = {},
+    onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
+    onMigratePersonalToFamily: () -> Unit = {},
+    onMigrateLocalToCloud: () -> Unit = {}
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -982,7 +1065,8 @@ private fun BaglaAppScaffold(
                     onNavigateToBusiness = { selectedTab = MainTab.BUSINESS },
                     onNavigateToAi = { showSarthiAiOverlay = true },
                     onNavigateToEvents = { showEventsOverlay = true },
-                    onNavigateToProfile = { selectedTab = MainTab.PROFILE }
+                    onNavigateToProfile = { selectedTab = MainTab.PROFILE },
+                    syncDiagnostics = syncDiagnostics
                 )
 
                 MainTab.FAMILY -> FamilyDirectoryScreen(
@@ -1055,7 +1139,16 @@ private fun BaglaAppScaffold(
                     },
                     onOpenHealthVault = { activePrivateModule = PrivateModuleType.HEALTH_VAULT },
                     onOpenVyavaharDiary = { activePrivateModule = PrivateModuleType.VYAVAHAR_DIARY },
-                    onOpenNotifications = { activePrivateModule = PrivateModuleType.NOTIFICATIONS_BULLETIN }
+                    onOpenNotifications = { activePrivateModule = PrivateModuleType.NOTIFICATIONS_BULLETIN },
+                    syncDiagnostics = syncDiagnostics,
+                    familyAccessMembers = familyAccessMembers,
+                    isMigrationRunning = isMigrationRunning,
+                    onCreateSharedFamily = onCreateSharedFamily,
+                    onJoinFamilyByCode = onJoinFamilyByCode,
+                    onSwitchToPersonalCloud = onSwitchToPersonalCloud,
+                    onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
+                    onMigratePersonalToFamily = onMigratePersonalToFamily,
+                    onMigrateLocalToCloud = onMigrateLocalToCloud
                 )
             }
         }

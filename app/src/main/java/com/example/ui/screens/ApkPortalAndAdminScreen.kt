@@ -86,7 +86,11 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Switch
+import com.example.data.FamilyAccessMember
 import com.example.data.FestivalTheme
+import com.example.data.SyncDiagnosticsState
+import com.example.data.SyncStatus
+import com.example.ui.components.SharedFamilySyncCard
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -130,7 +134,18 @@ fun ApkPortalAndAdminScreen(
     onOpenDigitalIdCard: () -> Unit = {},
     onOpenHealthVault: () -> Unit = {},
     onOpenVyavaharDiary: () -> Unit = {},
-    onOpenNotifications: () -> Unit = {}
+    onOpenNotifications: () -> Unit = {},
+    syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
+        status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
+    ),
+    familyAccessMembers: List<FamilyAccessMember> = emptyList(),
+    isMigrationRunning: Boolean = false,
+    onCreateSharedFamily: (String, String, String, () -> Unit) -> Unit = { _, _, _, done -> done() },
+    onJoinFamilyByCode: (String, () -> Unit) -> Unit = { _, done -> done() },
+    onSwitchToPersonalCloud: () -> Unit = {},
+    onUpdateFamilyMemberRole: (String, com.example.data.UserRole, String) -> Unit = { _, _, _ -> },
+    onMigratePersonalToFamily: () -> Unit = {},
+    onMigrateLocalToCloud: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -321,6 +336,25 @@ fun ApkPortalAndAdminScreen(
         }
 
         if (activeSection == 0) {
+            // === GLOBAL REAL-TIME SYNC & SHARED FAMILY SPACE CENTER ===
+            item {
+                SharedFamilySyncCard(
+                    language = language,
+                    isLocalMode = isLocalMode,
+                    isAdmin = isAdmin,
+                    currentUserId = userId,
+                    syncDiagnostics = syncDiagnostics,
+                    familyAccessMembers = familyAccessMembers,
+                    isMigrationRunning = isMigrationRunning,
+                    onCreateSharedFamily = onCreateSharedFamily,
+                    onJoinFamilyByCode = onJoinFamilyByCode,
+                    onSwitchToPersonalCloud = onSwitchToPersonalCloud,
+                    onUpdateMemberRole = onUpdateFamilyMemberRole,
+                    onMigratePersonalToFamily = onMigratePersonalToFamily,
+                    onMigrateLocalToCloud = onMigrateLocalToCloud
+                )
+            }
+
             // === PROFILE SHORTCUTS: DIGITAL ID + PRIVATE VAULTS ===
             item {
                 Card(

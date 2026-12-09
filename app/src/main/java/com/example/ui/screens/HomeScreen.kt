@@ -89,10 +89,13 @@ import com.example.data.CommunityRecord
 import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
+import com.example.data.SyncDiagnosticsState
+import com.example.data.SyncStatus
 import com.example.data.UpdateCheckResult
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.UpcomingCelebration
+import com.example.ui.components.LiveSyncStatusPill
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -130,7 +133,10 @@ fun HomeScreen(
     onNavigateToBusiness: () -> Unit,
     onNavigateToAi: () -> Unit,
     onNavigateToEvents: () -> Unit,
-    onNavigateToProfile: () -> Unit
+    onNavigateToProfile: () -> Unit,
+    syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
+        status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
+    )
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -512,15 +518,10 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = if (isLocalMode) {
-                                        if (isGu) "લોકલ મોડ" else "Local"
-                                    } else {
-                                        if (isGu) "ક્લાઉડ સિંક" else "Cloud"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BrightGold,
-                                    fontWeight = FontWeight.Bold
+                                LiveSyncStatusPill(
+                                    syncDiagnostics = syncDiagnostics,
+                                    language = language,
+                                    onClick = onNavigateToProfile
                                 )
                             }
                         }

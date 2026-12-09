@@ -1,0 +1,155 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+/**
+ * Live real-time synchronization status computed from Firestore SnapshotMetadata
+ * (isFromCache, hasPendingWrites) and listener health across all active streams.
+ */
+enum class SyncStatus(val guLabel: String, val enLabel: String) {
+    ONLINE_SYNCED("લાઇવ સિંક ચાલુ", "Live Synced"),
+    SYNCING("સિંક થઈ રહ્યું છે...", "Syncing..."),
+    OFFLINE_CACHED("ઓફલાઇન કેશ", "Offline Cache"),
+    LOCAL_ONLY("લોકલ મોડ", "Local Mode"),
+    ERROR("સિંક ભૂલ", "Sync Issue");
+
+    fun label(language: AppLanguage): String =
+        if (language == AppLanguage.GUJARATI) guLabel else enLabel
+}
+
+/**
+ * Determines whether shared family modules read/write under a user's personal cloud space
+ * (`/users/{uid}/...`) or a shared multi-member family space (`/families/{familyId}/...`).
+ * Private vaults (`health_records`, `vyavahar_entries`) ALWAYS remain under `/users/{uid}/...`.
+ */
+sealed interface FamilyDataScope {
+    data class Personal(val userId: String) : FamilyDataScope
+    data class SharedFamily(val familyId: String) : FamilyDataScope
+
+    val isSharedFamily: Boolean
+        get() = this is SharedFamily
+
+    fun rootPath(): String = when (this) {
+        is Personal -> "users/$userId"
+        is SharedFamily -> "families/$familyId"
+    }
+
+    fun rootDoc(db: FirebaseFirestore): DocumentReference = when (this) {
+        is Personal -> db.collection("users").document(userId)
+        is SharedFamily -> db.collection("families").document(familyId)
+    }
+}
+
+/**
+ * Shared family workspace stored at `/families/{familyId}`.
+ * Multiple authenticated family members with different Google accounts sync live here.
+ */
+@Keep
+@IgnoreExtraProperties
+data class FamilySpace(
+    @DocumentId val id: String = "",
+    val familyName: String = "Bagla Parivar",
+    val gujaratiFamilyName: String = "બગલા પરિવાર",
+    val joinCode: String = "",
+    val createdBy: String = "",
+    val village: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun displayName(language: AppLanguage): String = when (language) {
+        AppLanguage.GUJARATI -> gujaratiFamilyName.ifBlank { familyName }
+        AppLanguage.ENGLISH -> familyName.ifBlank { gujaratiFamilyName }
+    }
+}
+
+/**
+ * Family membership & RBAC record stored at `/families/{familyId}/members_access/{uid}`.
+ */
+@Keep
+@IgnoreExtraProperties
+data class FamilyAccessMember(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val role: String = "FAMILY_MEMBER",
+    val status: String = "APPROVED",
+    val joinCode: String = "",
+    @ServerTimestamp val joinedAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun resolvedRole(): UserRole = UserRole.fromRaw(role)
+}
+
+/**
+ * Exact-code lookup record stored at `/family_join_codes/{joinCode}` (`allow list: if false`).
+ */
+@Keep
+@IgnoreExtraProperties
+data class FamilyJoinCode(
+    @DocumentId val id: String = "",
+    val familyId: String = "",
+    val familyName: String = "",
+    val gujaratiFamilyName: String = "",
+    val createdBy: String = "",
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Per-stream health snapshot emitted alongside Firestore snapshot data.
+ */
+data class StreamSyncMeta(
+    val streamKey: String,
+    val isFromCache: Boolean,
+    val hasPendingWrites: Boolean,
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val errorMessage: String? = null
+)
+
+/**
+ * Global real-time sync summary displayed in HomeScreen and Profile/Sync Center.
+ */
+data class SyncDiagnosticsState(
+    val status: SyncStatus = SyncStatus.LOCAL_ONLY,
+    val activeFamilyId: String = "",
+    val activeFamilyName: String = "",
+    val activeJoinCode: String = "",
+    val connectedMemberCount: Int = 0,
+    val activeListenerCount: Int = 0,
+    val pendingWritesStreams: Int = 0,
+    val lastSyncedAtMillis: Long = 0L,
+    val lastErrorMessage: String? = null,
+    val canMigratePersonalToFamily: Boolean = false,
+    val canMigrateLocalToCloud: Boolean = false
+) {
+    val isSharedFamilyActive: Boolean
+        get() = activeFamilyId.isNotBlank()
+}
+
+/**
+ * Summary of a safe one-tap data migration operation.
+ */
+data class MigrationSummary(
+    val membersCopied: Int = 0,
+    val profilesCopied: Int = 0,
+    val eventsCopied: Int = 0,
+    val galleryCopied: Int = 0,
+    val businessesCopied: Int = 0,
+    val communityCopied: Int = 0,
+    val healthCopied: Int = 0,
+    val vyavaharCopied: Int = 0
+) {
+    val totalCopied: Int
+        get() = membersCopied + profilesCopied + eventsCopied + galleryCopied +
+            businessesCopied + communityCopied + healthCopied + vyavaharCopied
+}
+
+val FAMILY_ACCESS_STATUSES = listOf("APPROVED", "PENDING", "SUSPENDED")

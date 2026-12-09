@@ -9,6 +9,11 @@
         "displayName": { "type": "string", "description": "User display name" },
         "email": { "type": "string", "description": "Google account email" },
         "preferredLanguage": { "type": "string", "enum": ["gu", "en"], "description": "Preferred app UI language" },
+        "activeFamilyId": { "type": "string", "description": "Active Shared Family Space ID (blank for Personal Cloud)" },
+        "fontScale": { "type": "number", "description": "Synced elder-friendly font scale (0.85-1.35)" },
+        "festivalTheme": { "type": "string", "enum": ["CLASSIC", "DIWALI", "NAVRATRI", "UTTARAYAN"] },
+        "lowDataMode": { "type": "boolean" },
+        "morningReminders": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -127,6 +132,7 @@
         "rsvpNo": { "type": "integer" },
         "rsvpMaybe": { "type": "integer" },
         "myRsvp": { "type": "string" },
+        "rsvpByUser": { "type": "object", "description": "Map of uid -> YES|NO|MAYBE for concurrent multi-user RSVP" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -284,9 +290,95 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "role", "createdAt"]
+    },
+    "FamilySpace": {
+      "title": "FamilySpace",
+      "description": "Shared multi-member Bagla Parivar family workspace for real-time cross-device sync.",
+      "type": "object",
+      "properties": {
+        "familyName": { "type": "string" },
+        "gujaratiFamilyName": { "type": "string" },
+        "joinCode": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "village": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyName", "joinCode", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FamilyAccessMember": {
+      "title": "FamilyAccessMember",
+      "description": "Per-family RBAC membership record under /families/{familyId}/members_access/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "GUEST", "READ_ONLY_MEMBER"] },
+        "status": { "type": "string", "enum": ["APPROVED", "PENDING", "SUSPENDED"] },
+        "joinCode": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "status", "joinedAt", "updatedAt"]
+    },
+    "FamilyJoinCode": {
+      "title": "FamilyJoinCode",
+      "description": "Exact-code invite lookup document (list strictly denied).",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "familyName": { "type": "string" },
+        "gujaratiFamilyName": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "familyName", "createdBy", "active", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/family_join_codes/{joinCode}": {
+      "schema": { "$ref": "#/entities/FamilyJoinCode" },
+      "description": "Exact-code invite lookup for joining a Shared Family Space (list denied)."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/FamilySpace" },
+      "description": "Shared multi-member family workspace metadata."
+    },
+    "/families/{familyId}/members_access/{memberUid}": {
+      "schema": { "$ref": "#/entities/FamilyAccessMember" },
+      "description": "Approved members and RBAC roles for a Shared Family Space."
+    },
+    "/families/{familyId}/family_members/{memberId}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Real-time shared family members directory and lineage."
+    },
+    "/families/{familyId}/family_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/FamilyProfile" },
+      "description": "Real-time shared family and branch profiles."
+    },
+    "/families/{familyId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Real-time shared append-only family activity logs."
+    },
+    "/families/{familyId}/family_events/{eventId}": {
+      "schema": { "$ref": "#/entities/FamilyEvent" },
+      "description": "Real-time shared family events with atomic per-user RSVP map."
+    },
+    "/families/{familyId}/gallery_items/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Real-time shared family photo gallery."
+    },
+    "/families/{familyId}/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/FamilyBusiness" },
+      "description": "Real-time shared Family Business Hub."
+    },
+    "/families/{familyId}/community_records/{recordId}": {
+      "schema": { "$ref": "#/entities/CommunityRecord" },
+      "description": "Real-time shared community ecosystem records."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user preferences and identity record."

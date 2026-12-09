@@ -47,6 +47,11 @@ data class UserProfile(
     val displayName: String = "",
     val email: String = "",
     val preferredLanguage: String = "gu",
+    val activeFamilyId: String = "",
+    val fontScale: Double? = null,
+    val festivalTheme: String? = null,
+    val lowDataMode: Boolean? = null,
+    val morningReminders: Boolean? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -174,6 +179,7 @@ data class FamilyEvent(
     val rsvpNo: Long = 0L,
     val rsvpMaybe: Long = 0L,
     val myRsvp: String = "",
+    val rsvpByUser: Map<String, String> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

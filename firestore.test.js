@@ -533,3 +533,424 @@ test("Ecosystem modules: Business Hub, Community Records, RSVP, and STRICT owner
   await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("vyavahar_entries").get());
 });
 
+test("Shared Family Space: atomic WriteBatch creation, zero-enumeration invite codes, valid join, cross-member sync & outsider denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_outsider").firestore();
+  const created = pastTime(10000);
+  const familyId = "fam_bagla_01";
+  const joinCode = "BGL2026A";
+
+  // Seed user profiles for Alice and Bob
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Bagla",
+      preferredLanguage: "gu",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob Bagla",
+      preferredLanguage: "gu",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Alice atomically creates FamilySpace + SUPER_ADMIN access + JoinCode + activeFamilyId in one WriteBatch
+  const createBatch = aliceDb.batch();
+  createBatch.set(aliceDb.collection("families").doc(familyId), {
+    familyName: "Bagla Parivar",
+    gujaratiFamilyName: "બગલા પરિવાર",
+    joinCode,
+    createdBy: ALICE_UID,
+    village: "Bagla",
+    createdAt: created,
+    updatedAt: created,
+  });
+  createBatch.set(
+    aliceDb.collection("families").doc(familyId).collection("members_access").doc(ALICE_UID),
+    {
+      uid: ALICE_UID,
+      displayName: "Alice Bagla",
+      email: "alice@example.com",
+      role: "SUPER_ADMIN",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    }
+  );
+  createBatch.set(aliceDb.collection("family_join_codes").doc(joinCode), {
+    familyId,
+    familyName: "Bagla Parivar",
+    gujaratiFamilyName: "બગલા પરિવાર",
+    createdBy: ALICE_UID,
+    active: true,
+    createdAt: created,
+    updatedAt: created,
+  });
+  createBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    activeFamilyId: familyId,
+    updatedAt: pastTime(2000),
+  });
+  await assertSucceeds(createBatch.commit());
+
+  // Zero enumeration: listing /families or /family_join_codes MUST FAIL
+  await assertFails(bobDb.collection("families").get());
+  await assertFails(bobDb.collection("family_join_codes").get());
+
+  // Exact invite code lookup succeeds
+  await assertSucceeds(bobDb.collection("family_join_codes").doc(joinCode).get());
+
+  // Wrong invite code join MUST FAIL
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob Bagla",
+      email: "bob@example.com",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode: "WRONGCODE",
+      joinedAt: pastTime(1000),
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // Self-escalation to ADMIN on join MUST FAIL even with valid code
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob Bagla",
+      email: "bob@example.com",
+      role: "ADMIN",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: pastTime(1000),
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // Legitimate join with valid joinCode & FAMILY_MEMBER role succeeds
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob Bagla",
+      email: "bob@example.com",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: pastTime(1000),
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // Cross-member real-time sync: Alice writes a family member -> Bob reads & updates it -> Outsider Charlie DENIED
+  await assertSucceeds(
+    aliceDb.collection("families").doc(familyId).collection("family_members").doc("m_shared_1").set({
+      fullName: "Kanabhai Chaudhary",
+      gujaratiName: "કાનાભાઈ ચૌધરી",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("family_members").get()
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("family_members").doc("m_shared_1").update({
+      city: "Palanpur",
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // Outsider Charlie CANNOT read or write ANY shared family data
+  await assertFails(charlieDb.collection("families").doc(familyId).get());
+  await assertFails(charlieDb.collection("families").doc(familyId).collection("family_members").get());
+  await assertFails(charlieDb.collection("families").doc(familyId).collection("businesses").get());
+});
+
+test("Shared Family RBAC: READ_ONLY blocked from writes, non-admin approvalStatus lock, concurrent rsvpByUser, synced prefs & private vault isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastTime(10000);
+  const familyId = "fam_rbac_01";
+  const joinCode = "BGLRBAC1";
+
+  // Bootstrap family + Alice SUPER_ADMIN + Bob FAMILY_MEMBER
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      preferredLanguage: "gu",
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).set({
+      familyName: "Bagla Parivar",
+      joinCode,
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "SUPER_ADMIN",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("family_members").doc("m_1").set({
+      fullName: "Member One",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "A+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "PENDING",
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("family_events").doc("e_1").set({
+      title: "Sneh Milan",
+      category: "EVENT",
+      eventDate: "2026-12-25",
+      rsvpYes: 0,
+      rsvpNo: 0,
+      rsvpMaybe: 0,
+      myRsvp: "",
+      rsvpByUser: {},
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("users").doc(ALICE_UID).collection("health_records").doc("hr_priv").set({
+      title: "Alice Private ECG",
+      recordType: "REPORT",
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  // Non-admin Bob CANNOT tamper with approvalStatus or memberRole or delete family_members
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("family_members").doc("m_1").update({
+      approvalStatus: "APPROVED",
+      updatedAt: pastTime(500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("family_members").doc("m_1").update({
+      memberRole: "ADMIN",
+      updatedAt: pastTime(500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("family_members").doc("m_1").delete()
+  );
+
+  // Admin Alice CAN approve the member
+  await assertSucceeds(
+    aliceDb.collection("families").doc(familyId).collection("family_members").doc("m_1").update({
+      approvalStatus: "APPROVED",
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // Concurrent per-user RSVP map update by Bob succeeds
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("family_events").doc("e_1").update({
+      rsvpYes: 1,
+      myRsvp: "YES",
+      rsvpByUser: { [BOB_UID]: "YES" },
+      updatedAt: pastTime(400),
+    })
+  );
+
+  // Admin Alice demotes Bob to READ_ONLY_MEMBER -> Bob can still read, but CANNOT write!
+  await assertSucceeds(
+    aliceDb.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).update({
+      role: "READ_ONLY_MEMBER",
+      status: "APPROVED",
+      updatedAt: pastTime(300),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("family_members").get()
+  );
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("family_members").doc("m_1").update({
+      city: "Surat",
+      updatedAt: pastTime(200),
+    })
+  );
+
+  // Cloud-synced UserProfile preferences validate bounds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fontScale: 1.2,
+      festivalTheme: "DIWALI",
+      lowDataMode: true,
+      morningReminders: false,
+      updatedAt: pastTime(200),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fontScale: 5.0,
+      updatedAt: pastTime(100),
+    })
+  );
+
+  // Even members of the SAME Shared Family CANNOT read Alice's Private Health Vault!
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("health_records").doc("hr_priv").get()
+  );
+});
+
+test("Hardened Shared Family Rules: deactivated invite code blocked, regular ADMIN cannot escalate to SUPER_ADMIN, non-admin cannot spoof memberRole", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieUid = "charlie_member";
+  const charlieDb = testEnv.authenticatedContext(charlieUid).firestore();
+  const daveUid = "dave_joiner";
+  const daveDb = testEnv.authenticatedContext(daveUid).firestore();
+  const created = pastTime(10000);
+  const familyId = "fam_hardened_01";
+  const joinCode = "BGLHARD1";
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("families").doc(familyId).set({
+      familyName: "Bagla Hardened",
+      joinCode,
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("family_join_codes").doc(joinCode).set({
+      familyId,
+      familyName: "Bagla Hardened",
+      createdBy: ALICE_UID,
+      active: false, // Deactivated invite code!
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Super",
+      role: "SUPER_ADMIN",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob Admin",
+      role: "ADMIN",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    });
+    await db.collection("families").doc(familyId).collection("members_access").doc(charlieUid).set({
+      uid: charlieUid,
+      displayName: "Charlie Member",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: created,
+      updatedAt: created,
+    });
+  });
+
+  // 1. Deactivated join code MUST fail even if joinCode string matches family doc
+  await assertFails(
+    daveDb.collection("families").doc(familyId).collection("members_access").doc(daveUid).set({
+      uid: daveUid,
+      displayName: "Dave",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode,
+      joinedAt: pastTime(500),
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // 2. Regular ADMIN (Bob) CANNOT promote Charlie to SUPER_ADMIN
+  await assertFails(
+    bobDb.collection("families").doc(familyId).collection("members_access").doc(charlieUid).update({
+      role: "SUPER_ADMIN",
+      updatedAt: pastTime(400),
+    })
+  );
+  // Regular ADMIN (Bob) CAN promote Charlie to BRANCH_ADMIN
+  await assertSucceeds(
+    bobDb.collection("families").doc(familyId).collection("members_access").doc(charlieUid).update({
+      role: "BRANCH_ADMIN",
+      updatedAt: pastTime(350),
+    })
+  );
+  // Demote Charlie back to FAMILY_MEMBER for check #3
+  await assertSucceeds(
+    aliceDb.collection("families").doc(familyId).collection("members_access").doc(charlieUid).update({
+      role: "FAMILY_MEMBER",
+      updatedAt: pastTime(300),
+    })
+  );
+
+  // 3. Non-admin Charlie CANNOT spoof memberRole: "SUPER_ADMIN" when creating a family_member doc
+  await assertFails(
+    charlieDb.collection("families").doc(familyId).collection("family_members").doc("m_spoof").set({
+      fullName: "Spoofed Elder",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "SUPER_ADMIN",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Non-admin Charlie CAN create a normal FAMILY_MEMBER doc
+  await assertSucceeds(
+    charlieDb.collection("families").doc(familyId).collection("family_members").doc("m_valid").set({
+      fullName: "Valid Family Member",
+      branchName: "મુખ્ય શાખા",
+      generation: 2,
+      gender: "MALE",
+      bloodGroup: "B+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
+
+

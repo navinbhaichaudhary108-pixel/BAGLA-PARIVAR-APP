@@ -49,7 +49,47 @@ service cloud.firestore {
       return incoming().createdAt == existing().createdAt;
     }
 
+    // --- SHARED FAMILY ACCESS HELPERS ---
+    function familyAccessPath(familyId, uid) {
+      return /databases/$(database)/documents/families/$(familyId)/members_access/$(uid);
+    }
+
+    function isApprovedFamilyMember(familyId) {
+      return isSignedIn() &&
+             exists(familyAccessPath(familyId, request.auth.uid)) &&
+             get(familyAccessPath(familyId, request.auth.uid)).data.status == 'APPROVED';
+    }
+
+    function canWriteFamily(familyId) {
+      return isApprovedFamilyMember(familyId) &&
+             get(familyAccessPath(familyId, request.auth.uid)).data.role in [
+               'SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'FAMILY_MEMBER'
+             ];
+    }
+
+    function isFamilyAdmin(familyId) {
+      return isBootstrappedAdmin() ||
+             (isApprovedFamilyMember(familyId) &&
+              get(familyAccessPath(familyId, request.auth.uid)).data.role in [
+                'SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN'
+              ]);
+    }
+
+    function isFamilySuperAdmin(familyId) {
+      return isBootstrappedAdmin() ||
+             (isApprovedFamilyMember(familyId) &&
+              get(familyAccessPath(familyId, request.auth.uid)).data.role == 'SUPER_ADMIN');
+    }
+
     // --- SHARED ALLOWED KEY SETS ---
+    function userProfileKeys() {
+      return [
+        'userId', 'displayName', 'email', 'preferredLanguage',
+        'activeFamilyId', 'fontScale', 'festivalTheme', 'lowDataMode', 'morningReminders',
+        'createdAt', 'updatedAt'
+      ];
+    }
+
     function memberKeys() {
       return [
         'fullName', 'gujaratiName', 'nickname', 'fatherName', 'motherName',
@@ -82,7 +122,7 @@ service cloud.firestore {
       return [
         'title', 'gujaratiTitle', 'category', 'eventDate', 'location',
         'description', 'attachmentUri', 'rsvpYes', 'rsvpNo', 'rsvpMaybe',
-        'myRsvp', 'createdAt', 'updatedAt'
+        'myRsvp', 'rsvpByUser', 'createdAt', 'updatedAt'
       ];
     }
 
@@ -128,12 +168,68 @@ service cloud.firestore {
       ];
     }
 
+    function familySpaceKeys() {
+      return [
+        'familyName', 'gujaratiFamilyName', 'joinCode', 'createdBy', 'village',
+        'createdAt', 'updatedAt'
+      ];
+    }
+
+    function familyAccessKeys() {
+      return [
+        'uid', 'displayName', 'email', 'role', 'status', 'joinCode',
+        'joinedAt', 'updatedAt'
+      ];
+    }
+
+    function joinCodeKeys() {
+      return [
+        'familyId', 'familyName', 'gujaratiFamilyName', 'createdBy', 'active',
+        'createdAt', 'updatedAt'
+      ];
+    }
+
     // --- VALIDATION BLUEPRINTS ---
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              data.preferredLanguage in ['gu', 'en'] &&
+             (!('activeFamilyId' in data) || (data.activeFamilyId is string && data.activeFamilyId.size() <= 128)) &&
+             (!('fontScale' in data) || (data.fontScale is number && data.fontScale >= 0.85 && data.fontScale <= 1.35)) &&
+             (!('festivalTheme' in data) || data.festivalTheme in ['CLASSIC', 'DIWALI', 'NAVRATRI', 'UTTARAYAN']) &&
+             (!('lowDataMode' in data) || data.lowDataMode is bool) &&
+             (!('morningReminders' in data) || data.morningReminders is bool) &&
+             hasValidTimestamps(data);
+    }
+
+    function isValidFamilySpace(data) {
+      return data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 120 &&
+             (!('gujaratiFamilyName' in data) || (data.gujaratiFamilyName is string && data.gujaratiFamilyName.size() <= 120)) &&
+             data.joinCode is string && data.joinCode.size() >= 6 && data.joinCode.size() <= 16 &&
+             data.joinCode.matches('^[A-Z0-9]+$') &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             (!('village' in data) || (data.village is string && data.village.size() <= 80)) &&
+             hasValidTimestamps(data);
+    }
+
+    function isValidFamilyAccess(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'FAMILY_MEMBER', 'GUEST', 'READ_ONLY_MEMBER'] &&
+             data.status in ['APPROVED', 'PENDING', 'SUSPENDED'] &&
+             (!('joinCode' in data) || (data.joinCode is string && data.joinCode.size() <= 16)) &&
+             data.joinedAt is timestamp && data.joinedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJoinCode(data) {
+      return data.familyId is string && isValidId(data.familyId) &&
+             data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 120 &&
+             (!('gujaratiFamilyName' in data) || (data.gujaratiFamilyName is string && data.gujaratiFamilyName.size() <= 120)) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.active is bool &&
              hasValidTimestamps(data);
     }
 
@@ -144,6 +240,7 @@ service cloud.firestore {
              data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
              data.bloodGroup in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'UNKNOWN'] &&
              data.approvalStatus in ['APPROVED', 'PENDING', 'ARCHIVED', 'CORRECTION_REQUESTED', 'REJECTED'] &&
+             (!('memberRole' in data) || data.memberRole in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'FAMILY_MEMBER', 'GUEST', 'READ_ONLY_MEMBER']) &&
              (!('donorAvailable' in data) || data.donorAvailable is bool) &&
              (!('hideSensitiveDates' in data) || data.hideSensitiveDates is bool) &&
              (!('galleryUris' in data) || (data.galleryUris is list && data.galleryUris.size() <= 30)) &&
@@ -170,6 +267,7 @@ service cloud.firestore {
              (!('rsvpNo' in data) || (data.rsvpNo is int && data.rsvpNo >= 0)) &&
              (!('rsvpMaybe' in data) || (data.rsvpMaybe is int && data.rsvpMaybe >= 0)) &&
              (!('myRsvp' in data) || data.myRsvp in ['', 'YES', 'NO', 'MAYBE']) &&
+             (!('rsvpByUser' in data) || data.rsvpByUser is map) &&
              hasValidTimestamps(data);
     }
 
@@ -235,24 +333,200 @@ service cloud.firestore {
              hasValidTimestamps(data);
     }
 
-    // --- COLLECTION RULES ---
+    // --- 1. EXACT INVITE CODE LOOKUP (ZERO ENUMERATION) ---
+    match /family_join_codes/{joinCode} {
+      allow get: if isSignedIn() && isValidId(joinCode);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(joinCode) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['familyId', 'familyName', 'createdBy', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(joinCodeKeys()) &&
+                       isValidJoinCode(incoming()) &&
+                       getAfter(/databases/$(database)/documents/families/$(incoming().familyId)).data.createdBy == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(joinCode) &&
+                       (existing().createdBy == request.auth.uid || isFamilyAdmin(existing().familyId)) &&
+                       incoming().familyId == existing().familyId &&
+                       incoming().createdBy == existing().createdBy &&
+                       unchangedCreatedAt() &&
+                       incoming().keys().hasOnly(joinCodeKeys()) &&
+                       isValidJoinCode(incoming());
+      allow delete: if isSignedIn() && isValidId(joinCode) &&
+                       (existing().createdBy == request.auth.uid || isFamilyAdmin(existing().familyId));
+    }
+
+    // --- 2. SHARED MULTI-MEMBER FAMILY SPACES (/families/{familyId}/...) ---
+    match /families/{familyId} {
+      allow get: if isValidId(familyId) && (isApprovedFamilyMember(familyId) || existing().createdBy == request.auth.uid || isBootstrappedAdmin());
+      allow list: if false;
+      allow create: if isValidId(familyId) && isSignedIn() &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['familyName', 'joinCode', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(familySpaceKeys()) &&
+                       isValidFamilySpace(incoming());
+      allow update: if isValidId(familyId) && isFamilyAdmin(familyId) &&
+                       incoming().createdBy == existing().createdBy && unchangedCreatedAt() &&
+                       incoming().keys().hasOnly(familySpaceKeys()) &&
+                       isValidFamilySpace(incoming());
+      allow delete: if isValidId(familyId) && isFamilySuperAdmin(familyId);
+
+      // Family membership & role control
+      match /members_access/{memberUid} {
+        allow get: if isValidId(memberUid) && (isOwner(memberUid) || isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(memberUid) &&
+                         incoming().uid == memberUid &&
+                         incoming().keys().hasAll(['uid', 'displayName', 'role', 'status', 'joinedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(familyAccessKeys()) &&
+                         isValidFamilyAccess(incoming()) && (
+                           // Case A: Family creator bootstrapping their own SUPER_ADMIN doc in same WriteBatch
+                           (isOwner(memberUid) &&
+                            incoming().role == 'SUPER_ADMIN' &&
+                            incoming().status == 'APPROVED' &&
+                            getAfter(/databases/$(database)/documents/families/$(familyId)).data.createdBy == request.auth.uid) ||
+                           // Case B: Authenticated user joining an existing family with an active matching joinCode
+                           (isOwner(memberUid) &&
+                            incoming().role == 'FAMILY_MEMBER' &&
+                            incoming().status == 'APPROVED' &&
+                            'joinCode' in incoming() &&
+                            incoming().joinCode == get(/databases/$(database)/documents/families/$(familyId)).data.joinCode &&
+                            exists(/databases/$(database)/documents/family_join_codes/$(incoming().joinCode)) &&
+                            get(/databases/$(database)/documents/family_join_codes/$(incoming().joinCode)).data.active == true &&
+                            get(/databases/$(database)/documents/family_join_codes/$(incoming().joinCode)).data.familyId == familyId) ||
+                           // Case C: Existing family admin adding another member
+                           isFamilyAdmin(familyId)
+                         );
+        allow update: if isValidId(memberUid) &&
+                         incoming().uid == existing().uid &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         incoming().keys().hasOnly(familyAccessKeys()) &&
+                         isValidFamilyAccess(incoming()) && (
+                           (isFamilyAdmin(familyId) &&
+                            (existing().role != 'SUPER_ADMIN' || isBootstrappedAdmin()) &&
+                            (incoming().role != 'SUPER_ADMIN' || isFamilySuperAdmin(familyId)) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'updatedAt'])) ||
+                           (isOwner(memberUid) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']))
+                         );
+        allow delete: if isValidId(memberUid) && (isOwner(memberUid) || (isFamilyAdmin(familyId) && existing().role != 'SUPER_ADMIN'));
+      }
+
+      match /family_members/{memberId} {
+        allow get: if isValidId(memberId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(memberId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['fullName', 'branchName', 'generation', 'gender', 'bloodGroup', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(memberKeys()) &&
+                         isValidFamilyMember(incoming()) &&
+                         (isFamilyAdmin(familyId) || !('memberRole' in incoming()) || incoming().memberRole == 'FAMILY_MEMBER');
+        allow update: if isValidId(memberId) && canWriteFamily(familyId) &&
+                         isValidFamilyMember(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(memberKeys()) &&
+                         (isFamilyAdmin(familyId) || (
+                           incoming().approvalStatus == existing().approvalStatus &&
+                           (!('memberRole' in incoming()) || !('memberRole' in existing()) || incoming().memberRole == existing().memberRole)
+                         ));
+        allow delete: if isValidId(memberId) && isFamilyAdmin(familyId);
+      }
+
+      match /family_profiles/{profileId} {
+        allow get: if isValidId(profileId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(profileId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['familyName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(profileKeys()) &&
+                         isValidFamilyProfile(incoming());
+        allow update: if isValidId(profileId) && canWriteFamily(familyId) &&
+                         isValidFamilyProfile(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(profileKeys());
+        allow delete: if isValidId(profileId) && isFamilyAdmin(familyId);
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isValidId(logId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(logId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['action', 'summary', 'createdAt']) &&
+                         incoming().keys().hasOnly(['action', 'summary', 'actorName', 'actorRole', 'createdAt']) &&
+                         isValidActivityLog(incoming());
+        allow update: if false;
+        allow delete: if isValidId(logId) && isFamilyAdmin(familyId);
+      }
+
+      match /family_events/{eventId} {
+        allow get: if isValidId(eventId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(eventId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['title', 'category', 'eventDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(eventKeys()) &&
+                         isValidFamilyEvent(incoming());
+        allow update: if isValidId(eventId) && canWriteFamily(familyId) &&
+                         isValidFamilyEvent(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(eventKeys());
+        allow delete: if isValidId(eventId) && canWriteFamily(familyId);
+      }
+
+      match /gallery_items/{itemId} {
+        allow get: if isValidId(itemId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(itemId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['title', 'albumName', 'photoUri', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'albumName', 'photoUri', 'capturedDate', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidGalleryItem(incoming());
+        allow update: if isValidId(itemId) && canWriteFamily(familyId) &&
+                         isValidGalleryItem(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(['title', 'albumName', 'photoUri', 'capturedDate', 'notes', 'createdAt', 'updatedAt']);
+        allow delete: if isValidId(itemId) && canWriteFamily(familyId);
+      }
+
+      match /businesses/{businessId} {
+        allow get: if isValidId(businessId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(businessId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['businessName', 'category', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(businessKeys()) &&
+                         isValidFamilyBusiness(incoming());
+        allow update: if isValidId(businessId) && canWriteFamily(familyId) &&
+                         isValidFamilyBusiness(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(businessKeys());
+        allow delete: if isValidId(businessId) && canWriteFamily(familyId);
+      }
+
+      match /community_records/{recordId} {
+        allow get: if isValidId(recordId) && (isApprovedFamilyMember(familyId) || isBootstrappedAdmin());
+        allow list: if isApprovedFamilyMember(familyId) || isBootstrappedAdmin();
+        allow create: if isValidId(recordId) && canWriteFamily(familyId) &&
+                         incoming().keys().hasAll(['moduleType', 'title', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(communityKeys()) &&
+                         isValidCommunityRecord(incoming());
+        allow update: if isValidId(recordId) && canWriteFamily(familyId) &&
+                         isValidCommunityRecord(incoming()) && unchangedCreatedAt() &&
+                         incoming().keys().hasOnly(communityKeys());
+        allow delete: if isValidId(recordId) && canWriteFamily(familyId);
+      }
+    }
+
+    // --- 3. PERSONAL CLOUD SPACE & STRICT OWNER-ONLY PRIVATE VAULTS (/users/{userId}/...) ---
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isOwner(userId);
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(userProfileKeys()) &&
                        isValidUserProfile(incoming());
       allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId && unchangedCreatedAt() &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'preferredLanguage', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'preferredLanguage',
+                         'activeFamilyId', 'fontScale', 'festivalTheme', 'lowDataMode', 'morningReminders',
+                         'updatedAt'
+                       ]);
       allow delete: if isValidId(userId) && isOwner(userId);
 
       match /family_members/{memberId} {
         allow get: if isValidId(memberId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(memberId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['fullName', 'branchName', 'generation', 'gender', 'bloodGroup', 'approvalStatus', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(memberKeys()) &&
@@ -265,7 +539,7 @@ service cloud.firestore {
 
       match /family_profiles/{profileId} {
         allow get: if isValidId(profileId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(profileId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['familyName', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(profileKeys()) &&
@@ -278,7 +552,7 @@ service cloud.firestore {
 
       match /activity_logs/{logId} {
         allow get: if isValidId(logId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(logId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['action', 'summary', 'createdAt']) &&
                          incoming().keys().hasOnly(['action', 'summary', 'actorName', 'actorRole', 'createdAt']) &&
@@ -289,7 +563,7 @@ service cloud.firestore {
 
       match /family_events/{eventId} {
         allow get: if isValidId(eventId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(eventId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['title', 'category', 'eventDate', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(eventKeys()) &&
@@ -302,7 +576,7 @@ service cloud.firestore {
 
       match /gallery_items/{itemId} {
         allow get: if isValidId(itemId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(itemId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['title', 'albumName', 'photoUri', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['title', 'albumName', 'photoUri', 'capturedDate', 'notes', 'createdAt', 'updatedAt']) &&
@@ -315,7 +589,7 @@ service cloud.firestore {
 
       match /businesses/{businessId} {
         allow get: if isValidId(businessId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(businessId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['businessName', 'category', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(businessKeys()) &&
@@ -328,7 +602,7 @@ service cloud.firestore {
 
       match /community_records/{recordId} {
         allow get: if isValidId(recordId) && (isOwner(userId) || isAdmin());
-        allow list: if isOwner(userId) || isBootstrappedAdmin();
+        allow list: if isOwner(userId) || isAdmin();
         allow create: if isValidId(recordId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['moduleType', 'title', 'status', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(communityKeys()) &&
@@ -339,7 +613,7 @@ service cloud.firestore {
         allow delete: if isValidId(recordId) && (isOwner(userId) || isAdmin());
       }
 
-      // STRICT OWNER-ONLY PRIVATE HEALTH VAULT (not accessible to other users or admins)
+      // STRICT OWNER-ONLY PRIVATE HEALTH VAULT (not accessible to other users, family members, or admins)
       match /health_records/{recordId} {
         allow get: if isValidId(recordId) && isOwner(userId);
         allow list: if isOwner(userId);
@@ -353,7 +627,7 @@ service cloud.firestore {
         allow delete: if isValidId(recordId) && isOwner(userId);
       }
 
-      // STRICT OWNER-ONLY PRIVATE VYAVAHAR DIARY (not accessible to other users or admins)
+      // STRICT OWNER-ONLY PRIVATE VYAVAHAR DIARY (not accessible to other users, family members, or admins)
       match /vyavahar_entries/{entryId} {
         allow get: if isValidId(entryId) && isOwner(userId);
         allow list: if isOwner(userId);
@@ -368,6 +642,7 @@ service cloud.firestore {
       }
     }
 
+    // --- 4. GLOBAL APK RELEASES, BUILDS & ADMINS ---
     match /app_releases/{releaseId} {
       allow get: if isValidId(releaseId) && isSignedIn() && (existing().releaseStatus == 'PUBLISHED' || isAdmin());
       allow list: if isSignedIn() && (

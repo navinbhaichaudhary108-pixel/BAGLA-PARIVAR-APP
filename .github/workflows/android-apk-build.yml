@@ -152,28 +152,29 @@ jobs:
       - name: Build Debug APK
         run: |
           ./gradlew :app:assembleDebug
-          APK_SHA256=$(sha256sum app/build/outputs/apk/debug/app-debug.apk | awk '{print $1}')
+          cp app/build/outputs/apk/debug/app-debug.apk BaglaParivar-v1.2.0.apk
+          APK_SHA256=$(sha256sum BaglaParivar-v1.2.0.apk | awk '{print $1}')
           echo "APK SHA-256: $APK_SHA256"
           echo "APK_SHA256=$APK_SHA256" >> "$GITHUB_ENV"
 
       - name: Upload Bagla Parivar APK
         uses: actions/upload-artifact@v4
         with:
-          name: BaglaParivar-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: BaglaParivar-v1.2.0-apk
+          path: BaglaParivar-v1.2.0.apk
           retention-days: 30
 
       - name: Publish Direct Mobile Download GitHub Release
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0-build-${{ github.run_number }}
-          name: Bagla Parivar v1.1.0 (Build ${{ github.run_number }})
+          tag_name: v1.2.0-build-${{ github.run_number }}
+          name: Bagla Parivar v1.2.0 (Build ${{ github.run_number }})
           body: |
-            બગલા પરિવાર (BAGLA PARIVAR) v1.1.0 Android APK
+            બગલા પરિવાર (BAGLA PARIVAR) v1.2.0 Android APK (Global Real-Time Sync + SARTHI AI)
             - Firebase / SARTHI AI Status: ${{ env.FIREBASE_MODE }}
             - Signing Key Status: ${{ env.KEYSTORE_MODE }}
             - Signing SHA-1: `${{ env.SIGNING_SHA1 }}`
             - APK SHA-256: `${{ env.APK_SHA256 }}`
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: BaglaParivar-v1.2.0.apk
           fail_on_unmatched_files: false

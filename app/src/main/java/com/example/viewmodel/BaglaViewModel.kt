@@ -1,6 +1,5 @@
 package com.example.viewmodel
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -9,77 +8,55 @@ import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
 import com.example.data.CommunityRecord
-import com.example.data.EcosystemRepository
+import com.example.data.FamilyAccessMember
 import com.example.data.FamilyBusiness
+import com.example.data.FamilyDataScope
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
-import com.example.data.FamilyRepository
+import com.example.data.FamilySpace
+import com.example.data.FestivalTheme
 import com.example.data.GalleryItem
 import com.example.data.HealthRecord
+import com.example.data.LocalEcosystemStore
+import com.example.data.LocalFamilyStore
 import com.example.data.ReleaseRepository
+import com.example.data.SyncDiagnosticsState
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
+import com.example.sync.GlobalBaglaSyncService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class BaglaViewModel(
-    private val familyRepository: FamilyRepository,
-    private val releaseRepository: ReleaseRepository,
-    private val ecosystemRepository: EcosystemRepository,
+    private val syncService: GlobalBaglaSyncService,
+    private val localFamilyStore: LocalFamilyStore,
+    private val localEcosystemStore: LocalEcosystemStore,
     val currentUserId: String,
     val currentUserName: String,
     val currentUserEmail: String?
 ) : ViewModel() {
 
-    private fun <T> Flow<T>.toUiState(tag: String, fallbackError: String): StateFlow<UiState<T>> =
-        this.map<T, UiState<T>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(tag, fallbackError, rootError)
-                emit(UiState.Error(rootError.message ?: fallbackError))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+    private val familyRepository = syncService.familyRepository
+    private val ecosystemRepository = syncService.ecosystemRepository
+    private val releaseRepository = syncService.releaseRepository
+    private val familySpaceRepository = syncService.familySpaceRepository
 
-    private val _isAdmin = MutableStateFlow(releaseRepository.isBootstrappedAdmin())
-    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
-
-    val currentUserRole: StateFlow<UserRole> = isAdmin.map { admin ->
-        when {
-            releaseRepository.isBootstrappedAdmin() -> UserRole.SUPER_ADMIN
-            admin -> UserRole.ADMIN
-            else -> UserRole.FAMILY_MEMBER
-        }
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        if (releaseRepository.isBootstrappedAdmin()) UserRole.SUPER_ADMIN else UserRole.FAMILY_MEMBER
-    )
+    val isAdmin: StateFlow<Boolean> = syncService.isAdmin
+    val currentUserRole: StateFlow<UserRole> = syncService.currentUserRole
+    val syncDiagnostics: StateFlow<SyncDiagnosticsState> = syncService.syncDiagnostics
+    val activeScope: StateFlow<FamilyDataScope> = syncService.activeScope
+    val activeFamilySpace: StateFlow<FamilySpace?> = syncService.activeFamilySpace
+    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = syncService.familyAccessMembers
 
     private val _language = MutableStateFlow(AppLanguage.GUJARATI)
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
@@ -90,61 +67,22 @@ class BaglaViewModel(
     private val _updateDismissed = MutableStateFlow(false)
     val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
 
-    val userProfileState: StateFlow<UiState<UserProfile?>> =
-        familyRepository.observeUserProfile(currentUserId)
-            .toUiState(TAG, "Failed to load user profile")
+    private val _isMigrationRunning = MutableStateFlow(false)
+    val isMigrationRunning: StateFlow<Boolean> = _isMigrationRunning.asStateFlow()
 
-    // Always apply automatic lineage calculation (Branch & Generation) dynamically from relationships!
-    val membersState: StateFlow<UiState<List<FamilyMember>>> =
-        familyRepository.observeFamilyMembers(currentUserId)
-            .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
-            .toUiState(TAG, "Failed to load family members")
-
-    val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
-        familyRepository.observeFamilyProfiles(currentUserId)
-            .toUiState(TAG, "Failed to load family profiles")
-
-    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> =
-        familyRepository.observeActivityLogs(currentUserId)
-            .toUiState(TAG, "Failed to load activity logs")
-
-    val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
-        familyRepository.observeFamilyEvents(currentUserId)
-            .toUiState(TAG, "Failed to load family events")
-
-    val galleryState: StateFlow<UiState<List<GalleryItem>>> =
-        familyRepository.observeGalleryItems(currentUserId)
-            .toUiState(TAG, "Failed to load family gallery")
-
-    val businessesState: StateFlow<UiState<List<FamilyBusiness>>> =
-        ecosystemRepository.observeBusinesses(currentUserId)
-            .toUiState(TAG, "Failed to load businesses")
-
-    val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
-        ecosystemRepository.observeCommunityRecords(currentUserId)
-            .toUiState(TAG, "Failed to load community records")
-
-    val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> =
-        ecosystemRepository.observeHealthRecords(currentUserId)
-            .toUiState(TAG, "Failed to load health vault")
-
-    val vyavaharEntriesState: StateFlow<UiState<List<VyavaharEntry>>> =
-        ecosystemRepository.observeVyavaharEntries(currentUserId)
-            .toUiState(TAG, "Failed to load vyavahar diary")
-
-    val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =
-        releaseRepository.observePublishedReleases(currentUserId)
-            .toUiState(TAG, "Failed to load published APK releases")
-
-    val adminReleasesState: StateFlow<UiState<List<AppRelease>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) releaseRepository.observeAdminReleases(currentUserId) else flowOf(emptyList())
-        }.toUiState(TAG, "Failed to load admin releases")
-
-    val adminBuildsState: StateFlow<UiState<List<AppBuild>>> =
-        isAdmin.flatMapLatest { admin ->
-            if (admin) releaseRepository.observeAdminBuilds(currentUserId) else flowOf(emptyList())
-        }.toUiState(TAG, "Failed to load build history")
+    val userProfileState: StateFlow<UiState<UserProfile?>> = syncService.userProfileState
+    val membersState: StateFlow<UiState<List<FamilyMember>>> = syncService.membersState
+    val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> = syncService.familyProfilesState
+    val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = syncService.activityLogsState
+    val eventsState: StateFlow<UiState<List<FamilyEvent>>> = syncService.eventsState
+    val galleryState: StateFlow<UiState<List<GalleryItem>>> = syncService.galleryState
+    val businessesState: StateFlow<UiState<List<FamilyBusiness>>> = syncService.businessesState
+    val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> = syncService.communityRecordsState
+    val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> = syncService.healthRecordsState
+    val vyavaharEntriesState: StateFlow<UiState<List<VyavaharEntry>>> = syncService.vyavaharEntriesState
+    val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> = syncService.publishedReleasesState
+    val adminReleasesState: StateFlow<UiState<List<AppRelease>>> = syncService.adminReleasesState
+    val adminBuildsState: StateFlow<UiState<List<AppBuild>>> = syncService.adminBuildsState
 
     val updateCheckResult: StateFlow<UpdateCheckResult> =
         publishedReleasesState.map { state ->
@@ -181,7 +119,6 @@ class BaglaViewModel(
     init {
         viewModelScope.launch {
             familyRepository.ensureUserProfile(currentUserId, currentUserName, currentUserEmail)
-            _isAdmin.value = releaseRepository.checkIsAdmin(currentUserId)
         }
         viewModelScope.launch {
             userProfileState.collect { state ->
@@ -193,6 +130,34 @@ class BaglaViewModel(
         }
     }
 
+    fun closeSync() {
+        syncService.close()
+    }
+
+    override fun onCleared() {
+        syncService.close()
+        super.onCleared()
+    }
+
+    private fun currentScope(): FamilyDataScope = activeScope.value
+
+    private fun canEditSharedData(): Boolean {
+        val role = currentUserRole.value
+        return role != UserRole.READ_ONLY_MEMBER && role != UserRole.GUEST
+    }
+
+    private fun rejectReadOnlyIfNeeded(): Boolean {
+        if (!canEditSharedData()) {
+            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                "તમારી ભૂમિકા (${currentUserRole.value.label(_language.value)}) માત્ર વાંચન માટે છે — ફેરફાર કરવા એડમિનનો સંપર્ક કરો."
+            } else {
+                "Your role (${currentUserRole.value.label(_language.value)}) is read-only. Contact a family admin."
+            }
+            return true
+        }
+        return false
+    }
+
     fun toggleLanguage() {
         val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
         _language.value = next
@@ -200,6 +165,160 @@ class BaglaViewModel(
             familyRepository.updatePreferredLanguage(currentUserId, next)
         }
     }
+
+    fun syncPreferencesToCloud(
+        fontScale: Float? = null,
+        festivalTheme: FestivalTheme? = null,
+        lowDataMode: Boolean? = null,
+        morningReminders: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            familyRepository.updateUserPreferences(
+                userId = currentUserId,
+                fontScale = fontScale?.toDouble(),
+                festivalTheme = festivalTheme,
+                lowDataMode = lowDataMode,
+                morningReminders = morningReminders
+            )
+        }
+    }
+
+    // --- SHARED FAMILY SPACE & SAFE MIGRATION ---
+
+    fun createSharedFamilySpace(
+        familyName: String,
+        gujaratiFamilyName: String,
+        village: String,
+        onSuccess: (FamilySpace) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            familySpaceRepository.createSharedFamilySpace(
+                familyName = familyName,
+                gujaratiFamilyName = gujaratiFamilyName,
+                village = village,
+                creatorDisplayName = currentUserName,
+                creatorEmail = currentUserEmail
+            ).onSuccess { space ->
+                syncService.refreshMigrationFlags()
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "શેર્ડ પરિવાર સ્પેસ તૈયાર થયો! ઇન્વાઇટ કોડ: ${space.joinCode}"
+                } else {
+                    "Shared family space created! Invite code: ${space.joinCode}"
+                }
+                onSuccess(space)
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to create shared family space"
+            }
+        }
+    }
+
+    fun joinFamilyByCode(rawCode: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            familySpaceRepository.joinFamilyByCode(
+                rawCode = rawCode,
+                displayName = currentUserName,
+                email = currentUserEmail
+            ).onSuccess { invite ->
+                syncService.refreshMigrationFlags()
+                val title = if (_language.value == AppLanguage.GUJARATI) {
+                    invite.gujaratiFamilyName.ifBlank { invite.familyName }
+                } else {
+                    invite.familyName.ifBlank { invite.gujaratiFamilyName }
+                }
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "તમે \"$title\" શેર્ડ પરિવારમાં લાઇવ જોડાઈ ગયા છો!"
+                } else {
+                    "Joined shared family \"$title\" with live real-time sync!"
+                }
+                onSuccess()
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to join family space"
+            }
+        }
+    }
+
+    fun switchToPersonalCloud() {
+        viewModelScope.launch {
+            familySpaceRepository.switchToPersonalCloud()
+                .onSuccess {
+                    syncService.refreshMigrationFlags()
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "તમે હવે તમારા પર્સનલ ક્લાઉડ સ્પેસ પર સ્વિચ થઈ ગયા છો."
+                    } else {
+                        "Switched to your personal cloud space."
+                    }
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Failed to switch space"
+                }
+        }
+    }
+
+    fun updateFamilyAccessRole(targetUid: String, newRole: UserRole, newStatus: String) {
+        val familyId = (currentScope() as? FamilyDataScope.SharedFamily)?.familyId ?: return
+        viewModelScope.launch {
+            familySpaceRepository.updateMemberAccessRole(
+                familyId = familyId,
+                targetUid = targetUid,
+                newRole = newRole.name,
+                newStatus = newStatus
+            ).onSuccess {
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "સભ્યની ભૂમિકા (${newRole.label(_language.value)}) અપડેટ થઈ."
+                } else {
+                    "Member role updated to ${newRole.label(_language.value)}."
+                }
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to update role"
+            }
+        }
+    }
+
+    fun migratePersonalCloudToSharedFamily() {
+        val familyId = (currentScope() as? FamilyDataScope.SharedFamily)?.familyId ?: return
+        if (_isMigrationRunning.value) return
+        viewModelScope.launch {
+            _isMigrationRunning.value = true
+            familySpaceRepository.migratePersonalCloudToSharedFamily(currentUserId, familyId)
+                .onSuccess { summary ->
+                    syncService.refreshMigrationFlags()
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "સુરક્ષિત માઇગ્રેશન પૂર્ણ: કુલ ${summary.totalCopied} રેકોર્ડ શેર્ડ પરિવારમાં કોપી થયા (ખાનગી હેલ્થ/વ્યવહાર ડેટા સુરક્ષિત રીતે ખાનગી જ રહ્યો)."
+                    } else {
+                        "Safe migration complete: ${summary.totalCopied} records copied to shared family (private health/vyavahar stayed strictly personal)."
+                    }
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Migration failed"
+                }
+            _isMigrationRunning.value = false
+        }
+    }
+
+    fun migrateLocalDeviceToCloud() {
+        if (_isMigrationRunning.value) return
+        viewModelScope.launch {
+            _isMigrationRunning.value = true
+            familySpaceRepository.migrateLocalDeviceToCloud(
+                userId = currentUserId,
+                targetScope = currentScope(),
+                localFamilyStore = localFamilyStore,
+                localEcosystemStore = localEcosystemStore
+            ).onSuccess { summary ->
+                syncService.refreshMigrationFlags()
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "ફોનનો લોકલ ડેટા ક્લાઉડમાં સુરક્ષિત રીતે સિંક થયો (${summary.totalCopied} રેકોર્ડ)."
+                } else {
+                    "Local device data synced safely to cloud (${summary.totalCopied} records)."
+                }
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Local sync failed"
+            }
+            _isMigrationRunning.value = false
+        }
+    }
+
+    // --- UPDATES & BANNER ---
 
     fun dismissUpdateBanner() {
         _updateDismissed.value = true
@@ -227,39 +346,47 @@ class BaglaViewModel(
         _statusBanner.value = null
     }
 
+    // --- ATOMIC MEMBER & LINEAGE WRITE ---
+
     fun saveMember(member: FamilyMember, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
+            val scope = currentScope()
             val currentList = (membersState.value as? UiState.Success)?.data.orEmpty()
             val (autoGen, autoBranch) = FamilyLineageEngine.previewForCandidate(member, currentList)
             val normalizedMember = member.copy(
                 generation = autoGen,
                 branchName = autoBranch
             )
-            val result = familyRepository.saveFamilyMember(currentUserId, normalizedMember)
-            result.onSuccess { savedId ->
-                // Propagate automatic lineage recalculation to any affected relatives in Firestore
-                val updatedWithSaved = currentList.filterNot { it.id == savedId } + normalizedMember.copy(id = savedId)
-                val recalculated = FamilyLineageEngine.recalculateAll(updatedWithSaved)
-                val oldById = currentList.associateBy { it.id }
-                recalculated.forEach { m ->
-                    val old = oldById[m.id]
-                    if (old != null && m.id != savedId &&
-                        (old.generation != m.generation || old.branchName != m.branchName)
-                    ) {
-                        familyRepository.updateMemberLineage(currentUserId, m.id, m.branchName, m.generation)
-                    }
-                }
-                familyRepository.recordActivityLog(
-                    userId = currentUserId,
-                    action = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
-                    summary = "${normalizedMember.displayName(_language.value)} (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
-                    actorName = currentUserName,
-                    actorRole = currentUserRole.value.name
-                )
+
+            val predictedId = member.id.ifBlank { "__new_candidate__" }
+            val updatedWithSaved = currentList.filterNot { it.id == predictedId } + normalizedMember.copy(id = predictedId)
+            val recalculated = FamilyLineageEngine.recalculateAll(updatedWithSaved)
+            val oldById = currentList.associateBy { it.id }
+            val lineageUpdates = recalculated.mapNotNull { m ->
+                val old = oldById[m.id]
+                if (old != null && m.id != predictedId &&
+                    (old.generation != m.generation || old.branchName != m.branchName)
+                ) {
+                    Triple(m.id, m.branchName, m.generation)
+                } else null
+            }
+
+            val result = familyRepository.saveMemberWithLineageBatch(
+                scope = scope,
+                member = normalizedMember,
+                lineageUpdates = lineageUpdates,
+                canModifyPrivilegedFields = isAdmin.value || !scope.isSharedFamily,
+                activityAction = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
+                activitySummary = "${normalizedMember.displayName(_language.value)} (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
+                actorName = currentUserName,
+                actorRole = currentUserRole.value.name
+            )
+            result.onSuccess {
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "સભ્યની માહિતી સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
+                    "સભ્યની માહિતી લાઇવ સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
                 } else {
-                    "Family member saved (${normalizedMember.branchName}, Gen ${normalizedMember.generation})."
+                    "Family member synced live (${normalizedMember.branchName}, Gen ${normalizedMember.generation})."
                 }
                 onSuccess()
             }.onFailure { err ->
@@ -269,11 +396,13 @@ class BaglaViewModel(
     }
 
     fun approveMember(memberId: String, status: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.updateMemberApproval(currentUserId, memberId, status)
+            val scope = currentScope()
+            familyRepository.updateMemberApproval(scope, memberId, status)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = "APPROVAL_$status",
                         summary = "Member $memberId marked $status",
                         actorName = currentUserName,
@@ -290,11 +419,13 @@ class BaglaViewModel(
     }
 
     fun deleteMember(memberId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.deleteFamilyMember(currentUserId, memberId)
+            val scope = currentScope()
+            familyRepository.deleteFamilyMember(scope, memberId)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = "MEMBER_DELETED",
                         summary = "Removed member record $memberId",
                         actorName = currentUserName,
@@ -306,11 +437,13 @@ class BaglaViewModel(
     }
 
     fun saveFamilyProfile(profile: FamilyProfile, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.saveFamilyProfile(currentUserId, profile)
+            val scope = currentScope()
+            familyRepository.saveFamilyProfile(scope, profile)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = if (profile.id.isBlank()) "FAMILY_PROFILE_CREATED" else "FAMILY_PROFILE_UPDATED",
                         summary = profile.displayTitle(_language.value),
                         actorName = currentUserName,
@@ -328,18 +461,21 @@ class BaglaViewModel(
     }
 
     fun deleteFamilyProfile(profileId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.deleteFamilyProfile(currentUserId, profileId)
+            familyRepository.deleteFamilyProfile(currentScope(), profileId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete family profile" }
         }
     }
 
     fun saveEvent(event: FamilyEvent, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.saveFamilyEvent(currentUserId, event)
+            val scope = currentScope()
+            familyRepository.saveFamilyEvent(scope, event)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = "EVENT_SAVED",
                         summary = event.displayTitle(_language.value),
                         actorName = currentUserName,
@@ -357,20 +493,22 @@ class BaglaViewModel(
     }
 
     fun deleteEvent(eventId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.deleteFamilyEvent(currentUserId, eventId)
+            familyRepository.deleteFamilyEvent(currentScope(), eventId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete event" }
         }
     }
 
     fun updateEventRsvp(event: FamilyEvent, choice: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.updateEventRsvp(currentUserId, event, choice)
+            ecosystemRepository.updateEventRsvpAtomic(currentScope(), event.id, choice)
                 .onSuccess {
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "હાજરી (RSVP) અપડેટ થઈ ગઈ."
+                        "હાજરી (RSVP) લાઇવ અપડેટ થઈ ગઈ."
                     } else {
-                        "RSVP updated successfully."
+                        "RSVP synced live."
                     }
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "RSVP failed" }
@@ -378,11 +516,13 @@ class BaglaViewModel(
     }
 
     fun saveBusiness(business: FamilyBusiness, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.saveBusiness(currentUserId, business)
+            val scope = currentScope()
+            ecosystemRepository.saveBusiness(scope, business)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = "BUSINESS_SAVED",
                         summary = "${business.businessName} (${business.category})",
                         actorName = currentUserName,
@@ -400,22 +540,29 @@ class BaglaViewModel(
     }
 
     fun recommendBusiness(business: FamilyBusiness) {
-        saveBusiness(business.copy(recommendations = business.recommendations + 1L))
+        if (rejectReadOnlyIfNeeded()) return
+        viewModelScope.launch {
+            ecosystemRepository.recommendBusinessAtomic(currentScope(), business.id)
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Recommendation failed" }
+        }
     }
 
     fun deleteBusiness(businessId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.deleteBusiness(currentUserId, businessId)
+            ecosystemRepository.deleteBusiness(currentScope(), businessId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete business" }
         }
     }
 
     fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.saveCommunityRecord(currentUserId, record)
+            val scope = currentScope()
+            ecosystemRepository.saveCommunityRecord(scope, record)
                 .onSuccess {
                     familyRepository.recordActivityLog(
-                        userId = currentUserId,
+                        scope = scope,
                         action = "ECO_${record.moduleType}",
                         summary = record.displayTitle(_language.value),
                         actorName = currentUserName,
@@ -433,11 +580,14 @@ class BaglaViewModel(
     }
 
     fun deleteCommunityRecord(recordId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.deleteCommunityRecord(currentUserId, recordId)
+            ecosystemRepository.deleteCommunityRecord(currentScope(), recordId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete record" }
         }
     }
+
+    // --- STRICT PRIVATE VAULTS (ALWAYS /users/{uid}/...) ---
 
     fun saveHealthRecord(record: HealthRecord, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
@@ -484,8 +634,9 @@ class BaglaViewModel(
     }
 
     fun addGalleryPhoto(item: GalleryItem, onSuccess: () -> Unit = {}) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.addGalleryItem(currentUserId, item)
+            familyRepository.addGalleryItem(currentScope(), item)
                 .onSuccess {
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "ફોટો ગેલેરીમાં ઉમેરાયો."
@@ -499,8 +650,9 @@ class BaglaViewModel(
     }
 
     fun deleteGalleryPhoto(itemId: String) {
+        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            familyRepository.deleteGalleryItem(currentUserId, itemId)
+            familyRepository.deleteGalleryItem(currentScope(), itemId)
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Failed to delete photo" }
         }
     }
@@ -565,7 +717,6 @@ class BaglaViewModel(
     }
 
     private companion object {
-        const val TAG = "BaglaViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
     }
 }
