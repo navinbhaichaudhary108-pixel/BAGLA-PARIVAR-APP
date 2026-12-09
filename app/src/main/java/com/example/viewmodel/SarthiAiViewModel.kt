@@ -3,25 +3,20 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiApiException
+import com.example.ai.GeminiApiKeyResolver
+import com.example.ai.GeminiChatTurn
+import com.example.ai.GeminiDirectClient
+import com.example.ai.GeminiMissingKeyException
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.data.LocalEcosystemStore
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.FamilyLineageEngine
-import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,22 +28,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 private const val AI_TAG = "SarthiAiViewModel"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val PRIMARY_TIMEOUT_MS = 30_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
-    "unavailable",
-    "overloaded",
-    "high demand",
-    "resource exhausted",
-    "resource_exhausted",
-    "quota",
-    "rate limit",
-    "too many requests",
-    "deadline exceeded",
-)
 
 data class AiChatMessage(
     val id: String,
@@ -62,6 +43,7 @@ data class SarthiAiUiState(
     val streamingText: String = "",
     val busy: Boolean = false,
     val errorMessage: String? = null,
+    val needsApiKeySetup: Boolean = false,
     val lastUserPrompt: String? = null
 )
 
@@ -73,46 +55,28 @@ sealed interface WishUiState {
 }
 
 /**
- * SARTHI AI (સારથી AI) — Official Firebase AI Logic (Gemini) family guidance assistant.
- * Uses Firebase AI Logic + App Check securely with zero hardcoded API keys.
+ * SARTHI AI (સારથી AI) — Direct Google Gemini API (`gemini-2.5-flash`) family assistant.
+ * Connects directly to Google Gemini without Firebase AI Logic or Firebase App Check.
+ * Reads API key from local app Settings ("સેટિંગ્સ & APK") first, falling back to BuildConfig.GEMINI_API_KEY.
  */
-class SarthiAiViewModel : ViewModel() {
+class SarthiAiViewModel(
+    private val ecosystemStore: LocalEcosystemStore? = null,
+    private val geminiClient: GeminiDirectClient = GeminiDirectClient()
+) : ViewModel() {
 
-    private val systemPrompt: Content = content {
-        text(
-            """
-            You are SARTHI AI (સારથી AI), the intelligent, respectful, and accurate digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
-            Capabilities & Rules:
-            1. Reply in natural, warm, polite Gujarati when the user asks in Gujarati (or when Gujarati is the active language), and in clear English when asked in English.
-            2. Answer family directory, blood group, profession, business, branch, generation, relationship, birthday, anniversary, death anniversary, location, heritage/Kuldevi, and family profile questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
-            3. Never invent fake family members, phone numbers, blood groups, relationships, or dates not in the provided context. If a member/record is missing, politely say so and suggest adding it in the app.
-            4. Writing Studio: When asked to write birthday wishes, wedding invitations (લગ્ન આમંત્રણ), anniversary wishes, condolence/Shradhanjali/Besna messages (શ્રદ્ધાંજલિ / બેસણું), or family announcements, write culturally authentic, ready-to-share Gujarati or English messages.
-            5. Career & Gujarat Guidance: Provide helpful, honest general guidance on Gujarat Government schemes, scholarships, farmer support, and competitive exams (GPSC, GSSSB, Gujarat PSI, Forest Guard, Forester, UPSC, SSC) while advising users to verify final official circulars on government portals.
-            6. Keep responses concise, structured, respectful (use 'સ્વ.' for deceased elders), and easy to read on mobile phones.
-            """.trimIndent()
-        )
-    }
+    private val systemPromptText: String =
+        """
+        You are SARTHI AI (સારથી AI), the intelligent, respectful, and accurate digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
+        Capabilities & Rules:
+        1. Reply in natural, warm, polite Gujarati when the user asks in Gujarati (or when Gujarati is the active language), and in clear English when asked in English.
+        2. Answer family directory, blood group, profession, business, branch, generation, relationship, birthday, anniversary, death anniversary, location, heritage/Kuldevi, and family profile questions strictly using the AUTHORIZED FAMILY CONTEXT provided with each message.
+        3. Never invent fake family members, phone numbers, blood groups, relationships, or dates not in the provided context. If a member/record is missing, politely say so and suggest adding it in the app.
+        4. Writing Studio: When asked to write birthday wishes, wedding invitations (લગ્ન આમંત્રણ), anniversary wishes, condolence/Shradhanjali/Besna messages (શ્રદ્ધાંજલિ / બેસણું), or family announcements, write culturally authentic, ready-to-share Gujarati or English messages.
+        5. Career & Gujarat Guidance: Provide helpful, honest general guidance on Gujarat Government schemes, scholarships, farmer support, and competitive exams (GPSC, GSSSB, Gujarat PSI, Forest Guard, Forester, UPSC, SSC) while advising users to verify final official circulars on government portals.
+        6. Keep responses concise, structured, respectful (use 'સ્વ.' for deceased elders), and easy to read on mobile phones.
+        """.trimIndent()
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            systemInstruction = systemPrompt,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            }
-        )
-
-    private val primaryModel by lazy {
-        createModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
-    }
-
-    private val fallbackModel by lazy {
-        createModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
-    }
-
-    private val chatHistory = mutableListOf<Content>()
+    private val chatHistory = mutableListOf<GeminiChatTurn>()
 
     private val _uiState = MutableStateFlow(SarthiAiUiState())
     val uiState: StateFlow<SarthiAiUiState> = _uiState.asStateFlow()
@@ -120,64 +84,76 @@ class SarthiAiViewModel : ViewModel() {
     private val _wishState = MutableStateFlow<WishUiState>(WishUiState.Idle)
     val wishState: StateFlow<WishUiState> = _wishState.asStateFlow()
 
-    private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+    private fun requireActiveApiKey(): String {
+        val key = GeminiApiKeyResolver.resolveKey(ecosystemStore)
+        if (key.isBlank()) throw GeminiMissingKeyException()
+        return key
+    }
+
+    private fun isTransientFailure(e: Exception): Boolean {
+        if (e is GeminiApiException) {
+            return e.httpCode in setOf(429, 500, 503, 504)
         }
         return false
     }
 
     private suspend fun <T> runWithFallback(
-        block: suspend (GenerativeModel) -> T
+        block: suspend (modelName: String, apiKey: String) -> T
     ): T {
+        val apiKey = requireActiveApiKey()
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
+            return withTimeout(PRIMARY_TIMEOUT_MS) {
+                block(GeminiDirectClient.PRIMARY_MODEL, apiKey)
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(AI_TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) timed out; falling back", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+            if (!isTransientFailure(e)) {
                 throw e
             }
-            Log.w(AI_TAG, "Primary model hit transient error; falling back", e)
+            Log.w(AI_TAG, "Primary model hit transient error (${e.message}); falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        return withTimeout(FALLBACK_TIMEOUT_MS) {
+            block(GeminiDirectClient.FALLBACK_MODEL, apiKey)
+        }
+    }
+
+    private fun isKeyError(e: Exception): Boolean {
+        if (e is GeminiMissingKeyException) return true
+        if (e is GeminiApiException) {
+            val raw = e.message.lowercase()
+            return e.httpCode in setOf(400, 401, 403) &&
+                ("api key" in raw || "api_key" in raw || "unauthenticated" in raw || "permission" in raw || "invalid" in raw)
+        }
+        return false
     }
 
     private fun formatFriendlyError(e: Exception, language: AppLanguage): String {
         val raw = e.message.orEmpty().lowercase()
         val isGu = language == AppLanguage.GUJARATI
         return when {
-            "api key not valid" in raw || "api_key_invalid" in raw || "invalid api key" in raw -> {
+            e is GeminiMissingKeyException -> {
                 if (isGu) {
-                    "SARTHI AI સેવા હાલ આ APK બિલ્ડમાં Firebase કન્ફિગરેશન વગર જોડાયેલ નથી (અમાન્ય API કી). AI Studio માંથી બનાવેલ સત્તાવાર APK અથવા GitHub Secret (GOOGLE_SERVICES_JSON) સાથે બનાવેલ APK ઇન્સ્ટોલ કરો."
+                    "Sarthi AI માટે Gemini API Key સેટ કરેલ નથી. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં જઈ તમારી Gemini API Key પેસ્ટ કરી સેવ કરો."
                 } else {
-                    "SARTHI AI cannot connect because this APK build was packaged without valid Firebase config (invalid API key). Install the official AI Studio APK or configure the GOOGLE_SERVICES_JSON secret in GitHub Actions."
+                    "Gemini API Key is not configured yet. Please open 'Profile → Settings & APK' and paste your Gemini API Key to activate Sarthi AI."
                 }
             }
-            "app check" in raw || "403" in raw || "attestation" in raw -> {
-                val detail = e.localizedMessage?.take(140).orEmpty()
+            isKeyError(e) -> {
                 if (isGu) {
-                    "Firebase App Check વેરિફિકેશન પૂર્ણ થયું નથી. ઇન્ટરનેટ/Google Play Services તપાસી ફરી પ્રયાસ કરો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "Gemini API Key અમાન્ય અથવા સમાપ્ત થયેલ છે. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં સાચી Gemini API Key પેસ્ટ કરી સેવ કરો."
                 } else {
-                    "Firebase App Check verification failed. Please check your internet and Google Play Services, then retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "The configured Gemini API Key is invalid or restricted. Please update your Gemini API Key in 'Profile → Settings & APK'."
                 }
             }
-            "quota" in raw || "429" in raw || "resource_exhausted" in raw -> {
+            "quota" in raw || "429" in raw || "resource_exhausted" in raw || (e is GeminiApiException && e.httpCode == 429) -> {
                 if (isGu) {
-                    "SARTHI AI પર હાલમાં વધુ વિનંતીઓ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
+                    "Sarthi AI પર હાલમાં વધુ વિનંતીઓ છે (Rate Limit). કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
                 } else {
-                    "SARTHI AI is experiencing high demand. Please retry in a few seconds."
+                    "Sarthi AI is experiencing high demand (rate limit). Please retry in a few seconds."
                 }
             }
             "unable to resolve host" in raw || "network" in raw || "failed to connect" in raw || "timeout" in raw -> {
@@ -190,9 +166,9 @@ class SarthiAiViewModel : ViewModel() {
             else -> {
                 val detail = e.localizedMessage?.take(140).orEmpty()
                 if (isGu) {
-                    "SARTHI AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "Sarthi AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 } else {
-                    "SARTHI AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "Sarthi AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 }
             }
         }
@@ -305,10 +281,10 @@ class SarthiAiViewModel : ViewModel() {
             }
         }
         val heritageAndPride = communityRecords.filter {
-            it.moduleType in listOf("HERITAGE_STORY", "PRIDE_VIP", "JOB_CAREER", "RIDE_SHARE", "LOCAL_SKILL")
+            it.moduleType in listOf("HERITAGE_STORY", "PRIDE_VIP", "BAL_GOKUL")
         }
         if (heritageAndPride.isNotEmpty()) {
-            sb.appendLine("FAMILY KNOWLEDGE BASE, PRIDE, JOBS & RURAL UPDATES (${heritageAndPride.size}):")
+            sb.appendLine("FAMILY KNOWLEDGE BASE & HERITAGE (${heritageAndPride.size}):")
             heritageAndPride.take(30).forEach { r ->
                 sb.appendLine("- [${r.moduleType}/${r.category}] ${r.title} (${r.gujaratiTitle}) | ${r.subtitle} | Loc: ${r.location} | Details: ${r.details.take(220)}")
             }
@@ -352,6 +328,7 @@ class SarthiAiViewModel : ViewModel() {
             streamingText = "",
             busy = true,
             errorMessage = null,
+            needsApiKeySetup = false,
             lastUserPrompt = trimmed
         )
 
@@ -365,21 +342,23 @@ class SarthiAiViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val replyText = runWithFallback { model ->
-                    val chat = model.startChat(history = chatHistory.toList())
+                val replyText = runWithFallback { modelName, apiKey ->
                     val accumulated = StringBuilder()
-                    chat.sendMessageStream(groundedPrompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
+                    geminiClient.streamGenerateContent(
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        systemInstruction = systemPromptText,
+                        history = chatHistory.toList(),
+                        userPrompt = groundedPrompt,
+                        onChunk = { delta ->
                             accumulated.append(delta)
                             _uiState.value = _uiState.value.copy(streamingText = accumulated.toString())
                         }
-                    }
-                    accumulated.toString()
+                    )
                 }
                 if (replyText.isNotBlank()) {
-                    chatHistory.add(content("user") { text(trimmed) })
-                    chatHistory.add(content("model") { text(replyText) })
+                    chatHistory.add(GeminiChatTurn(role = "user", text = trimmed))
+                    chatHistory.add(GeminiChatTurn(role = "model", text = replyText))
                     if (chatHistory.size > 16) {
                         chatHistory.subList(0, chatHistory.size - 16).clear()
                     }
@@ -393,21 +372,22 @@ class SarthiAiViewModel : ViewModel() {
                         messages = _uiState.value.messages + aiMsg,
                         streamingText = "",
                         busy = false,
-                        errorMessage = null
+                        errorMessage = null,
+                        needsApiKeySetup = false
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
                         busy = false,
                         streamingText = "",
                         errorMessage = if (language == AppLanguage.GUJARATI) {
-                            "SARTHI AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
+                            "Sarthi AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
                         } else {
-                            "SARTHI AI returned an empty response. Please try again."
+                            "Sarthi AI returned an empty response. Please try again."
                         }
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(AI_TAG, "SARTHI AI timed out after fallback attempt", e)
+                Log.e(AI_TAG, "Sarthi AI timed out after fallback attempt", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
                     streamingText = "",
@@ -420,11 +400,12 @@ class SarthiAiViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(AI_TAG, "SARTHI AI generation failed", e)
+                Log.e(AI_TAG, "Sarthi AI direct Gemini request failed", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
                     streamingText = "",
-                    errorMessage = formatFriendlyError(e, language)
+                    errorMessage = formatFriendlyError(e, language),
+                    needsApiKeySetup = isKeyError(e)
                 )
             }
         }
@@ -472,15 +453,13 @@ class SarthiAiViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val wishText = runWithFallback { model ->
-                    val sb = StringBuilder()
-                    model.generateContentStream(prompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            sb.append(delta)
-                        }
-                    }
-                    sb.toString().trim()
+                val wishText = runWithFallback { modelName, apiKey ->
+                    geminiClient.generateContent(
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        systemInstruction = systemPromptText,
+                        prompt = prompt
+                    )
                 }
                 if (wishText.isNotBlank()) {
                     _wishState.value = WishUiState.Success(wishText)

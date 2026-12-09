@@ -85,7 +85,7 @@ import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
-import com.example.firebase.configureAppCheck
+import com.example.firebase.initializeFirebase
 import com.example.sync.GlobalBaglaSyncService
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
@@ -120,8 +120,8 @@ class MainActivity : ComponentActivity() {
         // STEP 0: Install non-suppressing crash recorder for on-device diagnostics
         CrashDiagnostics.install(this)
 
-        // STEP 1: Configure Firebase & App Check with launch intent BEFORE setContent, ViewModels, or Firebase calls
-        val firebaseReady = configureAppCheck(this, intent)
+        // STEP 1: Initialize FirebaseApp for Firestore & Auth (no Firebase App Check)
+        val firebaseReady = initializeFirebase(this)
 
         enableEdgeToEdge()
 
@@ -338,7 +338,12 @@ private fun LocalBaglaApp(
     val aiViewModel: SarthiAiViewModel = viewModel(
         key = "sarthi_ai_local",
         factory = viewModelFactory {
-            initializer { SarthiAiViewModel() }
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                SarthiAiViewModel(ecosystemStore = LocalEcosystemStore(app))
+            }
         }
     )
 
@@ -470,7 +475,12 @@ private fun AuthenticatedBaglaApp(
     val aiViewModel: SarthiAiViewModel = viewModel(
         key = "sarthi_ai_$currentUserId",
         factory = viewModelFactory {
-            initializer { SarthiAiViewModel() }
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                SarthiAiViewModel(ecosystemStore = LocalEcosystemStore(app))
+            }
         }
     )
 
@@ -866,6 +876,10 @@ private fun BaglaAppScaffold(
                     communityRecords = communityRecords,
                     onOpenMember = { m ->
                         activeMemberProfileId = m.id
+                    },
+                    onOpenSettings = {
+                        showSarthiAiOverlay = false
+                        selectedTab = MainTab.PROFILE
                     }
                 )
             }
@@ -1181,7 +1195,8 @@ private fun BaglaAppScaffold(
                     language = language,
                     businesses = businesses,
                     communityRecords = communityRecords,
-                    onOpenMember = { m -> activeMemberProfileId = m.id }
+                    onOpenMember = { m -> activeMemberProfileId = m.id },
+                    onOpenSettings = { selectedTab = MainTab.PROFILE }
                 )
 
                 MainTab.BUSINESS -> BusinessHubScreen(

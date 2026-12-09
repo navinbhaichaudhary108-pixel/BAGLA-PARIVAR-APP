@@ -105,7 +105,8 @@ fun SarthiAiScreen(
     language: AppLanguage,
     businesses: List<FamilyBusiness> = emptyList(),
     communityRecords: List<CommunityRecord> = emptyList(),
-    onOpenMember: (FamilyMember) -> Unit = {}
+    onOpenMember: (FamilyMember) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -452,27 +453,44 @@ fun SarthiAiScreen(
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            if (uiState.lastUserPrompt != null) {
-                                Button(
-                                    onClick = {
-                                        aiViewModel.retryLastMessage(
-                                            members = members,
-                                            events = events,
-                                            language = language,
-                                            familyProfiles = familyProfiles,
-                                            businesses = businesses,
-                                            communityRecords = communityRecords
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError
-                                    ),
-                                    modifier = Modifier.testTag("sarthi_ai_retry_button")
-                                ) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isGu) "ફરી પ્રયાસ કરો" else "Retry")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (uiState.needsApiKeySetup) {
+                                    Button(
+                                        onClick = onOpenSettings,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF1B873F),
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("sarthi_ai_open_settings_button")
+                                    ) {
+                                        Text(if (isGu) "સેટિંગ્સમાં API Key ઉમેરો" else "Open Settings")
+                                    }
+                                }
+                                if (uiState.lastUserPrompt != null) {
+                                    Button(
+                                        onClick = {
+                                            aiViewModel.retryLastMessage(
+                                                members = members,
+                                                events = events,
+                                                language = language,
+                                                familyProfiles = familyProfiles,
+                                                businesses = businesses,
+                                                communityRecords = communityRecords
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        modifier = Modifier.testTag("sarthi_ai_retry_button")
+                                    ) {
+                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (isGu) "ફરી પ્રયાસ કરો" else "Retry")
+                                    }
                                 }
                             }
                         }

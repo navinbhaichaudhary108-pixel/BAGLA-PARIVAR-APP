@@ -36,6 +36,20 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putBoolean(KEY_REMINDERS, enabled).apply()
     }
 
+    // --- SARTHI AI DIRECT GEMINI API KEY (LOCAL STORAGE FALLBACK) ---
+    fun loadGeminiApiKey(): String = prefs.getString(KEY_GEMINI_API_KEY, "").orEmpty().trim()
+    fun saveGeminiApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_GEMINI_API_KEY).apply()
+        } else {
+            prefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
+        }
+    }
+    fun clearGeminiApiKey() {
+        prefs.edit().remove(KEY_GEMINI_API_KEY).apply()
+    }
+
     // --- BUSINESSES ---
     fun loadBusinesses(): List<FamilyBusiness> = runCatching {
         val raw = prefs.getString(KEY_BUSINESSES, null) ?: return emptyList()
@@ -250,5 +264,6 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_COMMUNITY = "eco_community_json"
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
+        private const val KEY_GEMINI_API_KEY = "sarthi_gemini_api_key"
     }
 }

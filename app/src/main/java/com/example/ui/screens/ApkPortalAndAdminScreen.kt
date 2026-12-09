@@ -78,16 +78,26 @@ import java.util.Locale
 
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import com.example.ai.GeminiApiKeyResolver
+import com.example.ai.GeminiApiKeySource
 import com.example.data.FamilyAccessMember
 import com.example.data.FestivalTheme
+import com.example.data.LocalEcosystemStore
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
 import com.example.ui.components.SharedFamilySyncCard
@@ -336,6 +346,11 @@ fun ApkPortalAndAdminScreen(
         }
 
         if (activeSection == 0) {
+            // === SARTHI AI DIRECT GEMINI API KEY SETTINGS (LOCAL STORAGE FALLBACK) ===
+            item {
+                GeminiApiKeySettingsCard(language = language)
+            }
+
             // === GLOBAL REAL-TIME SYNC & SHARED FAMILY SPACE CENTER ===
             item {
                 SharedFamilySyncCard(
@@ -1119,3 +1134,216 @@ private fun AdminMetricCard(
         }
     }
 }
+
+@Composable
+private fun GeminiApiKeySettingsCard(
+    language: AppLanguage
+) {
+    val context = LocalContext.current
+    val isGu = language == AppLanguage.GUJARATI
+    val store = remember(context) { LocalEcosystemStore(context) }
+
+    var savedKey by remember { mutableStateOf(store.loadGeminiApiKey()) }
+    var inputKey by remember { mutableStateOf(savedKey) }
+    var showKey by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    val activeSource = remember(savedKey) {
+        when {
+            GeminiApiKeyResolver.isUsableKey(savedKey) -> GeminiApiKeySource.IN_APP_SETTINGS
+            GeminiApiKeyResolver.getBuildConfigKey().isNotEmpty() -> GeminiApiKeySource.BUILD_CONFIG_SECRET
+            else -> GeminiApiKeySource.NOT_CONFIGURED
+        }
+    }
+
+    val sarthiGreen = Color(0xFF1B873F)
+    val statusColor = when (activeSource) {
+        GeminiApiKeySource.IN_APP_SETTINGS, GeminiApiKeySource.BUILD_CONFIG_SECRET -> sarthiGreen
+        GeminiApiKeySource.NOT_CONFIGURED -> MaterialTheme.colorScheme.error
+    }
+    val statusText = when (activeSource) {
+        GeminiApiKeySource.IN_APP_SETTINGS -> if (isGu) {
+            "એક્ટિવ • ફોન સ્ટોરેજ (એપ સેટિંગ્સ કી)"
+        } else {
+            "Active • Saved in App Settings"
+        }
+        GeminiApiKeySource.BUILD_CONFIG_SECRET -> if (isGu) {
+            "એક્ટિવ • APK બિલ્ડ સિક્રેટમાંથી ઓટોમેટિક"
+        } else {
+            "Active • Auto-loaded from APK Build Secret"
+        }
+        GeminiApiKeySource.NOT_CONFIGURED -> if (isGu) {
+            "API Key સેટ નથી — નીચે પેસ્ટ કરી સેવ કરો"
+        } else {
+            "API Key Not Set — Paste and save below"
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_settings_card"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Sarthi AI",
+                    tint = sarthiGreen,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isGu) "Sarthi AI • Gemini API Key સેટિંગ" else "Sarthi AI • Gemini API Key",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isGu) {
+                            "ડાયરેક્ટ Gemini (gemini-2.5-flash) — App Check વગર"
+                        } else {
+                            "Direct Gemini API (gemini-2.5-flash) — No App Check"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                color = statusColor.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (activeSource == GeminiApiKeySource.NOT_CONFIGURED) {
+                            Icons.Filled.Key
+                        } else {
+                            Icons.Filled.CheckCircle
+                        },
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = statusColor
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = inputKey,
+                onValueChange = {
+                    inputKey = it
+                    feedbackMessage = null
+                },
+                label = { Text(if (isGu) "Gemini API Key પેસ્ટ કરો (AIza...)" else "Paste Gemini API Key (AIza...)") },
+                placeholder = { Text("AIzaSy...") },
+                singleLine = true,
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { showKey = !showKey },
+                        modifier = Modifier.testTag("toggle_gemini_key_visibility")
+                    ) {
+                        Icon(
+                            imageVector = if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showKey) "Hide API key" else "Show API key"
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val cleaned = inputKey.trim()
+                        if (cleaned.isEmpty()) {
+                            feedbackMessage = if (isGu) {
+                                "કૃપા કરીને માન્ય Gemini API Key પેસ્ટ કરો."
+                            } else {
+                                "Please paste a valid Gemini API Key."
+                            }
+                        } else {
+                            store.saveGeminiApiKey(cleaned)
+                            savedKey = cleaned
+                            inputKey = cleaned
+                            feedbackMessage = if (isGu) {
+                                "Gemini API Key ફોનમાં સુરક્ષિત સેવ થઈ ગઈ! હવે Sarthi AI તરત કામ કરશે."
+                            } else {
+                                "Gemini API Key saved locally! Sarthi AI is ready to use immediately."
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f).testTag("save_gemini_api_key_btn"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = sarthiGreen,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (isGu) "API Key સેવ કરો" else "Save API Key")
+                }
+
+                if (savedKey.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            store.clearGeminiApiKey()
+                            savedKey = ""
+                            inputKey = ""
+                            feedbackMessage = if (isGu) {
+                                "સેવ કરેલ કી હટાવી દેવામાં આવી છે."
+                            } else {
+                                "Saved local key cleared."
+                            }
+                        },
+                        modifier = Modifier.testTag("clear_gemini_api_key_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (isGu) "હટાવો" else "Clear")
+                    }
+                }
+            }
+
+            if (!feedbackMessage.isNullOrBlank()) {
+                Text(
+                    text = feedbackMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sarthiGreen,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Text(
+                text = if (isGu) {
+                    "આ કી ફક્ત તમારા ફોનમાં સુરક્ષિત સંગ્રહિત રહે છે અને APK બિલ્ડ કી ન હોય તો ફોલબેક તરીકે તરત કામ કરે છે."
+                } else {
+                    "Stored locally on your device as an instant fallback or override if the APK build does not embed GEMINI_API_KEY."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+

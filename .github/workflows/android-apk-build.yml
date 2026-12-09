@@ -98,7 +98,7 @@ jobs:
             echo "Copied root google-services.json to app/google-services.json"
             echo "FIREBASE_MODE=CLOUD_ENABLED" >> "$GITHUB_ENV"
           else
-            echo "::warning::GOOGLE_SERVICES_JSON secret not configured yet. Building fallback Local-Mode APK. Add GOOGLE_SERVICES_JSON once in GitHub Actions Secrets for SARTHI AI, Google Sign-In, and Cloud Sync."
+            echo "::warning::GOOGLE_SERVICES_JSON secret not configured yet. Building fallback Local-Mode APK. Add GOOGLE_SERVICES_JSON once in GitHub Actions Secrets for Google Sign-In and Cloud Sync."
             echo "FIREBASE_MODE=LOCAL_FALLBACK" >> "$GITHUB_ENV"
             cat << 'EOF' > app/google-services.json
           {
@@ -143,6 +143,19 @@ jobs:
           EOF
           fi
 
+      - name: Prepare Gemini API Key (.env)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf 'GEMINI_API_KEY=%s\n' "$GEMINI_API_KEY" > .env
+            echo "Configured GEMINI_API_KEY from GitHub Actions Secrets"
+            echo "GEMINI_KEY_MODE=GITHUB_SECRET" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GEMINI_API_KEY secret is not configured in GitHub Actions Secrets. Users can still paste their Gemini API Key inside the app's Settings & APK page."
+            echo "GEMINI_KEY_MODE=IN_APP_SETTINGS_FALLBACK" >> "$GITHUB_ENV"
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -171,8 +184,9 @@ jobs:
           tag_name: v1.2.0-build-${{ github.run_number }}
           name: Bagla Parivar v1.2.0 (Build ${{ github.run_number }})
           body: |
-            બગલા પરિવાર (BAGLA PARIVAR) v1.2.0 Android APK (Global Real-Time Sync + SARTHI AI)
-            - Firebase / SARTHI AI Status: ${{ env.FIREBASE_MODE }}
+            બગલા પરિવાર (BAGLA PARIVAR) v1.2.0 Android APK (Global Real-Time Sync + Direct Gemini Sarthi AI)
+            - Sarthi AI Gemini Key: ${{ env.GEMINI_KEY_MODE }}
+            - Firebase Cloud Sync: ${{ env.FIREBASE_MODE }}
             - Signing Key Status: ${{ env.KEYSTORE_MODE }}
             - Signing SHA-1: `${{ env.SIGNING_SHA1 }}`
             - APK SHA-256: `${{ env.APK_SHA256 }}`
