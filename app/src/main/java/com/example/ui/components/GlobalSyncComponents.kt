@@ -173,9 +173,9 @@ fun SharedFamilySyncCard(
                     if (forceSyncResult.success) {
                         Text(
                             text = if (isGu) {
-                                "કુલ ${forceSyncResult.totalCloudMembers} સભ્યો ક્લાઉડમાં સિંક થયા."
+                                "સફળતાપૂર્વક સિંક થયું! કુલ ${forceSyncResult.totalCloudMembers} સભ્યો ગ્લોબલ ક્લાઉડમાં સુરક્ષિત છે."
                             } else {
-                                "Total ${forceSyncResult.totalCloudMembers} members synced in cloud."
+                                "Synced successfully! Total ${forceSyncResult.totalCloudMembers} members are safely stored in Global Cloud."
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -202,7 +202,11 @@ fun SharedFamilySyncCard(
                             )
                         }
                         Text(
-                            text = "Path: families/bagla_parivar_global/members",
+                            text = if (forceSyncResult.usedRestFallback) {
+                                "Cloud Firestore REST API • families/bagla_parivar_global/members"
+                            } else {
+                                "Firestore Live SDK • families/bagla_parivar_global/members"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -375,11 +379,16 @@ fun SharedFamilySyncCard(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val modeLabel = if (syncDiagnostics.isRestFallbackActive) {
+                            if (isGu) "REST લાઇવ સિંક (5s)" else "REST Live Sync (5s)"
+                        } else {
+                            if (isGu) "લાઇવ સ્ટ્રીમ ચાલુ" else "Live Stream ON"
+                        }
                         Text(
                             text = if (isGu) {
-                                "સક્રિય લાઇવ સ્ટ્રીમ્સ: ${syncDiagnostics.activeListenerCount} • છેલ્લું સિંક: $lastSyncedLabel • લાઇવ મેમરી સિંક: ચાલુ"
+                                "સક્રિય લાઇવ સ્ટ્રીમ્સ: ${syncDiagnostics.activeListenerCount} • છેલ્લું સિંક: $lastSyncedLabel • $modeLabel"
                             } else {
-                                "Active live streams: ${syncDiagnostics.activeListenerCount} • Last synced: $lastSyncedLabel • Live memory sync: ON"
+                                "Active live streams: ${syncDiagnostics.activeListenerCount} • Last synced: $lastSyncedLabel • $modeLabel"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

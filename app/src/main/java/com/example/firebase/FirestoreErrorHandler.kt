@@ -33,6 +33,32 @@ fun formatFirestoreError(exception: Throwable): String {
     return root.message?.trim().orEmpty().ifBlank { root.javaClass.simpleName }
 }
 
+/**
+ * Detects Firestore SDK offline / unavailable / transport timeout errors so repositories
+ * and GlobalBaglaSyncService can seamlessly fall back to the Cloud Firestore REST API.
+ */
+fun isOfflineOrUnavailable(exception: Throwable): Boolean {
+    val causes = generateSequence(exception) { it.cause }.toList()
+    val firestoreErr = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    if (firestoreErr != null) {
+        when (firestoreErr.code) {
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+            FirebaseFirestoreException.Code.ABORTED,
+            FirebaseFirestoreException.Code.UNKNOWN -> return true
+            else -> Unit
+        }
+    }
+    val combinedMsg = causes.mapNotNull { it.message }.joinToString(" ").lowercase()
+    return combinedMsg.contains("client is offline") ||
+        combinedMsg.contains("unavailable") ||
+        combinedMsg.contains("failed to get document") ||
+        combinedMsg.contains("unable to resolve host") ||
+        combinedMsg.contains("channel shutdown") ||
+        combinedMsg.contains("timed out") ||
+        combinedMsg.contains("deadline")
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,

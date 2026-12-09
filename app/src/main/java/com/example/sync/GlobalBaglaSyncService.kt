@@ -2,7 +2,6 @@ package com.example.sync
 
 import android.content.Context
 import android.util.Log
-import com.example.R
 import com.example.data.ActivityLog
 import com.example.data.AppBuild
 import com.example.data.AppRelease
@@ -31,7 +30,10 @@ import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
+import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.formatFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -40,6 +42,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -56,20 +59,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
  * Central Global Real-Time Sync Service for BAGLA PARIVAR.
  *
- * Uses MemoryCacheSettings + explicit `enableNetwork()` on the named Firestore database to
- * prevent stale disk-cached pending write queues ("સિંક થઈ રહ્યું છે... • 1" hangs), listens with
- * `MetadataChanges.EXCLUDE` (`includeMetadataChanges: false`) strictly on
- * `families/bagla_parivar_global/{members,events,businesses,bulletins,releases,...}`,
- * and surfaces exact Firebase error codes immediately instead of spinning forever.
+ * 1. Automatically resolves `(default)` database for user Firebase projects (e.g., `bagla-parivar-c8a40`)
+ *    and the provisioned named database for AI Studio's project, with `MemoryCacheSettings` +
+ *    explicit `enableNetwork()` on startup and before syncs.
+ * 2. Listens live with `MetadataChanges.EXCLUDE` strictly on
+ *    `families/bagla_parivar_global/{members,events,businesses,bulletins,releases,...}`.
+ * 3. Automatically activates **Official Cloud Firestore REST API v1 Fallback** with **5-second live polling**
+ *    whenever the Firestore SDK reports `[UNAVAILABLE]` / `client is offline` or does not deliver a healthy
+ *    snapshot within 4 seconds — keeping all connected Android phones synced live without ever failing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GlobalBaglaSyncService(
     val db: FirebaseFirestore,
+    val restClient: FirestoreRestFallbackClient,
     val familyRepository: FamilyRepository,
     val ecosystemRepository: EcosystemRepository,
     val releaseRepository: ReleaseRepository,
@@ -83,6 +91,18 @@ class GlobalBaglaSyncService(
     private val _streamHealth = MutableStateFlow<Map<String, StreamSyncMeta>>(emptyMap())
     private val _lastWriteError = MutableStateFlow<String?>(null)
     private val _connectionTimedOut = MutableStateFlow(false)
+    private val _restFallbackActive = MutableStateFlow(false)
+
+    // REST API fallback snapshots (populated automatically on SDK offline/unavailable and polled every 5s)
+    private val _restMembers = MutableStateFlow<List<FamilyMember>?>(null)
+    private val _restEvents = MutableStateFlow<List<FamilyEvent>?>(null)
+    private val _restBusinesses = MutableStateFlow<List<FamilyBusiness>?>(null)
+    private val _restBulletins = MutableStateFlow<List<CommunityRecord>?>(null)
+    private val _restReleases = MutableStateFlow<List<AppRelease>?>(null)
+    private val _restAccessMembers = MutableStateFlow<List<FamilyAccessMember>?>(null)
+
+    @Volatile
+    private var restPollingJob: Job? = null
 
     private fun recordMeta(meta: StreamSyncMeta) {
         if (meta.errorMessage == null) {
@@ -94,10 +114,124 @@ class GlobalBaglaSyncService(
     fun reportWriteError(error: Throwable, contextLabel: String) {
         val exact = formatFirestoreError(error)
         _lastWriteError.value = "$contextLabel: $exact"
+        if (isOfflineOrUnavailable(error)) {
+            activateRestFallbackPolling()
+        }
     }
 
     fun clearWriteError() {
         _lastWriteError.value = null
+    }
+
+    fun applyRestMembersSnapshot(members: List<FamilyMember>) {
+        val recalculated = FamilyLineageEngine.recalculateAll(members)
+        _restMembers.value = recalculated
+        _restFallbackActive.value = true
+        _connectionTimedOut.value = false
+        recordMeta(
+            StreamSyncMeta(
+                streamKey = "members",
+                isFromCache = false,
+                hasPendingWrites = false,
+                errorMessage = null
+            )
+        )
+        activateRestFallbackPolling()
+    }
+
+    fun activateRestFallbackPolling() {
+        if (restPollingJob?.isActive == true) return
+        synchronized(this) {
+            if (restPollingJob?.isActive == true) return
+            _restFallbackActive.value = true
+            restPollingJob = serviceScope.launch {
+                while (isActive) {
+                    pollCoreCollectionsOnceViaRest()
+                    delay(REST_POLL_INTERVAL_MILLIS)
+                }
+            }
+        }
+    }
+
+    fun triggerImmediateRestRefreshIfActive() {
+        if (!_restFallbackActive.value) return
+        serviceScope.launch {
+            pollCoreCollectionsOnceViaRest()
+        }
+    }
+
+    private suspend fun pollCoreCollectionsOnceViaRest() {
+        var anySuccess = false
+
+        runCatching { restClient.listGlobalMembers() }
+            .onSuccess { list ->
+                _restMembers.value = FamilyLineageEngine.recalculateAll(list)
+                recordMeta(StreamSyncMeta("members", isFromCache = false, hasPendingWrites = false))
+                anySuccess = true
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "REST poll members failed: ${formatFirestoreError(err)}")
+            }
+
+        runCatching { restClient.listGlobalEvents(currentUserId) }
+            .onSuccess { list ->
+                _restEvents.value = list
+                recordMeta(StreamSyncMeta("events", isFromCache = false, hasPendingWrites = false))
+                anySuccess = true
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "REST poll events failed: ${formatFirestoreError(err)}")
+            }
+
+        runCatching { restClient.listGlobalBusinesses() }
+            .onSuccess { list ->
+                _restBusinesses.value = list
+                recordMeta(StreamSyncMeta("businesses", isFromCache = false, hasPendingWrites = false))
+                anySuccess = true
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "REST poll businesses failed: ${formatFirestoreError(err)}")
+            }
+
+        runCatching { restClient.listGlobalBulletins() }
+            .onSuccess { list ->
+                _restBulletins.value = list
+                recordMeta(StreamSyncMeta("bulletins", isFromCache = false, hasPendingWrites = false))
+                anySuccess = true
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "REST poll bulletins failed: ${formatFirestoreError(err)}")
+            }
+
+        runCatching { restClient.listGlobalPublishedReleases() }
+            .onSuccess { list ->
+                _restReleases.value = list
+                recordMeta(StreamSyncMeta("releases", isFromCache = false, hasPendingWrites = false))
+                anySuccess = true
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "REST poll releases failed: ${formatFirestoreError(err)}")
+            }
+
+        runCatching { restClient.listGlobalAccessMembers() }
+            .onSuccess { list ->
+                _restAccessMembers.value = list
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+
+        if (anySuccess) {
+            _connectionTimedOut.value = false
+            _lastWriteError.update { prev ->
+                if (prev != null && prev.contains("UNAVAILABLE", ignoreCase = true)) null else prev
+            }
+        }
     }
 
     private fun <T> Flow<T>.wrapStreamUiState(
@@ -114,6 +248,9 @@ class GlobalBaglaSyncService(
                 val rootError = firestoreError ?: error
                 val formatted = formatFirestoreError(rootError)
                 Log.w(TAG, "$streamKey: $fallbackError -> $formatted", rootError)
+                if (isOfflineOrUnavailable(rootError) && streamKey in CORE_GLOBAL_STREAMS) {
+                    activateRestFallbackPolling()
+                }
                 recordMeta(
                     StreamSyncMeta(
                         streamKey = streamKey,
@@ -136,6 +273,29 @@ class GlobalBaglaSyncService(
                 initialValue = UiState.Loading
             )
 
+    private fun <T> Flow<T>.toGlobalUiStateWithRestFallback(
+        streamKey: String,
+        fallbackError: String,
+        restFlow: StateFlow<T?>
+    ): StateFlow<UiState<T>> =
+        combine(
+            this.wrapStreamUiState(streamKey, fallbackError),
+            restFlow,
+            _restFallbackActive
+        ) { sdkState, restData, restActive ->
+            when {
+                // If REST fallback is active and has live data, prefer it when SDK is failing/loading or offline
+                restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                sdkState is UiState.Success -> sdkState
+                restData != null -> UiState.Success(restData)
+                else -> sdkState
+            }
+        }.stateIn(
+            scope = serviceScope,
+            started = SharingStarted.Eagerly,
+            initialValue = UiState.Loading
+        )
+
     // 1. Live User Profile (language & synced display preferences)
     val userProfileState: StateFlow<UiState<UserProfile?>> =
         familyRepository.observeUserProfile(currentUserId, ::recordMeta)
@@ -150,9 +310,12 @@ class GlobalBaglaSyncService(
         familySpaceRepository.observeFamilySpace(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta)
             .stateIn(serviceScope, SharingStarted.Eagerly, null)
 
-    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> =
-        familySpaceRepository.observeFamilyAccessMembers(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta)
-            .stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
+    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = combine(
+        familySpaceRepository.observeFamilyAccessMembers(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta),
+        _restAccessMembers
+    ) { sdkList, restList ->
+        if (sdkList.isNotEmpty()) sdkList else restList.orEmpty()
+    }.stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
 
     // 4. Live Global Admin & Role Resolution
     val isGlobalAdmin: StateFlow<Boolean> = releaseRepository
@@ -192,10 +355,11 @@ class GlobalBaglaSyncService(
     )
 
     // 5. Global Shared Real-Time Data Streams (`families/bagla_parivar_global/{collectionName}`)
+    // Each core stream combines Firestore onSnapshot + automatic 5s REST API fallback!
     val membersState: StateFlow<UiState<List<FamilyMember>>> =
         familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
             .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
-            .toGlobalUiState("members", "Failed to load family members")
+            .toGlobalUiStateWithRestFallback("members", "Failed to load family members", _restMembers)
 
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
         familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
@@ -207,7 +371,7 @@ class GlobalBaglaSyncService(
 
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
         familyRepository.observeFamilyEvents(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("events", "Failed to load family events")
+            .toGlobalUiStateWithRestFallback("events", "Failed to load family events", _restEvents)
 
     val galleryState: StateFlow<UiState<List<GalleryItem>>> =
         familyRepository.observeGalleryItems(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
@@ -215,11 +379,11 @@ class GlobalBaglaSyncService(
 
     val businessesState: StateFlow<UiState<List<FamilyBusiness>>> =
         ecosystemRepository.observeBusinesses(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("businesses", "Failed to load businesses")
+            .toGlobalUiStateWithRestFallback("businesses", "Failed to load businesses", _restBusinesses)
 
     val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
         ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("bulletins", "Failed to load community bulletins")
+            .toGlobalUiStateWithRestFallback("bulletins", "Failed to load community bulletins", _restBulletins)
 
     // 6. STRICT OWNER-ONLY PRIVATE VAULTS (NEVER SHARED)
     val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> =
@@ -233,7 +397,7 @@ class GlobalBaglaSyncService(
     // 7. Global APK Releases (`families/bagla_parivar_global/releases`) & Admin Builds
     val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =
         releaseRepository.observePublishedReleases(currentUserId, ::recordMeta)
-            .toGlobalUiState("releases", "Failed to load published APK releases")
+            .toGlobalUiStateWithRestFallback("releases", "Failed to load published APK releases", _restReleases)
 
     val adminReleasesState: StateFlow<UiState<List<AppRelease>>> =
         isGlobalAdmin.flatMapLatest { admin ->
@@ -255,14 +419,14 @@ class GlobalBaglaSyncService(
             }
         }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
-    // 8. Global Real-Time Sync Diagnostics State (immediately surfaces any global stream or write error)
+    // 8. Global Real-Time Sync Diagnostics State
     val syncDiagnostics: StateFlow<SyncDiagnosticsState> = combine(
         _streamHealth,
         activeFamilySpace,
         familyAccessMembers,
         _lastWriteError,
-        _connectionTimedOut
-    ) { healthMap, space, accessMembers, writeError, timedOut ->
+        combine(_connectionTimedOut, _restFallbackActive) { t, r -> t to r }
+    ) { healthMap, space, accessMembers, writeError, (timedOut, restActive) ->
         val streams = healthMap.values
         val coreError = CORE_GLOBAL_STREAMS
             .mapNotNull { key -> healthMap[key]?.errorMessage?.takeIf { it.isNotBlank() } }
@@ -277,16 +441,17 @@ class GlobalBaglaSyncService(
             .maxOfOrNull { it.updatedAtMillis } ?: 0L
 
         val status = when {
-            !writeError.isNullOrBlank() || !coreError.isNullOrBlank() -> SyncStatus.ERROR
+            !writeError.isNullOrBlank() -> SyncStatus.ERROR
             healthyCoreCount > 0 -> SyncStatus.ONLINE_SYNCED
+            !coreError.isNullOrBlank() -> SyncStatus.ERROR
             timedOut -> SyncStatus.ERROR
             streams.isEmpty() -> SyncStatus.SYNCING
             anyStreamError != null -> SyncStatus.ERROR
             else -> SyncStatus.ONLINE_SYNCED
         }
 
-        val timeoutMsg = if (timedOut && coreError.isNullOrBlank() && writeError.isNullOrBlank()) {
-            "[UNAVAILABLE] Firestore server did not respond within 12s. Check internet connection or Firestore security rules."
+        val timeoutMsg = if (timedOut && healthyCoreCount == 0 && coreError.isNullOrBlank() && writeError.isNullOrBlank()) {
+            "[UNAVAILABLE] Firestore server did not respond. Check internet connection or Firestore rules."
         } else null
 
         SyncDiagnosticsState(
@@ -299,8 +464,9 @@ class GlobalBaglaSyncService(
             activeListenerCount = streams.count { it.errorMessage == null },
             pendingWritesStreams = 0,
             lastSyncedAtMillis = lastSynced,
-            lastErrorMessage = anyStreamError ?: timeoutMsg,
+            lastErrorMessage = if (healthyCoreCount > 0) null else (anyStreamError ?: timeoutMsg),
             lastWriteError = writeError,
+            isRestFallbackActive = restActive && healthyCoreCount > 0,
             canMigratePersonalToFamily = false,
             canMigrateLocalToCloud = false
         )
@@ -315,27 +481,40 @@ class GlobalBaglaSyncService(
     )
 
     init {
-        // Watchdog so Sync never spins forever on "સિંક થઈ રહ્યું છે..." if server is unreachable
+        // Explicitly enable network on startup; if SDK doesn't deliver a healthy core snapshot
+        // within 4s (e.g. gRPC blocked / client offline), automatically kick in 5s REST live polling!
         serviceScope.launch {
             runCatching { db.enableNetwork() }
-            delay(12_000L)
+            delay(4_000L)
             val map = _streamHealth.value
             val hasHealthyCore = CORE_GLOBAL_STREAMS.any { key ->
                 val m = map[key]
                 m != null && m.errorMessage.isNullOrBlank()
             }
             if (!hasHealthyCore) {
+                Log.i(TAG, "No healthy SDK core snapshot after 4s -> activating 5s Cloud Firestore REST API fallback")
+                activateRestFallbackPolling()
+            }
+            delay(8_000L)
+            val mapAfter = _streamHealth.value
+            val hasHealthyAfter = CORE_GLOBAL_STREAMS.any { key ->
+                val m = mapAfter[key]
+                m != null && m.errorMessage.isNullOrBlank()
+            }
+            if (!hasHealthyAfter) {
                 _connectionTimedOut.value = true
             }
         }
     }
 
     fun close() {
+        restPollingJob?.cancel()
         serviceScope.cancel()
     }
 
     companion object {
         private const val TAG = "GlobalBaglaSync"
+        private const val REST_POLL_INTERVAL_MILLIS = 5_000L
 
         private val CORE_GLOBAL_STREAMS = listOf(
             "members",
@@ -346,17 +525,20 @@ class GlobalBaglaSyncService(
         )
 
         @Volatile
-        private var configuredForDbId: String? = null
+        private var configuredForDbKey: String? = null
 
         fun resolveConfiguredFirestore(context: Context): FirebaseFirestore {
-            val databaseId = context.applicationContext.getString(R.string.firestore_database_id)
-            val firestore = FirebaseFirestore.getInstance(databaseId)
-            if (configuredForDbId != databaseId) {
+            val appCtx = context.applicationContext
+            val app = FirebaseApp.getInstance()
+            val projectId = app.options.projectId?.trim().orEmpty()
+            val databaseId = FirestoreRestFallbackClient.resolveEffectiveFirestoreDatabaseId(appCtx, projectId)
+            val dbKey = "$projectId/$databaseId"
+
+            val firestore = FirebaseFirestore.getInstance(app, databaseId)
+            if (configuredForDbKey != dbKey) {
                 synchronized(this) {
-                    if (configuredForDbId != databaseId) {
+                    if (configuredForDbKey != dbKey) {
                         runCatching {
-                            // Use MemoryCacheSettings instead of manual disk persistence so pending writes
-                            // never stall across sessions or hang in pending queue ("સિંક થઈ રહ્યું છે... • 1").
                             val settings = FirebaseFirestoreSettings.Builder()
                                 .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
                                 .build()
@@ -365,7 +547,8 @@ class GlobalBaglaSyncService(
                             Log.d(TAG, "Firestore settings already initialized: ${err.message}")
                         }
                         runCatching { firestore.enableNetwork() }
-                        configuredForDbId = databaseId
+                        configuredForDbKey = dbKey
+                        Log.i(TAG, "Configured Firestore for project=$projectId database=$databaseId")
                     }
                 }
             }
@@ -378,12 +561,19 @@ class GlobalBaglaSyncService(
         ): GlobalBaglaSyncService {
             val appCtx = context.applicationContext
             val db = resolveConfiguredFirestore(appCtx)
-            val familyRepo = FamilyRepository(db)
-            val ecosystemRepo = EcosystemRepository(db)
-            val releaseRepo = ReleaseRepository(db)
-            val spaceRepo = FamilySpaceRepository(db, familyRepo, ecosystemRepo)
+            val restClient = FirestoreRestFallbackClient(appCtx)
+            val familyRepo = FamilyRepository(db = db, restClient = restClient)
+            val ecosystemRepo = EcosystemRepository(db = db, restClient = restClient)
+            val releaseRepo = ReleaseRepository(db = db, restClient = restClient)
+            val spaceRepo = FamilySpaceRepository(
+                db = db,
+                familyRepository = familyRepo,
+                ecosystemRepository = ecosystemRepo,
+                restClient = restClient
+            )
             return GlobalBaglaSyncService(
                 db = db,
+                restClient = restClient,
                 familyRepository = familyRepo,
                 ecosystemRepository = ecosystemRepo,
                 releaseRepository = releaseRepo,

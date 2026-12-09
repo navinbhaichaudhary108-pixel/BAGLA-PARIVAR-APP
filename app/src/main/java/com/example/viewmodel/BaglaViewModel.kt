@@ -30,6 +30,7 @@ import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
 import com.example.firebase.formatFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
 import com.example.sync.GlobalBaglaSyncService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -166,7 +167,27 @@ class BaglaViewModel(
                     }
                 }
             }.onFailure { err ->
-                handleWriteFailure(err, "Auto Migration")
+                if (isOfflineOrUnavailable(err)) {
+                    syncService.activateRestFallbackPolling()
+                    val restResult = familySpaceRepository.forcePushPullGlobalMembers(
+                        userId = currentUserId,
+                        displayName = currentUserName,
+                        email = currentUserEmail,
+                        isBootstrappedAdmin = isBootAdmin,
+                        isAdmin = adminStatus,
+                        inMemoryMembers = emptyList(),
+                        localFamilyStore = localFamilyStore,
+                        localEcosystemStore = localEcosystemStore
+                    )
+                    if (restResult.success) {
+                        syncService.clearWriteError()
+                        syncService.applyRestMembersSnapshot(restResult.syncedMembers)
+                    } else {
+                        handleWriteFailure(err, "Auto Migration")
+                    }
+                } else {
+                    handleWriteFailure(err, "Auto Migration")
+                }
             }
             _isMigrationRunning.value = false
         }
@@ -274,10 +295,14 @@ class BaglaViewModel(
             _forceSyncResult.value = result
             if (result.success) {
                 syncService.clearWriteError()
+                if (result.usedRestFallback) {
+                    syncService.applyRestMembersSnapshot(result.syncedMembers)
+                    syncService.triggerImmediateRestRefreshIfActive()
+                }
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "કુલ ${result.totalCloudMembers} સભ્યો ક્લાઉડમાં સિંક થયા."
+                    "સફળતાપૂર્વક સિંક થયું! કુલ ${result.totalCloudMembers} સભ્યો ગ્લોબલ ક્લાઉડમાં સુરક્ષિત છે."
                 } else {
-                    "Total ${result.totalCloudMembers} members synced in cloud."
+                    "Synced successfully! Total ${result.totalCloudMembers} members are safely stored in Global Cloud."
                 }
             } else {
                 val errText = result.errorMessage ?: "Force sync failed"
@@ -354,6 +379,7 @@ class BaglaViewModel(
             )
             result.onSuccess {
                 syncService.clearWriteError()
+                syncService.triggerImmediateRestRefreshIfActive()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                     "સભ્યની માહિતી લાઇવ સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
                 } else {
@@ -373,6 +399,7 @@ class BaglaViewModel(
             familyRepository.updateMemberApproval(scope, memberId, status)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "APPROVAL_$status",
@@ -397,6 +424,7 @@ class BaglaViewModel(
             familyRepository.deleteFamilyMember(scope, memberId)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "MEMBER_DELETED",
@@ -450,6 +478,7 @@ class BaglaViewModel(
             familyRepository.saveFamilyEvent(scope, event)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "EVENT_SAVED",
@@ -472,7 +501,10 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             familyRepository.deleteFamilyEvent(currentScope(), eventId)
-                .onSuccess { syncService.clearWriteError() }
+                .onSuccess {
+                    syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
+                }
                 .onFailure { handleWriteFailure(it, "Delete Event") }
         }
     }
@@ -483,6 +515,7 @@ class BaglaViewModel(
             ecosystemRepository.updateEventRsvpAtomic(currentScope(), event.id, choice)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                         "હાજરી (RSVP) લાઇવ અપડેટ થઈ ગઈ."
                     } else {
@@ -500,6 +533,7 @@ class BaglaViewModel(
             ecosystemRepository.saveBusiness(scope, business)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "BUSINESS_SAVED",
@@ -522,7 +556,10 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.recommendBusinessAtomic(currentScope(), business.id)
-                .onSuccess { syncService.clearWriteError() }
+                .onSuccess {
+                    syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
+                }
                 .onFailure { handleWriteFailure(it, "Recommend Business") }
         }
     }
@@ -531,7 +568,10 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.deleteBusiness(currentScope(), businessId)
-                .onSuccess { syncService.clearWriteError() }
+                .onSuccess {
+                    syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
+                }
                 .onFailure { handleWriteFailure(it, "Delete Business") }
         }
     }
@@ -543,6 +583,7 @@ class BaglaViewModel(
             ecosystemRepository.saveCommunityRecord(scope, record)
                 .onSuccess {
                     syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "ECO_${record.moduleType}",
@@ -565,7 +606,10 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             ecosystemRepository.deleteCommunityRecord(currentScope(), recordId)
-                .onSuccess { syncService.clearWriteError() }
+                .onSuccess {
+                    syncService.clearWriteError()
+                    syncService.triggerImmediateRestRefreshIfActive()
+                }
                 .onFailure { handleWriteFailure(it, "Delete Bulletin") }
         }
     }

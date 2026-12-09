@@ -1,8 +1,10 @@
 package com.example.data
 
 import com.example.auth.BOOTSTRAPPED_ADMIN_EMAIL
+import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
 import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -23,7 +25,8 @@ import kotlinx.coroutines.tasks.await
 
 class ReleaseRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val restClient: FirestoreRestFallbackClient? = null
 ) {
     private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
@@ -239,7 +242,15 @@ class ReleaseRepository(
                     put("publishedAt", FieldValue.serverTimestamp())
                 }
             }
-            docRef.set(payload).await()
+            try {
+                runCatching { db.enableNetwork() }
+                docRef.set(payload).await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(path, payload, mergeFields = false)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -269,7 +280,14 @@ class ReleaseRepository(
                     put("publishedAt", FieldValue.serverTimestamp())
                 }
             }
-            releasesCollection().document(releaseId).update(updates).await()
+            try {
+                releasesCollection().document(releaseId).update(updates).await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(path, updates, mergeFields = true)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -283,7 +301,14 @@ class ReleaseRepository(
         val path = "$releasesPath/$releaseId"
         return try {
             requireUserId()
-            releasesCollection().document(releaseId).delete().await()
+            try {
+                releasesCollection().document(releaseId).delete().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.deleteDocument(path)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

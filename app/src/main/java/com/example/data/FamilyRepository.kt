@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
 import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -23,7 +25,8 @@ import kotlinx.coroutines.tasks.await
 
 class FamilyRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val restClient: FirestoreRestFallbackClient? = null
 ) {
     private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
@@ -303,49 +306,71 @@ class FamilyRepository(
         val path = docRef.path
         return try {
             requireAuthorizedForScope(scope)
-            val batch = db.batch()
+            runCatching { db.enableNetwork() }
             val mutableFields = buildMemberMutableFields(
                 member = member,
                 allowPrivilegedFields = !isEdit || canModifyPrivilegedFields
             )
-            if (isEdit) {
-                batch.update(docRef, mutableFields)
-            } else {
-                val createPayload = mutableFields.toMutableMap().apply {
-                    if (!containsKey("memberRole")) put("memberRole", "FAMILY_MEMBER")
-                    if (!containsKey("approvalStatus")) put("approvalStatus", "APPROVED")
-                    put("createdAt", FieldValue.serverTimestamp())
-                }
-                batch.set(docRef, createPayload)
+            val createPayload = mutableFields.toMutableMap().apply {
+                if (!containsKey("memberRole")) put("memberRole", "FAMILY_MEMBER")
+                if (!containsKey("approvalStatus")) put("approvalStatus", "APPROVED")
+                put("createdAt", FieldValue.serverTimestamp())
             }
-
-            // Cap batch lineage updates well within Firestore's 500-op WriteBatch limit
-            lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
-                if (relId.isNotBlank() && relId != docRef.id) {
-                    batch.update(
-                        colRef.document(relId),
-                        mapOf(
-                            "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
-                            "generation" to newGen.coerceIn(1L, 12L),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-
             val safeRole = if (actorRole in MEMBER_ROLES) actorRole else "FAMILY_MEMBER"
-            batch.set(
-                logRef,
-                mapOf(
-                    "action" to activityAction.trim().ifBlank { "MEMBER_SAVED" }.take(80),
-                    "summary" to activitySummary.trim().ifBlank { "Updated family member" }.take(400),
-                    "actorName" to actorName.trim().take(120),
-                    "actorRole" to safeRole,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
+            val logPayload = mapOf(
+                "action" to activityAction.trim().ifBlank { "MEMBER_SAVED" }.take(80),
+                "summary" to activitySummary.trim().ifBlank { "Updated family member" }.take(400),
+                "actorName" to actorName.trim().take(120),
+                "actorRole" to safeRole,
+                "createdAt" to FieldValue.serverTimestamp()
             )
-
-            batch.commit().await()
+            try {
+                val batch = db.batch()
+                if (isEdit) {
+                    batch.update(docRef, mutableFields)
+                } else {
+                    batch.set(docRef, createPayload)
+                }
+                lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
+                    if (relId.isNotBlank() && relId != docRef.id) {
+                        batch.update(
+                            colRef.document(relId),
+                            mapOf(
+                                "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
+                                "generation" to newGen.coerceIn(1L, 12L),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                }
+                batch.set(logRef, logPayload)
+                batch.commit().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(
+                    documentPath = path,
+                    fields = if (isEdit) mutableFields else createPayload,
+                    mergeFields = isEdit
+                )
+                lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
+                    if (relId.isNotBlank() && relId != docRef.id) {
+                        runCatching {
+                            rest.patchDocument(
+                                documentPath = "${scope.rootPath()}/members/$relId",
+                                fields = mapOf(
+                                    "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
+                                    "generation" to newGen.coerceIn(1L, 12L),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                ),
+                                mergeFields = true
+                            )
+                        }
+                    }
+                }
+                runCatching { rest.patchDocument(logRef.path, logPayload, mergeFields = false) }
+            }
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -365,15 +390,18 @@ class FamilyRepository(
             requireAuthorizedForScope(scope)
             require(memberId.isNotBlank()) { "Member ID required" }
             require(approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED")) { "Invalid status" }
-            scope.rootDoc(db)
-                .collection("members").document(memberId)
-                .update(
-                    mapOf(
-                        "approvalStatus" to approvalStatus,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                .await()
+            val fields = mapOf(
+                "approvalStatus" to approvalStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                scope.rootDoc(db).collection("members").document(memberId).update(fields).await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(path, fields, mergeFields = true)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -388,10 +416,14 @@ class FamilyRepository(
         return try {
             requireAuthorizedForScope(scope)
             require(memberId.isNotBlank()) { "Member ID required" }
-            scope.rootDoc(db)
-                .collection("members").document(memberId)
-                .delete()
-                .await()
+            try {
+                scope.rootDoc(db).collection("members").document(memberId).delete().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.deleteDocument(path)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -609,11 +641,24 @@ class FamilyRepository(
         val path = docRef.path
         return try {
             requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
             val mutableFields = buildFamilyEventFields(event)
-            if (isEdit) {
-                docRef.update(mutableFields).await()
-            } else {
-                docRef.set(mutableFields + ("createdAt" to FieldValue.serverTimestamp())).await()
+            val createPayload = mutableFields + ("createdAt" to FieldValue.serverTimestamp())
+            try {
+                if (isEdit) {
+                    docRef.update(mutableFields).await()
+                } else {
+                    docRef.set(createPayload).await()
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(
+                    documentPath = path,
+                    fields = if (isEdit) mutableFields else createPayload,
+                    mergeFields = isEdit
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -628,7 +673,14 @@ class FamilyRepository(
         val path = "${scope.rootPath()}/events/$eventId"
         return try {
             requireAuthorizedForScope(scope)
-            scope.rootDoc(db).collection("events").document(eventId).delete().await()
+            try {
+                scope.rootDoc(db).collection("events").document(eventId).delete().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.deleteDocument(path)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
 import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -30,7 +32,8 @@ import kotlinx.coroutines.tasks.await
  */
 class EcosystemRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val restClient: FirestoreRestFallbackClient? = null
 ) {
     private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
@@ -124,11 +127,24 @@ class EcosystemRepository(
         val doc = if (isEdit) col.document(business.id) else col.document()
         return try {
             requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
             val fields = buildBusinessFields(business)
-            if (isEdit) {
-                doc.update(fields).await()
-            } else {
-                doc.set(fields + ("createdAt" to FieldValue.serverTimestamp())).await()
+            val createPayload = fields + ("createdAt" to FieldValue.serverTimestamp())
+            try {
+                if (isEdit) {
+                    doc.update(fields).await()
+                } else {
+                    doc.set(createPayload).await()
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(
+                    documentPath = doc.path,
+                    fields = if (isEdit) fields else createPayload,
+                    mergeFields = isEdit
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -165,7 +181,14 @@ class EcosystemRepository(
         val path = "${scope.rootPath()}/businesses/$id"
         return try {
             requireAuthorizedForScope(scope)
-            scope.rootDoc(db).collection("businesses").document(id).delete().await()
+            try {
+                scope.rootDoc(db).collection("businesses").document(id).delete().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.deleteDocument(path)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -234,11 +257,24 @@ class EcosystemRepository(
         val doc = if (isEdit) col.document(record.id) else col.document()
         return try {
             requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
             val fields = buildCommunityRecordFields(record)
-            if (isEdit) {
-                doc.update(fields).await()
-            } else {
-                doc.set(fields + ("createdAt" to FieldValue.serverTimestamp())).await()
+            val createPayload = fields + ("createdAt" to FieldValue.serverTimestamp())
+            try {
+                if (isEdit) {
+                    doc.update(fields).await()
+                } else {
+                    doc.set(createPayload).await()
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(
+                    documentPath = doc.path,
+                    fields = if (isEdit) fields else createPayload,
+                    mergeFields = isEdit
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -253,7 +289,14 @@ class EcosystemRepository(
         val path = "${scope.rootPath()}/bulletins/$id"
         return try {
             requireAuthorizedForScope(scope)
-            scope.rootDoc(db).collection("bulletins").document(id).delete().await()
+            try {
+                scope.rootDoc(db).collection("bulletins").document(id).delete().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.deleteDocument(path)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

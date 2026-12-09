@@ -16,9 +16,11 @@ import com.example.data.LocalFamilyStore
 import com.example.data.MEMBER_ROLES
 import com.example.data.MigrationSummary
 import com.example.data.StreamSyncMeta
+import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
 import com.example.firebase.handleFirestoreError
+import com.example.firebase.isOfflineOrUnavailable
 import com.example.firebase.requireActiveFirebaseUser
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -43,13 +45,14 @@ import kotlinx.coroutines.tasks.await
  * Manages the single Global Shared Family Space (`families/bagla_parivar_global`),
  * connected member access roles (`families/bagla_parivar_global/members_access/{uid}`),
  * automatic idempotent migration, and direct manual Force Push/Pull sync against
- * `families/bagla_parivar_global/members`.
+ * `families/bagla_parivar_global/members` with automatic Cloud Firestore REST API fallback.
  */
 class FamilySpaceRepository(
     private val db: FirebaseFirestore,
     private val familyRepository: FamilyRepository,
     private val ecosystemRepository: EcosystemRepository,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val restClient: FirestoreRestFallbackClient? = null
 ) {
     private suspend fun requireUserId(): String = requireActiveFirebaseUser(auth)
 
@@ -220,6 +223,23 @@ class FamilySpaceRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val rest = restClient
+            if (rest != null && isOfflineOrUnavailable(e)) {
+                return try {
+                    Log.w(TAG, "ensureGlobalFamilyMembership SDK offline -> falling back to Firestore REST API")
+                    rest.ensureGlobalFamilyAndAccessRest(
+                        userId = userId,
+                        displayName = displayName,
+                        email = email,
+                        isBootstrappedAdmin = isBootstrappedAdmin
+                    )
+                    Result.success("")
+                } catch (restErr: Exception) {
+                    if (restErr is CancellationException) throw restErr
+                    handleFirestoreError(restErr, OperationType.WRITE, path)
+                    Result.failure(restErr)
+                }
+            }
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
@@ -237,16 +257,22 @@ class FamilySpaceRepository(
             require(familyId.isNotBlank() && targetUid.isNotBlank())
             require(newRole in MEMBER_ROLES) { "Invalid role" }
             require(newStatus in FAMILY_ACCESS_STATUSES) { "Invalid status" }
-            db.collection("families").document(familyId)
-                .collection("members_access").document(targetUid)
-                .update(
-                    mapOf(
-                        "role" to newRole,
-                        "status" to newStatus,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                .await()
+            val fields = mapOf(
+                "role" to newRole,
+                "status" to newStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                db.collection("families").document(familyId)
+                    .collection("members_access").document(targetUid)
+                    .update(fields)
+                    .await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(path, fields, mergeFields = true)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -329,19 +355,168 @@ class FamilySpaceRepository(
 
             // 5. Final verified server pull to get the exact authoritative cloud member count
             val serverSnapAfter = globalMembersCol.get(Source.SERVER).await()
+            val syncedMembers = serverSnapAfter.toObjects(
+                FamilyMember::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
+
             ForceSyncResult(
                 success = true,
-                totalCloudMembers = serverSnapAfter.size(),
+                totalCloudMembers = syncedMembers.size,
                 pushedMembers = pushedMembers,
-                otherRecordsSynced = otherSynced
+                otherRecordsSynced = otherSynced,
+                usedRestFallback = false,
+                syncedMembers = syncedMembers
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val rest = restClient
+            if (rest != null && isOfflineOrUnavailable(e)) {
+                return forcePushPullGlobalMembersViaRest(
+                    rest = rest,
+                    userId = userId,
+                    displayName = displayName,
+                    email = email,
+                    isBootstrappedAdmin = isBootstrappedAdmin,
+                    inMemoryMembers = inMemoryMembers,
+                    localFamilyStore = localFamilyStore,
+                    localEcosystemStore = localEcosystemStore
+                )
+            }
             handleFirestoreError(e, OperationType.WRITE, membersPath)
             ForceSyncResult(
                 success = false,
                 errorMessage = formatFirestoreError(e)
+            )
+        }
+    }
+
+    /**
+     * Full Cloud Firestore REST API v1 fallback for Force Push & Pull sync when the Android SDK
+     * reports `[UNAVAILABLE]` or `client is offline`.
+     */
+    private suspend fun forcePushPullGlobalMembersViaRest(
+        rest: FirestoreRestFallbackClient,
+        userId: String,
+        displayName: String,
+        email: String?,
+        isBootstrappedAdmin: Boolean,
+        inMemoryMembers: List<FamilyMember>,
+        localFamilyStore: LocalFamilyStore?,
+        localEcosystemStore: LocalEcosystemStore?
+    ): ForceSyncResult {
+        val membersPath = "families/$GLOBAL_FAMILY_ID/members"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+
+            // 1. Ensure global space + member access via REST
+            rest.ensureGlobalFamilyAndAccessRest(
+                userId = uid,
+                displayName = displayName,
+                email = email,
+                isBootstrappedAdmin = isBootstrappedAdmin
+            )
+
+            // 2. Pull existing global members via REST GET
+            val existingDocs = rest.listGlobalMembers()
+            val existingGlobalIds = existingDocs.map { it.id }.toMutableSet()
+
+            // 3. Push any missing in-memory or local members via REST PATCH
+            var pushedMembers = 0
+            val candidateMembers = buildList {
+                addAll(inMemoryMembers)
+                if (localFamilyStore != null) addAll(localFamilyStore.loadMembers())
+            }
+            for (member in candidateMembers) {
+                if (member.fullName.isBlank() && member.gujaratiName.isBlank()) continue
+                val docId = sanitizeDocId(member.id, "mem")
+                if (docId !in existingGlobalIds) {
+                    val safeMember = member.copy(memberRole = "FAMILY_MEMBER")
+                    val payload = familyRepository.buildMemberMutableFields(
+                        member = safeMember,
+                        allowPrivilegedFields = true
+                    ) + ("createdAt" to FieldValue.serverTimestamp())
+                    rest.patchDocument("$membersPath/$docId", payload, mergeFields = false)
+                    existingGlobalIds += docId
+                    pushedMembers++
+                }
+            }
+
+            // 4. Also push any missing local events, businesses, and bulletins via REST
+            var otherSynced = 0
+            if (localFamilyStore != null) {
+                val existingEventIds = runCatching {
+                    rest.listGlobalEvents(uid).map { it.id }.toMutableSet()
+                }.getOrElse { mutableSetOf() }
+                for (event in localFamilyStore.loadEvents()) {
+                    if (event.title.isBlank() || event.eventDate.length < 4) continue
+                    val docId = sanitizeDocId(event.id, "evt")
+                    if (docId !in existingEventIds) {
+                        val payload = familyRepository.buildFamilyEventFields(event) +
+                            ("createdAt" to FieldValue.serverTimestamp())
+                        runCatching {
+                            rest.patchDocument("families/$GLOBAL_FAMILY_ID/events/$docId", payload, mergeFields = false)
+                            existingEventIds += docId
+                            otherSynced++
+                        }
+                    }
+                }
+            }
+            if (localEcosystemStore != null) {
+                val existingBizIds = runCatching {
+                    rest.listGlobalBusinesses().map { it.id }.toMutableSet()
+                }.getOrElse { mutableSetOf() }
+                for (biz in localEcosystemStore.loadBusinesses()) {
+                    if (biz.businessName.isBlank()) continue
+                    val docId = sanitizeDocId(biz.id, "biz")
+                    if (docId !in existingBizIds) {
+                        val payload = ecosystemRepository.buildBusinessFields(biz) +
+                            ("createdAt" to FieldValue.serverTimestamp())
+                        runCatching {
+                            rest.patchDocument("families/$GLOBAL_FAMILY_ID/businesses/$docId", payload, mergeFields = false)
+                            existingBizIds += docId
+                            otherSynced++
+                        }
+                    }
+                }
+                val existingBulIds = runCatching {
+                    rest.listGlobalBulletins().map { it.id }.toMutableSet()
+                }.getOrElse { mutableSetOf() }
+                for (rec in localEcosystemStore.loadCommunityRecords()) {
+                    if (rec.title.isBlank() && rec.gujaratiTitle.isBlank()) continue
+                    val docId = sanitizeDocId(rec.id, "bul")
+                    if (docId !in existingBulIds) {
+                        val payload = ecosystemRepository.buildCommunityRecordFields(rec) +
+                            ("createdAt" to FieldValue.serverTimestamp())
+                        runCatching {
+                            rest.patchDocument("families/$GLOBAL_FAMILY_ID/bulletins/$docId", payload, mergeFields = false)
+                            existingBulIds += docId
+                            otherSynced++
+                        }
+                    }
+                }
+            }
+
+            // 5. Final authoritative pull of all global members via REST GET
+            val allCloudMembers = rest.listGlobalMembers()
+            ForceSyncResult(
+                success = true,
+                totalCloudMembers = allCloudMembers.size,
+                pushedMembers = pushedMembers,
+                otherRecordsSynced = otherSynced,
+                usedRestFallback = true,
+                syncedMembers = allCloudMembers
+            )
+        } catch (restErr: CancellationException) {
+            throw restErr
+        } catch (restErr: Exception) {
+            handleFirestoreError(restErr, OperationType.WRITE, membersPath)
+            ForceSyncResult(
+                success = false,
+                usedRestFallback = true,
+                errorMessage = formatFirestoreError(restErr)
             )
         }
     }

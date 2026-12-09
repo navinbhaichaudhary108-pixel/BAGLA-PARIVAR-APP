@@ -135,6 +135,7 @@ data class SyncDiagnosticsState(
     val lastSyncedAtMillis: Long = 0L,
     val lastErrorMessage: String? = null,
     val lastWriteError: String? = null,
+    val isRestFallbackActive: Boolean = false,
     val canMigratePersonalToFamily: Boolean = false,
     val canMigrateLocalToCloud: Boolean = false
 ) {
@@ -172,6 +173,8 @@ data class ForceSyncResult(
     val totalCloudMembers: Int = 0,
     val pushedMembers: Int = 0,
     val otherRecordsSynced: Int = 0,
+    val usedRestFallback: Boolean = false,
+    val syncedMembers: List<FamilyMember> = emptyList(),
     val errorMessage: String? = null
 )
 
