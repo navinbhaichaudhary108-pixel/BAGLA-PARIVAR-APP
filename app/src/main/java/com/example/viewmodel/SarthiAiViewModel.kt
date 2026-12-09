@@ -165,11 +165,12 @@ class SarthiAiViewModel : ViewModel() {
                     "SARTHI AI cannot connect because this APK build was packaged without valid Firebase config (invalid API key). Install the official AI Studio APK or configure the GOOGLE_SERVICES_JSON secret in GitHub Actions."
                 }
             }
-            "app check" in raw -> {
+            "app check" in raw || "403" in raw || "attestation" in raw -> {
+                val detail = e.localizedMessage?.take(140).orEmpty()
                 if (isGu) {
-                    "Firebase App Check વેરિફિકેશન પૂર્ણ થયું નથી. કૃપા કરીને ઇન્ટરનેટ તપાસો અને થોડી વાર પછી ફરી પ્રયાસ કરો."
+                    "Firebase App Check વેરિફિકેશન પૂર્ણ થયું નથી. ઇન્ટરનેટ/Google Play Services તપાસી ફરી પ્રયાસ કરો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 } else {
-                    "Firebase App Check verification failed. Please check your connection and try again."
+                    "Firebase App Check verification failed. Please check your internet and Google Play Services, then retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 }
             }
             "quota" in raw || "429" in raw || "resource_exhausted" in raw -> {
@@ -187,10 +188,11 @@ class SarthiAiViewModel : ViewModel() {
                 }
             }
             else -> {
+                val detail = e.localizedMessage?.take(140).orEmpty()
                 if (isGu) {
-                    "SARTHI AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો."
+                    "SARTHI AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 } else {
-                    "SARTHI AI could not complete the request. Please tap Retry."
+                    "SARTHI AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 }
             }
         }

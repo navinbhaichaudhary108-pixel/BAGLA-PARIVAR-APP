@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Mic
@@ -248,19 +249,27 @@ fun SarthiAiScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
-                    contentDescription = "SARTHI AI Emblem",
-                    modifier = Modifier.size(46.dp).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
+                Surface(
+                    color = Color(0xFF1B873F),
+                    shape = CircleShape,
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "Sarthi AI",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isGu) "સારથી AI (SARTHI AI)" else "SARTHI AI (સારથી AI)",
+                        text = "Sarthi AI",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = Color(0xFF1B873F)
                     )
                     Text(
                         text = if (isGu) {
@@ -332,18 +341,26 @@ fun SarthiAiScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
-                                    contentDescription = "SARTHI AI Welcome",
-                                    modifier = Modifier.size(38.dp).clip(CircleShape),
-                                    contentScale = ContentScale.Crop
-                                )
+                                Surface(
+                                    color = Color(0xFF1B873F),
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoAwesome,
+                                            contentDescription = "Sarthi AI Welcome",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = if (isGu) "નમસ્તે! હું સારથી AI છું" else "Namaste! I am SARTHI AI",
+                                    text = if (isGu) "નમસ્તે! હું Sarthi AI છું" else "Namaste! I am Sarthi AI",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = Color(0xFF1B873F)
                                 )
                             }
                             Text(

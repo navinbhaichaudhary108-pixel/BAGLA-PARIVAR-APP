@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,7 +82,9 @@ fun FamilyTreeScreen(
     language: AppLanguage,
     members: List<FamilyMember>,
     branches: List<String>,
-    onOpenMemberProfile: (String) -> Unit
+    onOpenMemberProfile: (String) -> Unit,
+    relationshipFinderOnly: Boolean = false,
+    onOpenDirectory: (() -> Unit)? = null
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var treeViewMode by remember { mutableIntStateOf(0) } // 0 = Vertical Tree, 1 = Interactive Horizontal Tree
@@ -336,21 +339,46 @@ fun FamilyTreeScreen(
             }
         }
 
-        // 2. Vamshvruksh Header + Mode Switcher + Search + Zoom Controls
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isGu) "વંશવૃક્ષ (Vamshvruksh)" else "Vamshvruksh (Family Tree)",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+        if (!relationshipFinderOnly) {
+            // 2. Vamshvruksh Header + Mode Switcher + Search + Zoom Controls
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isGu) "વંશવૃક્ષ (Vamshvruksh)" else "Vamshvruksh (Family Tree)",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onOpenDirectory != null) {
+                            FilledTonalButton(
+                                onClick = onOpenDirectory,
+                                modifier = Modifier.testTag("tree_open_directory_btn")
+                            ) {
+                                Icon(
+                                    Icons.Filled.Groups,
+                                    contentDescription = "Member Directory",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isGu) "સભ્ય યાદી" else "Directory",
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     FilterChip(
                         selected = treeViewMode == 0,
                         onClick = { treeViewMode = 0 },
@@ -623,6 +651,7 @@ fun FamilyTreeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

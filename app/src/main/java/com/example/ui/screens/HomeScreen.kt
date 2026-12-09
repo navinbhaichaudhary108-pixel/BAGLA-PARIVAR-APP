@@ -27,12 +27,11 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bloodtype
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Event
@@ -40,15 +39,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.VolunteerActivism
-import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -130,6 +126,7 @@ fun HomeScreen(
     onOpenFamilyProfiles: () -> Unit,
     onNavigateToDirectory: () -> Unit,
     onNavigateToTree: () -> Unit,
+    onOpenRelationshipFinder: () -> Unit = {},
     onNavigateToBusiness: () -> Unit,
     onNavigateToAi: () -> Unit,
     onNavigateToEvents: () -> Unit,
@@ -191,10 +188,12 @@ fun HomeScreen(
     val matchedCommunity = remember(trimmedQuery, communityRecords) {
         if (trimmedQuery.isEmpty()) emptyList()
         else communityRecords.filter { r ->
-            r.title.lowercase().contains(trimmedQuery) ||
-                r.gujaratiTitle.lowercase().contains(trimmedQuery) ||
-                r.category.lowercase().contains(trimmedQuery) ||
-                r.details.lowercase().contains(trimmedQuery)
+            r.moduleType in listOf("PRIDE_VIP", "HERITAGE_STORY", "BAL_GOKUL") && (
+                r.title.lowercase().contains(trimmedQuery) ||
+                    r.gujaratiTitle.lowercase().contains(trimmedQuery) ||
+                    r.category.lowercase().contains(trimmedQuery) ||
+                    r.details.lowercase().contains(trimmedQuery)
+                )
         }.take(4)
     }
 
@@ -206,12 +205,20 @@ fun HomeScreen(
                 onResetWish()
             },
             icon = {
-                Image(
-                    painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
-                    contentDescription = "SARTHI AI",
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
+                Surface(
+                    color = Color(0xFF1B873F),
+                    shape = CircleShape,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "Sarthi AI",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             },
             title = {
                 Text(
@@ -372,8 +379,8 @@ fun HomeScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        DeepMaroon.copy(alpha = 0.48f),
-                                        DeepMaroon.copy(alpha = 0.90f)
+                                        DeepMaroon.copy(alpha = 0.34f),
+                                        DeepMaroon.copy(alpha = 0.84f)
                                     )
                                 )
                             )
@@ -398,8 +405,8 @@ fun HomeScreen(
                                     painter = painterResource(id = R.drawable.img_bagla_family_emblem),
                                     contentDescription = "બગલા પરિવાર લોગો",
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                 )
                                 Column {
                                     Text(
@@ -688,9 +695,6 @@ fun HomeScreen(
                                         .clickable {
                                             when (rec.moduleType) {
                                                 "PRIDE_VIP" -> onOpenEcosystemHub(EcosystemHubType.FAMILY_PRIDE)
-                                                "JOB_CAREER" -> onOpenEcosystemHub(EcosystemHubType.JOBS_EXAMS)
-                                                "FAMILY_SUPPORT", "RIDE_SHARE", "FARMER_UPDATE", "LOCAL_SKILL" ->
-                                                    onOpenEcosystemHub(EcosystemHubType.RURAL_SUPPORT)
                                                 else -> onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL)
                                             }
                                         }
@@ -713,81 +717,6 @@ fun HomeScreen(
                                 }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        // 3. Prominent SARTHI AI + Emergency SOS Hero Row
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Card(
-                    modifier = Modifier
-                        .weight(1.45f)
-                        .clickable(onClick = onNavigateToAi)
-                        .testTag("home_sarthi_ai_hero"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = RoyalMaroon)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_sarthi_ai_icon),
-                            contentDescription = "SARTHI AI",
-                            modifier = Modifier.size(44.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isGu) "સારથી AI પૂછો" else "Ask SARTHI AI",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = BrightGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (isGu) "વોઇસ સર્ચ • સંબંધ • લેખન" else "Voice • Lineage • Writing",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onOpenHub(HubSection.SOS_CENTER) }
-                        .testTag("home_emergency_sos_hero"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFB71C1C))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Emergency,
-                            contentDescription = "Emergency SOS",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Text(
-                            text = if (isGu) "ઇમરજન્સી SOS" else "Emergency SOS",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
                     }
                 }
             }
@@ -852,44 +781,156 @@ fun HomeScreen(
             }
         }
 
-        // 4. Family KPI Summary Cards (2x2 Grid)
+        // 3 & 4. Uniform 6 Top Action & KPI Stat Cards (3x2 Equal-Size Grid)
         item {
+            val uniformCardHeight = 86.dp
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Row 1: Sarthi AI (Green + 3-Star Sparkle) & ઈમરજન્સી SOS (Red)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(uniformCardHeight)
+                            .clickable(onClick = onNavigateToAi)
+                            .testTag("home_sarthi_ai_hero"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B873F)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.20f),
+                                shape = CircleShape,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = "Sarthi AI",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Sarthi AI",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isGu) "AI માર્ગદર્શક" else "AI Assistant",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(uniformCardHeight)
+                            .clickable { onOpenHub(HubSection.SOS_CENTER) }
+                            .testTag("home_emergency_sos_hero"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFB71C1C)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.20f),
+                                shape = CircleShape,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Emergency,
+                                        contentDescription = "Emergency SOS",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "ઈમરજન્સી SOS" else "Emergency SOS",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isGu) "તાત્કાલિક મદદ" else "Urgent Help",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: કુલ સભ્યો & પરિવાર શાખા
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(uniformCardHeight),
                         icon = Icons.Filled.Groups,
                         value = "${members.size}",
                         label = if (isGu) "કુલ સભ્યો" else "Total Members",
                         onClick = onNavigateToDirectory
                     )
                     StatTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(uniformCardHeight),
                         icon = Icons.Filled.AccountTree,
                         value = "${branches.size}",
                         label = if (isGu) "પરિવાર શાખા" else "Branches",
                         onClick = onNavigateToTree
                     )
                 }
+
+                // Row 3: બ્લડ ડોનર & પ્રસંગો
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(uniformCardHeight),
                         icon = Icons.Filled.Bloodtype,
                         value = "$bloodDonorCount",
-                        label = if (isGu) "બ્લડ ડોનર (8 ગ્રુપ)" else "Blood Donors",
+                        label = if (isGu) "બ્લડ ડોનર" else "Blood Donors",
                         onClick = { onOpenHub(HubSection.BLOOD_SOS) }
                     )
                     StatTile(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(uniformCardHeight),
                         icon = Icons.Filled.Event,
                         value = "${events.size}",
-                        label = if (isGu) "પ્રસંગો & RSVP" else "Events & RSVP",
+                        label = if (isGu) "પ્રસંગો" else "Events",
                         onClick = onNavigateToEvents
                     )
                 }
@@ -944,16 +985,17 @@ fun HomeScreen(
             }
         }
 
-        // 6. Complete BAGLA PARIVAR Digital Ecosystem Launcher Grid
+        // 6. Clean 11-Item BAGLA PARIVAR Digital Services Grid
         item {
             Text(
-                text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Ecosystem",
+                text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Row 1: પ્રસંગ, બ્લડ ડોનેટ, ડિજિટલ ID
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -961,13 +1003,13 @@ fun HomeScreen(
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_events"),
                         icon = Icons.Filled.Event,
-                        label = if (isGu) "પ્રસંગ & RSVP" else "Events & RSVP",
+                        label = if (isGu) "પ્રસંગ" else "Events",
                         onClick = onNavigateToEvents
                     )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_blood"),
                         icon = Icons.Filled.Bloodtype,
-                        label = if (isGu) "બ્લડ 4×2" else "Blood 4×2",
+                        label = if (isGu) "બ્લડ ડોનેટ" else "Blood Donate",
                         onClick = { onOpenHub(HubSection.BLOOD_SOS) }
                     )
                     EcosystemActionTile(
@@ -977,61 +1019,40 @@ fun HomeScreen(
                         onClick = onOpenDigitalIdCard
                     )
                 }
+                // Row 2: વારસો & ગોકુળ, બુલેટિન, પરિવાર પ્રોફાઈલ
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_jobs"),
-                        icon = Icons.Filled.Work,
-                        label = if (isGu) "નોકરી & પરીક્ષા" else "Jobs & Exams",
-                        onClick = { onOpenEcosystemHub(EcosystemHubType.JOBS_EXAMS) }
-                    )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_rural"),
-                        icon = Icons.Filled.DirectionsCar,
-                        label = if (isGu) "રાઇડ & ખેડૂત" else "Rides & Rural",
-                        onClick = { onOpenEcosystemHub(EcosystemHubType.RURAL_SUPPORT) }
-                    )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_heritage"),
                         icon = Icons.Filled.MenuBook,
                         label = if (isGu) "વારસો & ગોકુળ" else "Heritage & Kids",
                         onClick = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) }
                     )
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_bulletin"),
+                        icon = Icons.Filled.Notifications,
+                        label = if (isGu) "બુલેટિન" else "Bulletin",
+                        onClick = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) }
+                    )
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("quick_family_profiles"),
+                        icon = Icons.Filled.Groups,
+                        label = if (isGu) "પરિવાર પ્રોફાઈલ" else "Family Profiles",
+                        onClick = onOpenFamilyProfiles
+                    )
                 }
+                // Row 3: બિઝનેસ, આંકડા & PDF, સેટિંગ્સ & APK
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_health"),
-                        icon = Icons.Filled.MedicalServices,
-                        label = if (isGu) "હેલ્થ વોલ્ટ 🔒" else "Health Vault 🔒",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.HEALTH_VAULT) }
-                    )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_vyavahar"),
-                        icon = Icons.Filled.Book,
-                        label = if (isGu) "વ્યવહાર ડાયરી 🔒" else "Vyavahar 🔒",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.VYAVAHAR_DIARY) }
-                    )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_matrimonial"),
-                        icon = Icons.Filled.Favorite,
-                        label = if (isGu) "લગ્ન પરિચય" else "Matrimonial",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.MATRIMONIAL) }
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_seva"),
-                        icon = Icons.Filled.VolunteerActivism,
-                        label = if (isGu) "પરિવાર સેવા" else "Parivar Seva",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.SEVA_EXCHANGE) }
+                        modifier = Modifier.weight(1f).testTag("quick_business_hub"),
+                        icon = Icons.Filled.BusinessCenter,
+                        label = if (isGu) "બિઝનેસ" else "Business",
+                        onClick = onNavigateToBusiness
                     )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_analytics"),
@@ -1040,34 +1061,30 @@ fun HomeScreen(
                         onClick = { onOpenHub(HubSection.ANALYTICS) }
                     )
                     EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_bulletin"),
-                        icon = Icons.Filled.Notifications,
-                        label = if (isGu) "બુલેટિન" else "Bulletin",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) }
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("quick_family_profiles"),
-                        icon = Icons.Filled.Groups,
-                        label = if (isGu) "પરિવાર પ્રોફાઇલ" else "Family Profiles",
-                        onClick = onOpenFamilyProfiles
-                    )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("quick_business_hub"),
-                        icon = Icons.Filled.BusinessCenter,
-                        label = if (isGu) "બિઝનેસ (${businesses.size})" else "Business (${businesses.size})",
-                        onClick = onNavigateToBusiness
-                    )
-                    EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("quick_profile_settings"),
                         icon = Icons.Filled.Lock,
                         label = if (isGu) "સેટિંગ્સ & APK" else "Settings & APK",
                         onClick = onNavigateToProfile
                     )
+                }
+                // Row 4: વંશવૃક્ષ, સંબંધ શોધક
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_family_tree"),
+                        icon = Icons.Filled.AccountTree,
+                        label = if (isGu) "વંશવૃક્ષ" else "Family Tree",
+                        onClick = onNavigateToTree
+                    )
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_relationship_finder"),
+                        icon = Icons.Filled.CompareArrows,
+                        label = if (isGu) "સંબંધ શોધક" else "Relation Finder",
+                        onClick = onOpenRelationshipFinder
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -1294,7 +1311,9 @@ private fun StatTile(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1312,11 +1331,12 @@ private fun StatTile(
                     )
                 }
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Text(
                     text = label,

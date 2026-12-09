@@ -41,7 +41,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -84,9 +83,13 @@ fun MemberRegistrationDialog(
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
 
-    // Personal Info
-    var gujaratiName by remember { mutableStateOf(initial?.gujaratiName.orEmpty()) }
-    var fullName by remember { mutableStateOf(initial?.fullName.orEmpty()) }
+    // Personal Info (Single unified Full Name field)
+    var memberFullName by remember {
+        mutableStateOf(
+            initial?.gujaratiName?.ifBlank { initial.fullName }
+                ?: initial?.fullName.orEmpty()
+        )
+    }
     var nickname by remember { mutableStateOf(initial?.nickname.orEmpty()) }
     var fatherName by remember { mutableStateOf(initial?.fatherName.orEmpty()) }
     var motherName by remember { mutableStateOf(initial?.motherName.orEmpty()) }
@@ -99,9 +102,6 @@ fun MemberRegistrationDialog(
     var education by remember { mutableStateOf(initial?.education.orEmpty()) }
     var profession by remember { mutableStateOf(initial?.profession.orEmpty()) }
     var businessName by remember { mutableStateOf(initial?.businessName.orEmpty()) }
-    var contributions by remember { mutableStateOf(initial?.contributions.orEmpty()) }
-    var healthNotes by remember { mutableStateOf(initial?.healthNotes.orEmpty()) }
-    var hideSensitiveDates by remember { mutableStateOf(initial?.hideSensitiveDates ?: false) }
 
     // Address & Location
     var village by remember { mutableStateOf(initial?.village.orEmpty()) }
@@ -112,22 +112,14 @@ fun MemberRegistrationDialog(
     var country by remember { mutableStateOf(initial?.country?.ifBlank { "India" } ?: "India") }
     var pinCode by remember { mutableStateOf(initial?.pinCode.orEmpty()) }
     var currentLocation by remember { mutableStateOf(initial?.currentLocation.orEmpty()) }
-    var permanentAddress by remember { mutableStateOf(initial?.permanentAddress?.ifBlank { initial.address }.orEmpty()) }
-    var currentAddress by remember { mutableStateOf(initial?.currentAddress.orEmpty()) }
 
-    // Contact Details
+    // Contact Details (Primary Mobile, WhatsApp, Email)
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
-    var secondaryPhone by remember { mutableStateOf(initial?.secondaryPhone.orEmpty()) }
     var whatsappNumber by remember { mutableStateOf(initial?.whatsappNumber.orEmpty()) }
     var email by remember { mutableStateOf(initial?.email.orEmpty()) }
 
-    // Social Media
+    // Social Media (Only Instagram & Other)
     var instagramId by remember { mutableStateOf(initial?.instagramId.orEmpty()) }
-    var facebookUrl by remember { mutableStateOf(initial?.facebookUrl.orEmpty()) }
-    var youtubeUrl by remember { mutableStateOf(initial?.youtubeUrl.orEmpty()) }
-    var linkedinUrl by remember { mutableStateOf(initial?.linkedinUrl.orEmpty()) }
-    var twitterUrl by remember { mutableStateOf(initial?.twitterUrl.orEmpty()) }
-    var telegramUsername by remember { mutableStateOf(initial?.telegramUsername.orEmpty()) }
     var otherSocialLinks by remember { mutableStateOf(initial?.otherSocialLinks.orEmpty()) }
 
     // Family Relationships
@@ -159,11 +151,12 @@ fun MemberRegistrationDialog(
     }
 
     // Live auto-calculated Branch & Generation preview
-    val draftPreview = remember(initial?.id, fatherId, motherId, spouseId, fullName, gujaratiName, allMembers) {
+    val draftPreview = remember(initial?.id, fatherId, motherId, spouseId, memberFullName, allMembers) {
+        val cleaned = memberFullName.trim()
         val candidate = FamilyMember(
             id = initial?.id.orEmpty(),
-            fullName = fullName.ifBlank { gujaratiName },
-            gujaratiName = gujaratiName,
+            fullName = cleaned,
+            gujaratiName = cleaned,
             fatherId = fatherId,
             motherId = motherId,
             spouseId = spouseId
@@ -172,11 +165,11 @@ fun MemberRegistrationDialog(
     }
 
     fun buildCandidate(): FamilyMember {
-        val resolvedEn = fullName.trim().ifBlank { gujaratiName.trim() }
+        val cleanedName = memberFullName.trim()
         return FamilyMember(
             id = initial?.id.orEmpty(),
-            fullName = resolvedEn,
-            gujaratiName = gujaratiName.trim(),
+            fullName = cleanedName,
+            gujaratiName = cleanedName,
             nickname = nickname.trim(),
             fatherName = fatherName.trim(),
             motherName = motherName.trim(),
@@ -192,7 +185,7 @@ fun MemberRegistrationDialog(
             anniversaryDate = anniversaryDate.trim(),
             bloodGroup = bloodGroup,
             phone = phone.trim(),
-            secondaryPhone = secondaryPhone.trim(),
+            secondaryPhone = initial?.secondaryPhone.orEmpty(),
             whatsappNumber = whatsappNumber.trim(),
             email = email.trim(),
             village = village.trim(),
@@ -203,25 +196,25 @@ fun MemberRegistrationDialog(
             country = country.trim(),
             pinCode = pinCode.trim(),
             currentLocation = currentLocation.trim(),
-            address = permanentAddress.trim().ifBlank { currentAddress.trim() },
-            permanentAddress = permanentAddress.trim(),
-            currentAddress = currentAddress.trim(),
+            address = initial?.address.orEmpty(),
+            permanentAddress = initial?.permanentAddress.orEmpty(),
+            currentAddress = initial?.currentAddress.orEmpty(),
             education = education.trim(),
             profession = profession.trim(),
             businessName = businessName.trim(),
             instagramId = instagramId.trim(),
-            facebookUrl = facebookUrl.trim(),
-            youtubeUrl = youtubeUrl.trim(),
-            linkedinUrl = linkedinUrl.trim(),
-            twitterUrl = twitterUrl.trim(),
-            telegramUsername = telegramUsername.trim(),
+            facebookUrl = initial?.facebookUrl.orEmpty(),
+            youtubeUrl = initial?.youtubeUrl.orEmpty(),
+            linkedinUrl = initial?.linkedinUrl.orEmpty(),
+            twitterUrl = initial?.twitterUrl.orEmpty(),
+            telegramUsername = initial?.telegramUsername.orEmpty(),
             otherSocialLinks = otherSocialLinks.trim(),
             profilePhotoUri = profilePhotoUri.trim(),
             galleryUris = initial?.galleryUris.orEmpty(),
-            contributions = contributions.trim(),
-            healthNotes = healthNotes.trim(),
+            contributions = initial?.contributions.orEmpty(),
+            healthNotes = initial?.healthNotes.orEmpty(),
             memberRole = initial?.memberRole ?: "FAMILY_MEMBER",
-            hideSensitiveDates = hideSensitiveDates,
+            hideSensitiveDates = initial?.hideSensitiveDates ?: false,
             approvalStatus = initial?.approvalStatus ?: "APPROVED"
         )
     }
@@ -345,18 +338,10 @@ fun MemberRegistrationDialog(
                 // SECTION 1: PERSONAL INFORMATION
                 FormSectionHeader(if (isGu) "૧. વ્યક્તિગત માહિતી" else "1. Personal Information")
                 OutlinedTextField(
-                    value = gujaratiName,
-                    onValueChange = { gujaratiName = it; validationError = null },
-                    label = { Text(if (isGu) "ગુજરાતી પૂરું નામ *" else "Gujarati Full Name") },
-                    placeholder = { Text("દા.ત. નવીનભાઈ કાનાભાઈ ચૌધરી") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("member_gujarati_name_input")
-                )
-                OutlinedTextField(
-                    value = fullName,
-                    onValueChange = { fullName = it; validationError = null },
-                    label = { Text(if (isGu) "અંગ્રેજી પૂરું નામ *" else "English Full Name *") },
-                    placeholder = { Text("NAVINBHAI KANABHAI CHAUDHARY") },
+                    value = memberFullName,
+                    onValueChange = { memberFullName = it; validationError = null },
+                    label = { Text(if (isGu) "પૂરું નામ (Full Name) *" else "Full Name *") },
+                    placeholder = { Text(if (isGu) "દા.ત. નવીનભાઈ કાનાભાઈ ચૌધરી" else "e.g. Navinbhai Kanabhai Chaudhary") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("member_full_name_input")
                 )
@@ -575,34 +560,13 @@ fun MemberRegistrationDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = permanentAddress,
-                    onValueChange = { permanentAddress = it },
-                    label = { Text(if (isGu) "કાયમી સરનામું" else "Permanent Address") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = currentAddress,
-                    onValueChange = { currentAddress = it },
-                    label = { Text(if (isGu) "હાલનું સરનામું" else "Current Address") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
 
                 // SECTION 4: CONTACT DETAILS
                 FormSectionHeader(if (isGu) "૪. સંપર્ક વિગતો" else "4. Contact Details")
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text(if (isGu) "મુખ્ય મોબાઇલ નંબર" else "Primary Mobile Number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = secondaryPhone,
-                    onValueChange = { secondaryPhone = it },
-                    label = { Text(if (isGu) "બીજો મોબાઇલ નંબર" else "Secondary Mobile Number") },
+                    label = { Text(if (isGu) "મોબાઇલ નંબર" else "Mobile Number") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -621,87 +585,23 @@ fun MemberRegistrationDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // SECTION 5: SOCIAL MEDIA
-                FormSectionHeader(if (isGu) "૫. સોશિયલ મીડિયા લિંક્સ" else "5. Social Media Profiles")
+                // SECTION 5: SOCIAL MEDIA (Instagram & Other only)
+                FormSectionHeader(if (isGu) "૫. સોશિયલ મીડિયા લિંક્સ" else "5. Social Media")
                 OutlinedTextField(
                     value = instagramId,
                     onValueChange = { instagramId = it },
-                    label = { Text("Instagram ID") },
+                    label = { Text(if (isGu) "ઇન્સ્ટાગ્રામ (Instagram)" else "Instagram") },
                     placeholder = { Text("@username") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = facebookUrl,
-                    onValueChange = { facebookUrl = it },
-                    label = { Text("Facebook URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = youtubeUrl,
-                    onValueChange = { youtubeUrl = it },
-                    label = { Text("YouTube Channel URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = linkedinUrl,
-                    onValueChange = { linkedinUrl = it },
-                    label = { Text("LinkedIn URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = twitterUrl,
-                    onValueChange = { twitterUrl = it },
-                    label = { Text("X (Twitter) URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = telegramUsername,
-                    onValueChange = { telegramUsername = it },
-                    label = { Text("Telegram Username") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = otherSocialLinks,
                     onValueChange = { otherSocialLinks = it },
-                    label = { Text(if (isGu) "અન્ય સોશિયલ લિંક્સ" else "Other Social Links") },
+                    label = { Text(if (isGu) "અન્ય (Other)" else "Other") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                // SECTION 6: CONTRIBUTIONS & PRIVACY
-                FormSectionHeader(if (isGu) "૬. પરિવાર યોગદાન અને ગોપનીયતા" else "6. Family Contributions & Privacy")
-                OutlinedTextField(
-                    value = contributions,
-                    onValueChange = { contributions = it },
-                    label = { Text(if (isGu) "પરિવાર / સમાજમાં યોગદાન" else "Family & Community Contributions") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = healthNotes,
-                    onValueChange = { healthNotes = it },
-                    label = { Text(if (isGu) "આરોગ્ય નોંધ (વૈકલ્પિક)" else "Health Notes (Optional)") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (isGu) "જન્મ/લગ્ન તારીખ રિમાઇન્ડર છુપાવો" else "Hide birthday/anniversary reminders",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(checked = hideSensitiveDates, onCheckedChange = { hideSensitiveDates = it })
-                }
 
                 if (validationError != null) {
                     Text(
@@ -716,11 +616,11 @@ fun MemberRegistrationDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (fullName.isBlank() && gujaratiName.isBlank()) {
+                    if (memberFullName.isBlank()) {
                         validationError = if (isGu) {
-                            "કૃપા કરીને ગુજરાતી અથવા અંગ્રેજી નામ દાખલ કરો."
+                            "કૃપા કરીને પૂરું નામ દાખલ કરો."
                         } else {
-                            "Please enter Gujarati or English full name."
+                            "Please enter full name."
                         }
                         return@Button
                     }

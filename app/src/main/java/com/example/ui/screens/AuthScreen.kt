@@ -126,8 +126,8 @@ fun AuthScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    DeepMaroon.copy(alpha = 0.55f),
-                                    DeepMaroon.copy(alpha = 0.88f)
+                                    DeepMaroon.copy(alpha = 0.36f),
+                                    DeepMaroon.copy(alpha = 0.84f)
                                 )
                             )
                         )
@@ -144,8 +144,8 @@ fun AuthScreen(
                         painter = painterResource(id = R.drawable.img_bagla_family_emblem),
                         contentDescription = "બગલા પરિવાર લોગો",
                         modifier = Modifier
-                            .size(86.dp)
-                            .clip(CircleShape)
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(20.dp))
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(

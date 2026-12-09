@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BusinessCenter
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BusinessCenter
-import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,10 +49,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -181,12 +184,12 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Exact 5-Tab Bottom Navigation Bar:
- * 1. Home (ઘર)
- * 2. Family (પરિવાર)
- * 3. Family Tree (વંશવૃક્ષ)
+ * Exact 5-Tab Bottom Navigation Bar (Left to Right):
+ * 1. Home (હોમ)
+ * 2. Family Tree (વંશવૃક્ષ)
+ * 3. Sarthi AI (Center — 3-star sparkle icon, Green theme)
  * 4. Business (બિઝનેસ)
- * 5. Profile (પ્રોફાઇલ)
+ * 5. Profile (પ્રોફાઈલ)
  */
 private enum class MainTab(
     val guLabel: String,
@@ -195,11 +198,11 @@ private enum class MainTab(
     val unselectedIcon: ImageVector,
     val tag: String
 ) {
-    HOME("ઘર", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    FAMILY("પરિવાર", "Family", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_family"),
+    HOME("હોમ", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     TREE("વંશવૃક્ષ", "Tree", Icons.Filled.AccountTree, Icons.Outlined.AccountTree, "nav_tree"),
+    SARTHI_AI("Sarthi AI", "Sarthi AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_sarthi_ai"),
     BUSINESS("બિઝનેસ", "Business", Icons.Filled.BusinessCenter, Icons.Outlined.BusinessCenter, "nav_business"),
-    PROFILE("પ્રોફાઇલ", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
+    PROFILE("પ્રોફાઈલ", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
 }
 
 @Composable
@@ -738,6 +741,8 @@ private fun BaglaAppScaffold(
     var showFamilyProfilesOverlay by remember { mutableStateOf(false) }
     var showSarthiAiOverlay by remember { mutableStateOf(false) }
     var showEventsOverlay by remember { mutableStateOf(false) }
+    var showDirectoryOverlay by remember { mutableStateOf(false) }
+    var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -754,6 +759,8 @@ private fun BaglaAppScaffold(
         showFamilyProfilesOverlay ||
         showSarthiAiOverlay ||
         showEventsOverlay ||
+        showDirectoryOverlay ||
+        showRelationshipFinderOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
         activePrivateModule != null
@@ -819,7 +826,8 @@ private fun BaglaAppScaffold(
                 language = language,
                 onDismiss = { editingMemberFromProfile = null },
                 onSave = { updated ->
-                    onSaveMember(updated) { editingMemberFromProfile = null }
+                    editingMemberFromProfile = null
+                    onSaveMember(updated) {}
                 }
             )
         }
@@ -835,7 +843,7 @@ private fun BaglaAppScaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text(if (isGu) "સારથી AI • પરિવાર માર્ગદર્શક" else "SARTHI AI Assistant") },
+                    title = { Text("Sarthi AI") },
                     navigationIcon = {
                         IconButton(
                             onClick = { showSarthiAiOverlay = false },
@@ -989,7 +997,80 @@ private fun BaglaAppScaffold(
         return
     }
 
-    // 9. Primary 5-Tab Navigation Scaffold (Home, Family, Family Tree, Business, Profile)
+    // 8b. Family Directory Overlay (accessible from Home total members & Family Tree)
+    if (showDirectoryOverlay) {
+        BackHandler { showDirectoryOverlay = false }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (isGu) "પરિવાર સભ્ય ડિરેક્ટરી" else "Family Member Directory") },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { showDirectoryOverlay = false },
+                            modifier = Modifier.testTag("directory_overlay_back")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { dirPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(dirPadding)) {
+                FamilyDirectoryScreen(
+                    language = language,
+                    members = members,
+                    branches = branches,
+                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                    onSaveMember = onSaveMember,
+                    onOpenDigitalIdCard = { m ->
+                        digitalIdMemberId = m.id
+                        showDigitalIdOverlay = true
+                    }
+                )
+            }
+        }
+        return
+    }
+
+    // 8c. Relationship Finder Dedicated Overlay (accessible from Digital Services -> સંબંધ શોધક)
+    if (showRelationshipFinderOverlay) {
+        BackHandler { showRelationshipFinderOverlay = false }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (isGu) "સંબંધ શોધક" else "Relationship Finder") },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { showRelationshipFinderOverlay = false },
+                            modifier = Modifier.testTag("relationship_finder_back")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { relPadding ->
+            Box(modifier = Modifier.fillMaxSize().padding(relPadding)) {
+                FamilyTreeScreen(
+                    language = language,
+                    members = members,
+                    branches = branches,
+                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                    relationshipFinderOnly = true
+                )
+            }
+        }
+        return
+    }
+
+    // 9. Primary 5-Tab Navigation Scaffold (હોમ, વંશવૃક્ષ, Sarthi AI, બિઝનેસ, પ્રોફાઈલ)
+    val sarthiGreen = Color(0xFF1B873F)
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -998,9 +1079,21 @@ private fun BaglaAppScaffold(
             NavigationBar {
                 MainTab.entries.forEach { tab ->
                     val isSelected = selectedTab == tab
+                    val itemColors = if (tab == MainTab.SARTHI_AI) {
+                        NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White,
+                            selectedTextColor = sarthiGreen,
+                            indicatorColor = sarthiGreen,
+                            unselectedIconColor = sarthiGreen,
+                            unselectedTextColor = sarthiGreen
+                        )
+                    } else {
+                        NavigationBarItemDefaults.colors()
+                    }
                     NavigationBarItem(
                         selected = isSelected,
                         onClick = { selectedTab = tab },
+                        colors = itemColors,
                         icon = {
                             Icon(
                                 imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -1010,7 +1103,9 @@ private fun BaglaAppScaffold(
                         label = {
                             Text(
                                 text = if (isGu) tab.guLabel else tab.enLabel,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         modifier = Modifier.testTag(tab.tag)
@@ -1060,32 +1155,33 @@ private fun BaglaAppScaffold(
                         showDigitalIdOverlay = true
                     },
                     onOpenFamilyProfiles = { showFamilyProfilesOverlay = true },
-                    onNavigateToDirectory = { selectedTab = MainTab.FAMILY },
+                    onNavigateToDirectory = { showDirectoryOverlay = true },
                     onNavigateToTree = { selectedTab = MainTab.TREE },
+                    onOpenRelationshipFinder = { showRelationshipFinderOverlay = true },
                     onNavigateToBusiness = { selectedTab = MainTab.BUSINESS },
-                    onNavigateToAi = { showSarthiAiOverlay = true },
+                    onNavigateToAi = { selectedTab = MainTab.SARTHI_AI },
                     onNavigateToEvents = { showEventsOverlay = true },
                     onNavigateToProfile = { selectedTab = MainTab.PROFILE },
                     syncDiagnostics = syncDiagnostics
-                )
-
-                MainTab.FAMILY -> FamilyDirectoryScreen(
-                    language = language,
-                    members = members,
-                    branches = branches,
-                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                    onSaveMember = onSaveMember,
-                    onOpenDigitalIdCard = { m ->
-                        digitalIdMemberId = m.id
-                        showDigitalIdOverlay = true
-                    }
                 )
 
                 MainTab.TREE -> FamilyTreeScreen(
                     language = language,
                     members = members,
                     branches = branches,
-                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId }
+                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                    onOpenDirectory = { showDirectoryOverlay = true }
+                )
+
+                MainTab.SARTHI_AI -> SarthiAiScreen(
+                    aiViewModel = aiViewModel,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    events = events,
+                    language = language,
+                    businesses = businesses,
+                    communityRecords = communityRecords,
+                    onOpenMember = { m -> activeMemberProfileId = m.id }
                 )
 
                 MainTab.BUSINESS -> BusinessHubScreen(

@@ -367,7 +367,7 @@ fun ApkPortalAndAdminScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (isGu) "મારી અંગત સેવાઓ અને આઇડી" else "My Personal ID & Private Vaults",
+                            text = if (isGu) "મારી સેવાઓ અને ડિજિટલ આઇડી" else "My Digital ID & Bulletin",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -391,27 +391,6 @@ fun ApkPortalAndAdminScreen(
                                 Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(if (isGu) "સૂચનાઓ" else "Bulletin")
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onOpenHealthVault,
-                                modifier = Modifier.weight(1f).testTag("profile_health_vault_btn")
-                            ) {
-                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isGu) "હેલ્થ વોલ્ટ" else "Health Vault")
-                            }
-                            OutlinedButton(
-                                onClick = onOpenVyavaharDiary,
-                                modifier = Modifier.weight(1f).testTag("profile_vyavahar_btn")
-                            ) {
-                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isGu) "વ્યવહાર ડાયરી" else "Vyavahar")
                             }
                         }
                     }

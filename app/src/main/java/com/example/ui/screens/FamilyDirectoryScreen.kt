@@ -353,7 +353,8 @@ fun FamilyDirectoryScreen(
             language = language,
             onDismiss = { showAddDialog = false },
             onSave = { created ->
-                onSaveMember(created) { showAddDialog = false }
+                showAddDialog = false
+                onSaveMember(created) {}
             }
         )
     }

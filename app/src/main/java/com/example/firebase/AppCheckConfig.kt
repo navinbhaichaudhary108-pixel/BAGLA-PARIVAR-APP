@@ -14,10 +14,16 @@ private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+private const val HARNESS_PREFS_NAME = "bagla_appcheck_harness_state"
+private const val HARNESS_TOKEN_INJECTED_KEY = "harness_debug_token_injected"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 /**
  * Initializes FirebaseApp and installs the appropriate Firebase App Check provider factory.
+ * - When launched by the AI Studio emulator/test harness with FIREBASE_APPCHECK_DEBUG_TOKEN,
+ *   persists the token synchronously and installs DebugAppCheckProviderFactory.
+ * - When installed directly as a sideloaded APK on a physical phone (no harness debug token),
+ *   uses RecaptchaAppCheckProviderFactory (works without Google Play Store / Play Integrity).
  * Returns true if FirebaseApp is available and ready, or false if Firebase initialization failed.
  */
 fun configureAppCheck(context: Context, intent: Intent?): Boolean {
@@ -39,8 +45,19 @@ fun configureAppCheck(context: Context, intent: Intent?): Boolean {
     }
 
     try {
+        val recaptchaSiteKey = run {
+            val resId = context.resources.getIdentifier(
+                RECAPTCHA_SITE_KEY_RES,
+                "string",
+                context.packageName
+            )
+            if (resId != 0) context.getString(resId).trim() else ""
+        }
+
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+            val harnessPrefs = context.getSharedPreferences(HARNESS_PREFS_NAME, Context.MODE_PRIVATE)
+            val hasRegisteredHarnessToken = harnessPrefs.getBoolean(HARNESS_TOKEN_INJECTED_KEY, false)
 
             if (!debugToken.isNullOrEmpty()) {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
@@ -52,33 +69,36 @@ fun configureAppCheck(context: Context, intent: Intent?): Boolean {
                 prefs.edit()
                     .putString(DEBUG_SECRET_KEY, debugToken)
                     .commit()
+                harnessPrefs.edit()
+                    .putBoolean(HARNESS_TOKEN_INJECTED_KEY, true)
+                    .commit()
                 Log.d(TAG, "App Check debug secret configured successfully.")
-            } else {
-                Log.w(TAG, "No debug token found in Intent extra.")
-            }
 
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
-        } else {
-            val resId = context.resources.getIdentifier(
-                RECAPTCHA_SITE_KEY_RES,
-                "string",
-                context.packageName
-            )
-            if (resId != 0) {
-                val siteKey = context.getString(resId)
-                if (siteKey.isNotBlank()) {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-                    )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
-                } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
-                }
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                Log.d(TAG, "DebugAppCheckProviderFactory installed (intent token).")
+            } else if (hasRegisteredHarnessToken || recaptchaSiteKey.isBlank()) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                Log.d(TAG, "DebugAppCheckProviderFactory installed (persisted harness token or fallback).")
             } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
+                // Direct sideloaded Debug APK on a real phone: use reCAPTCHA Enterprise
+                // instead of an unregistered random Debug token (which causes HTTP 403).
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(recaptchaSiteKey)
+                )
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed for direct APK install.")
+            }
+        } else {
+            if (recaptchaSiteKey.isNotBlank()) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    RecaptchaAppCheckProviderFactory.getInstance(recaptchaSiteKey)
+                )
+                Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+            } else {
+                Log.e(TAG, "recaptcha_site_key string resource not found or blank in package.")
             }
         }
     } catch (t: Throwable) {
