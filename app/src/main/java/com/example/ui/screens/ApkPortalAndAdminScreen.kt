@@ -1207,9 +1207,9 @@ private fun GeminiApiKeySettingsCard(
                     )
                     Text(
                         text = if (isGu) {
-                            "ડાયરેક્ટ Gemini (gemini-2.5-flash) — App Check વગર"
+                            "ડાયરેક્ટ Gemini (gemini-3.5-flash-lite) — App Check વગર"
                         } else {
-                            "Direct Gemini API (gemini-2.5-flash) — No App Check"
+                            "Direct Gemini API (gemini-3.5-flash-lite) — No App Check"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -55,7 +55,7 @@ sealed interface WishUiState {
 }
 
 /**
- * SARTHI AI (સારથી AI) — Direct Google Gemini API (`gemini-2.5-flash`) family assistant.
+ * SARTHI AI (સારથી AI) — Direct Google Gemini API (`gemini-3.5-flash-lite`) family assistant.
  * Connects directly to Google Gemini without Firebase AI Logic or Firebase App Check.
  * Reads API key from local app Settings ("સેટિંગ્સ & APK") first, falling back to BuildConfig.GEMINI_API_KEY.
  */

@@ -77,7 +77,7 @@ object GeminiApiKeyResolver {
 
 /**
  * Direct Google Gemini API client using OkHttp + Server-Sent Events (SSE) streaming.
- * Connects directly to generativelanguage.googleapis.com (gemini-2.5-flash)
+ * Connects directly to generativelanguage.googleapis.com (gemini-3.5-flash-lite)
  * with ZERO Firebase AI Logic and ZERO Firebase App Check dependency.
  */
 class GeminiDirectClient(
@@ -233,8 +233,8 @@ class GeminiDirectClient(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-2.5-flash"
-        const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
+        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
