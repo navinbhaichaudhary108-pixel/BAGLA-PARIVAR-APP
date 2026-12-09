@@ -175,20 +175,20 @@ class EcosystemRepository(
         }
     }
 
-    // --- 2. COMMUNITY ECOSYSTEM RECORDS (SHARED FAMILY OR PERSONAL CLOUD) ---
+    // --- 2. COMMUNITY BULLETINS & ECOSYSTEM RECORDS (SHARED GLOBAL FAMILY) ---
     fun observeCommunityRecords(
         scope: FamilyDataScope,
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<CommunityRecord>> = flow {
-        val path = "${scope.rootPath()}/community_records"
+        val path = "${scope.rootPath()}/bulletins"
         emitAll(
-            scope.rootDoc(db).collection("community_records")
+            scope.rootDoc(db).collection("bulletins")
                 .snapshots(MetadataChanges.INCLUDE)
                 .map { snap ->
                     onMetadata(
                         StreamSyncMeta(
-                            streamKey = "community_records",
+                            streamKey = "bulletins",
                             isFromCache = snap.metadata.isFromCache,
                             hasPendingWrites = snap.metadata.hasPendingWrites()
                         )
@@ -196,7 +196,7 @@ class EcosystemRepository(
                     snap.toObjects(CommunityRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
                 }
-                .catch { e -> handleStreamError(e, expectedUid, path, "community_records", onMetadata); throw e }
+                .catch { e -> handleStreamError(e, expectedUid, path, "bulletins", onMetadata); throw e }
         )
     }
 
@@ -230,7 +230,7 @@ class EcosystemRepository(
 
     suspend fun saveCommunityRecord(scope: FamilyDataScope, record: CommunityRecord): Result<Unit> {
         val isEdit = record.id.isNotBlank()
-        val col = scope.rootDoc(db).collection("community_records")
+        val col = scope.rootDoc(db).collection("bulletins")
         val doc = if (isEdit) col.document(record.id) else col.document()
         return try {
             requireAuthorizedForScope(scope)
@@ -250,10 +250,10 @@ class EcosystemRepository(
     }
 
     suspend fun deleteCommunityRecord(scope: FamilyDataScope, id: String): Result<Unit> {
-        val path = "${scope.rootPath()}/community_records/$id"
+        val path = "${scope.rootPath()}/bulletins/$id"
         return try {
             requireAuthorizedForScope(scope)
-            scope.rootDoc(db).collection("community_records").document(id).delete().await()
+            scope.rootDoc(db).collection("bulletins").document(id).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -427,13 +427,13 @@ class EcosystemRepository(
         eventId: String,
         choice: String
     ): Result<Unit> {
-        val path = "${scope.rootPath()}/family_events/$eventId"
+        val path = "${scope.rootPath()}/events/$eventId"
         return try {
             val uid = requireAuthorizedForScope(scope)
             require(eventId.isNotBlank()) { "Event ID required" }
             require(choice in listOf("YES", "NO", "MAYBE")) { "Invalid RSVP choice" }
 
-            val docRef = scope.rootDoc(db).collection("family_events").document(eventId)
+            val docRef = scope.rootDoc(db).collection("events").document(eventId)
             db.runTransaction { tx ->
                 val snap = tx.get(docRef)
                 if (!snap.exists()) throw IllegalStateException("Event not found")

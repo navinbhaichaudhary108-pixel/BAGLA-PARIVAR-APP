@@ -952,5 +952,150 @@ test("Hardened Shared Family Rules: deactivated invite code blocked, regular ADM
   );
 });
 
+test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts sync members/events/businesses/bulletins/releases live without invite codes; unauthenticated denied", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_navin", {
+    email: "navinbhaichaudhary108@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const created = pastTime(5000);
+
+  // 1. Unauthenticated access is strictly denied on all global collections
+  await assertFails(anonDb.collection("families").doc(globalId).collection("members").get());
+  await assertFails(anonDb.collection("families").doc(globalId).collection("events").get());
+  await assertFails(anonDb.collection("families").doc(globalId).collection("businesses").get());
+  await assertFails(anonDb.collection("families").doc(globalId).collection("bulletins").get());
+  await assertFails(anonDb.collection("families").doc(globalId).collection("releases").where("releaseStatus", "==", "PUBLISHED").get());
+
+  // 2. Alice auto-creates global space doc & registers herself in members_access without an invite code
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).set({
+      familyName: "Global Bagla Parivar",
+      gujaratiFamilyName: "ગ્લોબલ બગલા પરિવાર",
+      joinCode: "GLOBAL",
+      createdBy: ALICE_UID,
+      village: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Bagla",
+      email: "alice@example.com",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      joinCode: "GLOBAL",
+      joinedAt: created,
+      updatedAt: created,
+    })
+  );
+  // Alice cannot self-promote to SUPER_ADMIN
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members_access").doc("fake_self").set({
+      uid: "fake_self",
+      displayName: "Fake",
+      role: "SUPER_ADMIN",
+      status: "APPROVED",
+      joinedAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 3. Alice adds a member, event, business, and bulletin to families/bagla_parivar_global/*
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_1").set({
+      fullName: "Rameshbhai Bagla",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("events").doc("evt_1").set({
+      title: "Snehmilan 2026",
+      category: "GATHERING",
+      eventDate: "2026-11-15",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("businesses").doc("biz_1").set({
+      businessName: "Bagla Agro",
+      category: "Farming",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bul_1").set({
+      moduleType: "HERITAGE_STORY",
+      title: "Parivar Itihas",
+      status: "ACTIVE",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 4. Brand-new Gmail user Bob (with NO invite code and NO members_access doc yet!) immediately sees and edits/deletes global data
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("members").get());
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("events").get());
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("businesses").get());
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("bulletins").get());
+
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").update({
+      city: "Ahmedabad",
+      updatedAt: pastTime(2000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("events").doc("evt_1").delete()
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").delete()
+  );
+
+  // 5. Releases under families/bagla_parivar_global/releases: only admin can publish; any signed-in member can read PUBLISHED
+  const releasePayload = {
+    versionName: "1.3.0",
+    versionCode: 4,
+    buildNumber: 4,
+    buildType: "RELEASE",
+    apkUrl: "https://example.com/bagla-1.3.0.apk",
+    apkSizeMb: 28.5,
+    sha256Checksum: "abc123",
+    releaseNotes: "Global live sync release",
+    releaseStatus: "PUBLISHED",
+    latestRelease: true,
+    minimumSupportedVersionCode: 1,
+    createdBy: "admin_navin",
+    createdAt: created,
+    updatedAt: created,
+  };
+  await assertFails(
+    bobDb.collection("families").doc(globalId).collection("releases").doc("rel_1").set({
+      ...releasePayload,
+      createdBy: BOB_UID,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("families").doc(globalId).collection("releases").doc("rel_1").set(releasePayload)
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("releases").where("releaseStatus", "==", "PUBLISHED").get()
+  );
+});
+
 
 

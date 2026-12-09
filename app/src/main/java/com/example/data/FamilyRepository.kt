@@ -110,6 +110,7 @@ class FamilyRepository(
                     put("displayName", safeName)
                     if (!email.isNullOrBlank()) put("email", email.trim().take(160))
                     put("preferredLanguage", "gu")
+                    put("activeFamilyId", GLOBAL_FAMILY_ID)
                     put("createdAt", FieldValue.serverTimestamp())
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
@@ -181,14 +182,14 @@ class FamilyRepository(
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<FamilyMember>> = flow {
-        val path = "${scope.rootPath()}/family_members"
+        val path = "${scope.rootPath()}/members"
         emitAll(
-            scope.rootDoc(db).collection("family_members")
+            scope.rootDoc(db).collection("members")
                 .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
-                            streamKey = "family_members",
+                            streamKey = "members",
                             isFromCache = snapshot.metadata.isFromCache,
                             hasPendingWrites = snapshot.metadata.hasPendingWrites()
                         )
@@ -199,7 +200,7 @@ class FamilyRepository(
                     ).sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
                 }
                 .catch { error ->
-                    handleStreamError(error, expectedUid, path, "family_members", onMetadata)
+                    handleStreamError(error, expectedUid, path, "members", onMetadata)
                     throw error
                 }
         )
@@ -296,7 +297,7 @@ class FamilyRepository(
         actorRole: String
     ): Result<String> {
         val isEdit = member.id.isNotBlank()
-        val colRef = scope.rootDoc(db).collection("family_members")
+        val colRef = scope.rootDoc(db).collection("members")
         val docRef = if (isEdit) colRef.document(member.id) else colRef.document()
         val logRef = scope.rootDoc(db).collection("activity_logs").document()
         val path = docRef.path
@@ -359,13 +360,13 @@ class FamilyRepository(
         memberId: String,
         approvalStatus: String
     ): Result<Unit> {
-        val path = "${scope.rootPath()}/family_members/$memberId"
+        val path = "${scope.rootPath()}/members/$memberId"
         return try {
             requireAuthorizedForScope(scope)
             require(memberId.isNotBlank()) { "Member ID required" }
             require(approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED")) { "Invalid status" }
             scope.rootDoc(db)
-                .collection("family_members").document(memberId)
+                .collection("members").document(memberId)
                 .update(
                     mapOf(
                         "approvalStatus" to approvalStatus,
@@ -383,12 +384,12 @@ class FamilyRepository(
     }
 
     suspend fun deleteFamilyMember(scope: FamilyDataScope, memberId: String): Result<Unit> {
-        val path = "${scope.rootPath()}/family_members/$memberId"
+        val path = "${scope.rootPath()}/members/$memberId"
         return try {
             requireAuthorizedForScope(scope)
             require(memberId.isNotBlank()) { "Member ID required" }
             scope.rootDoc(db)
-                .collection("family_members").document(memberId)
+                .collection("members").document(memberId)
                 .delete()
                 .await()
             Result.success(Unit)
@@ -549,14 +550,14 @@ class FamilyRepository(
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<FamilyEvent>> = flow {
-        val path = "${scope.rootPath()}/family_events"
+        val path = "${scope.rootPath()}/events"
         emitAll(
-            scope.rootDoc(db).collection("family_events")
+            scope.rootDoc(db).collection("events")
                 .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
-                            streamKey = "family_events",
+                            streamKey = "events",
                             isFromCache = snapshot.metadata.isFromCache,
                             hasPendingWrites = snapshot.metadata.hasPendingWrites()
                         )
@@ -570,7 +571,7 @@ class FamilyRepository(
                     }.sortedByDescending { it.eventDate }
                 }
                 .catch { error ->
-                    handleStreamError(error, expectedUid, path, "family_events", onMetadata)
+                    handleStreamError(error, expectedUid, path, "events", onMetadata)
                     throw error
                 }
         )
@@ -603,7 +604,7 @@ class FamilyRepository(
 
     suspend fun saveFamilyEvent(scope: FamilyDataScope, event: FamilyEvent): Result<Unit> {
         val isEdit = event.id.isNotBlank()
-        val colRef = scope.rootDoc(db).collection("family_events")
+        val colRef = scope.rootDoc(db).collection("events")
         val docRef = if (isEdit) colRef.document(event.id) else colRef.document()
         val path = docRef.path
         return try {
@@ -624,10 +625,10 @@ class FamilyRepository(
     }
 
     suspend fun deleteFamilyEvent(scope: FamilyDataScope, eventId: String): Result<Unit> {
-        val path = "${scope.rootPath()}/family_events/$eventId"
+        val path = "${scope.rootPath()}/events/$eventId"
         return try {
             requireAuthorizedForScope(scope)
-            scope.rootDoc(db).collection("family_events").document(eventId).delete().await()
+            scope.rootDoc(db).collection("events").document(eventId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

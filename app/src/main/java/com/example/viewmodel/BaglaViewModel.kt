@@ -118,7 +118,32 @@ class BaglaViewModel(
 
     init {
         viewModelScope.launch {
-            familyRepository.ensureUserProfile(currentUserId, currentUserName, currentUserEmail)
+            val isBootAdmin = releaseRepository.isBootstrappedAdmin()
+            val prevFamilyId = familySpaceRepository.ensureGlobalFamilyMembership(
+                userId = currentUserId,
+                displayName = currentUserName,
+                email = currentUserEmail,
+                isBootstrappedAdmin = isBootAdmin
+            ).getOrDefault("")
+
+            val adminStatus = isBootAdmin || releaseRepository.checkIsAdmin(currentUserId)
+            _isMigrationRunning.value = true
+            familySpaceRepository.autoMigrateAllDataToGlobal(
+                userId = currentUserId,
+                previousFamilyId = prevFamilyId,
+                localFamilyStore = localFamilyStore,
+                localEcosystemStore = localEcosystemStore,
+                isAdmin = adminStatus
+            ).onSuccess { summary ->
+                if (summary.totalCopied > 0) {
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "ગ્લોબલ બગલા પરિવાર ડેટાબેઝમાં ${summary.totalCopied} જૂના રેકોર્ડ ઓટો-સિંક થઈ ગયા છે."
+                    } else {
+                        "Auto-migrated ${summary.totalCopied} existing records into Global Bagla Parivar live database."
+                    }
+                }
+            }
+            _isMigrationRunning.value = false
         }
         viewModelScope.launch {
             userProfileState.collect { state ->
@@ -183,82 +208,11 @@ class BaglaViewModel(
         }
     }
 
-    // --- SHARED FAMILY SPACE & SAFE MIGRATION ---
-
-    fun createSharedFamilySpace(
-        familyName: String,
-        gujaratiFamilyName: String,
-        village: String,
-        onSuccess: (FamilySpace) -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            familySpaceRepository.createSharedFamilySpace(
-                familyName = familyName,
-                gujaratiFamilyName = gujaratiFamilyName,
-                village = village,
-                creatorDisplayName = currentUserName,
-                creatorEmail = currentUserEmail
-            ).onSuccess { space ->
-                syncService.refreshMigrationFlags()
-                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "શેર્ડ પરિવાર સ્પેસ તૈયાર થયો! ઇન્વાઇટ કોડ: ${space.joinCode}"
-                } else {
-                    "Shared family space created! Invite code: ${space.joinCode}"
-                }
-                onSuccess(space)
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to create shared family space"
-            }
-        }
-    }
-
-    fun joinFamilyByCode(rawCode: String, onSuccess: () -> Unit = {}) {
-        viewModelScope.launch {
-            familySpaceRepository.joinFamilyByCode(
-                rawCode = rawCode,
-                displayName = currentUserName,
-                email = currentUserEmail
-            ).onSuccess { invite ->
-                syncService.refreshMigrationFlags()
-                val title = if (_language.value == AppLanguage.GUJARATI) {
-                    invite.gujaratiFamilyName.ifBlank { invite.familyName }
-                } else {
-                    invite.familyName.ifBlank { invite.gujaratiFamilyName }
-                }
-                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "તમે \"$title\" શેર્ડ પરિવારમાં લાઇવ જોડાઈ ગયા છો!"
-                } else {
-                    "Joined shared family \"$title\" with live real-time sync!"
-                }
-                onSuccess()
-            }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Failed to join family space"
-            }
-        }
-    }
-
-    fun switchToPersonalCloud() {
-        viewModelScope.launch {
-            familySpaceRepository.switchToPersonalCloud()
-                .onSuccess {
-                    syncService.refreshMigrationFlags()
-                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "તમે હવે તમારા પર્સનલ ક્લાઉડ સ્પેસ પર સ્વિચ થઈ ગયા છો."
-                    } else {
-                        "Switched to your personal cloud space."
-                    }
-                }
-                .onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "Failed to switch space"
-                }
-        }
-    }
+    // --- GLOBAL SHARED FAMILY ROLE MANAGEMENT & MANUAL RE-SYNC ---
 
     fun updateFamilyAccessRole(targetUid: String, newRole: UserRole, newStatus: String) {
-        val familyId = (currentScope() as? FamilyDataScope.SharedFamily)?.familyId ?: return
         viewModelScope.launch {
             familySpaceRepository.updateMemberAccessRole(
-                familyId = familyId,
                 targetUid = targetUid,
                 newRole = newRole.name,
                 newStatus = newStatus
@@ -274,45 +228,33 @@ class BaglaViewModel(
         }
     }
 
-    fun migratePersonalCloudToSharedFamily() {
-        val familyId = (currentScope() as? FamilyDataScope.SharedFamily)?.familyId ?: return
+    fun triggerGlobalAutoSyncMigration() {
         if (_isMigrationRunning.value) return
         viewModelScope.launch {
             _isMigrationRunning.value = true
-            familySpaceRepository.migratePersonalCloudToSharedFamily(currentUserId, familyId)
-                .onSuccess { summary ->
-                    syncService.refreshMigrationFlags()
-                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "સુરક્ષિત માઇગ્રેશન પૂર્ણ: કુલ ${summary.totalCopied} રેકોર્ડ શેર્ડ પરિવારમાં કોપી થયા (ખાનગી હેલ્થ/વ્યવહાર ડેટા સુરક્ષિત રીતે ખાનગી જ રહ્યો)."
+            val adminStatus = releaseRepository.isBootstrappedAdmin() || releaseRepository.checkIsAdmin(currentUserId)
+            familySpaceRepository.autoMigrateAllDataToGlobal(
+                userId = currentUserId,
+                previousFamilyId = "",
+                localFamilyStore = localFamilyStore,
+                localEcosystemStore = localEcosystemStore,
+                isAdmin = adminStatus
+            ).onSuccess { summary ->
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    if (summary.totalCopied > 0) {
+                        "ગ્લોબલ બગલા પરિવારમાં ${summary.totalCopied} રેકોર્ડ સુરક્ષિત રીતે સિંક થયા."
                     } else {
-                        "Safe migration complete: ${summary.totalCopied} records copied to shared family (private health/vyavahar stayed strictly personal)."
+                        "બધા જ રેકોર્ડ ગ્લોબલ બગલા પરિવારમાં પહેલેથી લાઇવ સિંક છે."
+                    }
+                } else {
+                    if (summary.totalCopied > 0) {
+                        "Synced ${summary.totalCopied} records into Global Bagla Parivar."
+                    } else {
+                        "All records are already live-synced in Global Bagla Parivar."
                     }
                 }
-                .onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "Migration failed"
-                }
-            _isMigrationRunning.value = false
-        }
-    }
-
-    fun migrateLocalDeviceToCloud() {
-        if (_isMigrationRunning.value) return
-        viewModelScope.launch {
-            _isMigrationRunning.value = true
-            familySpaceRepository.migrateLocalDeviceToCloud(
-                userId = currentUserId,
-                targetScope = currentScope(),
-                localFamilyStore = localFamilyStore,
-                localEcosystemStore = localEcosystemStore
-            ).onSuccess { summary ->
-                syncService.refreshMigrationFlags()
-                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "ફોનનો લોકલ ડેટા ક્લાઉડમાં સુરક્ષિત રીતે સિંક થયો (${summary.totalCopied} રેકોર્ડ)."
-                } else {
-                    "Local device data synced safely to cloud (${summary.totalCopied} records)."
-                }
             }.onFailure { err ->
-                _statusBanner.value = err.localizedMessage ?: "Local sync failed"
+                _statusBanner.value = err.localizedMessage ?: "Sync check failed"
             }
             _isMigrationRunning.value = false
         }

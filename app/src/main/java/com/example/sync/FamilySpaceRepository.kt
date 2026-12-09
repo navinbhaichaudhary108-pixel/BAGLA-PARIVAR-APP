@@ -1,12 +1,14 @@
 package com.example.sync
 
+import android.util.Log
 import com.example.data.EcosystemRepository
 import com.example.data.FAMILY_ACCESS_STATUSES
 import com.example.data.FamilyAccessMember
 import com.example.data.FamilyDataScope
-import com.example.data.FamilyJoinCode
 import com.example.data.FamilyRepository
 import com.example.data.FamilySpace
+import com.example.data.GLOBAL_BAGLA_SCOPE
+import com.example.data.GLOBAL_FAMILY_ID
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.MEMBER_ROLES
@@ -17,6 +19,7 @@ import com.example.firebase.handleFirestoreError
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -30,12 +33,12 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.security.SecureRandom
 
 /**
- * Manages Shared Multi-Member Family Spaces (`/families/{familyId}`), exact-code lookup
- * (`/family_join_codes/{joinCode}`), per-family RBAC (`/families/{familyId}/members_access/{uid}`),
- * and safe non-destructive one-tap migration from Personal Cloud or Local Device Mode.
+ * Manages the single Global Shared Family Space (`families/bagla_parivar_global`),
+ * connected member access roles (`families/bagla_parivar_global/members_access/{uid}`),
+ * and automatic idempotent migration from device-local storage, personal UID paths,
+ * legacy shared families, and legacy root `app_releases` into `families/bagla_parivar_global`.
  */
 class FamilySpaceRepository(
     private val db: FirebaseFirestore,
@@ -43,22 +46,12 @@ class FamilySpaceRepository(
     private val ecosystemRepository: EcosystemRepository,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    private val secureRandom = SecureRandom()
-
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
-    private fun generateJoinCode(): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val suffix = buildString(6) {
-            repeat(6) { append(alphabet[secureRandom.nextInt(alphabet.length)]) }
-        }
-        return "BG$suffix"
-    }
-
     fun observeFamilySpace(
-        familyId: String,
+        familyId: String = GLOBAL_FAMILY_ID,
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<FamilySpace?> = flow {
@@ -93,7 +86,7 @@ class FamilySpaceRepository(
     }
 
     fun observeFamilyAccessMembers(
-        familyId: String,
+        familyId: String = GLOBAL_FAMILY_ID,
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<FamilyAccessMember>> = flow {
@@ -127,186 +120,102 @@ class FamilySpaceRepository(
     }
 
     /**
-     * Atomically creates a new Shared Family Space, registers the creator as SUPER_ADMIN,
-     * registers the exact invite code lookup, and binds `users/{uid}.activeFamilyId`.
+     * Automatically ensures the single shared global family document (`families/bagla_parivar_global`)
+     * exists, registers the signed-in Google account in `members_access/{uid}` without requiring
+     * any invite code, and returns any previously active custom `familyId` stored on `users/{uid}`
+     * so its data can be safely merged into `bagla_parivar_global`.
      */
-    suspend fun createSharedFamilySpace(
-        familyName: String,
-        gujaratiFamilyName: String,
-        village: String,
-        creatorDisplayName: String,
-        creatorEmail: String?
-    ): Result<FamilySpace> {
-        val familyDoc = db.collection("families").document()
-        val path = familyDoc.path
-        return try {
-            val uid = requireUserId()
-            // Guarantee /users/{uid} exists before batch.update(userDoc, ...)
-            familyRepository.ensureUserProfile(uid, creatorDisplayName, creatorEmail).getOrThrow()
-            val safeEnName = familyName.trim().ifBlank { "Bagla Parivar" }.take(120)
-            val safeGuName = gujaratiFamilyName.trim().ifBlank { "બગલા પરિવાર" }.take(120)
-            val safeVillage = village.trim().take(80)
-            val joinCode = generateJoinCode()
-
-            val accessDoc = familyDoc.collection("members_access").document(uid)
-            val codeDoc = db.collection("family_join_codes").document(joinCode)
-            val userDoc = db.collection("users").document(uid)
-
-            val batch = db.batch()
-            batch.set(
-                familyDoc,
-                mapOf(
-                    "familyName" to safeEnName,
-                    "gujaratiFamilyName" to safeGuName,
-                    "joinCode" to joinCode,
-                    "createdBy" to uid,
-                    "village" to safeVillage,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                accessDoc,
-                mapOf(
-                    "uid" to uid,
-                    "displayName" to creatorDisplayName.trim().ifBlank { "Bagla Admin" }.take(100),
-                    "email" to (creatorEmail?.trim()?.take(160) ?: ""),
-                    "role" to "SUPER_ADMIN",
-                    "status" to "APPROVED",
-                    "joinCode" to joinCode,
-                    "joinedAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                codeDoc,
-                mapOf(
-                    "familyId" to familyDoc.id,
-                    "familyName" to safeEnName,
-                    "gujaratiFamilyName" to safeGuName,
-                    "createdBy" to uid,
-                    "active" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.update(
-                userDoc,
-                mapOf(
-                    "activeFamilyId" to familyDoc.id,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-
-            Result.success(
-                FamilySpace(
-                    id = familyDoc.id,
-                    familyName = safeEnName,
-                    gujaratiFamilyName = safeGuName,
-                    joinCode = joinCode,
-                    createdBy = uid,
-                    village = safeVillage
-                )
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * Joins an existing Shared Family Space by exact invite code (`/family_join_codes/{code}`).
-     * Zero-trust rules verify that `joinCode` matches the family document's active code and enforce
-     * non-privileged initial role (`FAMILY_MEMBER`).
-     */
-    suspend fun joinFamilyByCode(
-        rawCode: String,
+    suspend fun ensureGlobalFamilyMembership(
+        userId: String,
         displayName: String,
-        email: String?
-    ): Result<FamilyJoinCode> {
-        val code = rawCode.trim().uppercase().replace(" ", "")
-        val codePath = "family_join_codes/$code"
+        email: String?,
+        isBootstrappedAdmin: Boolean
+    ): Result<String> {
+        val path = "families/$GLOBAL_FAMILY_ID"
         return try {
             val uid = requireUserId()
-            require(code.length in 6..16 && code.matches(Regex("^[A-Z0-9]+$"))) {
-                "અમાન્ય પરિવાર કોડ (Invalid invite code format)"
-            }
-            // Guarantee /users/{uid} exists before batch.update(userDoc, ...)
+            check(uid == userId) { "Signed-in user mismatch" }
+
+            // Read previous activeFamilyId before binding to bagla_parivar_global
+            val userDocRef = db.collection("users").document(uid)
+            val existingUserSnap = runCatching { userDocRef.get().await() }.getOrNull()
+            val previousFamilyId = existingUserSnap?.getString("activeFamilyId")?.trim().orEmpty()
+
             familyRepository.ensureUserProfile(uid, displayName, email).getOrThrow()
-            val codeSnap = db.collection("family_join_codes").document(code).get().await()
-            if (!codeSnap.exists()) {
-                return Result.failure(IllegalArgumentException("આ ઇન્વાઇટ કોડ મળ્યો નથી. કૃપા કરીને સાચો કોડ તપાસો."))
-            }
-            val invite = codeSnap.toObject(FamilyJoinCode::class.java)
-                ?: return Result.failure(IllegalStateException("Invalid invite metadata"))
-            if (!invite.active || invite.familyId.isBlank()) {
-                return Result.failure(IllegalStateException("આ ઇન્વાઇટ કોડ હવે નિષ્ક્રિય છે."))
+
+            val globalDocRef = db.collection("families").document(GLOBAL_FAMILY_ID)
+            val globalSnap = runCatching { globalDocRef.get().await() }.getOrNull()
+            if (globalSnap == null || !globalSnap.exists()) {
+                runCatching {
+                    globalDocRef.set(
+                        mapOf(
+                            "familyName" to "Global Bagla Parivar",
+                            "gujaratiFamilyName" to "ગ્લોબલ બગલા પરિવાર",
+                            "joinCode" to "GLOBAL",
+                            "createdBy" to uid,
+                            "village" to "",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
 
-            val familyId = invite.familyId
-            val accessDoc = db.collection("families").document(familyId)
-                .collection("members_access").document(uid)
-            val existingAccess = runCatching { accessDoc.get().await() }.getOrNull()
+            val accessDocRef = globalDocRef.collection("members_access").document(uid)
+            val accessSnap = runCatching { accessDocRef.get().await() }.getOrNull()
+            val safeName = displayName.trim().ifBlank { "Bagla Member" }.take(100)
+            val safeEmail = email?.trim()?.take(160).orEmpty()
+            val desiredRole = if (isBootstrappedAdmin) "SUPER_ADMIN" else "FAMILY_MEMBER"
 
-            val batch = db.batch()
-            if (existingAccess == null || !existingAccess.exists()) {
-                batch.set(
-                    accessDoc,
-                    mapOf(
-                        "uid" to uid,
-                        "displayName" to displayName.trim().ifBlank { "Bagla Member" }.take(100),
-                        "email" to (email?.trim()?.take(160) ?: ""),
-                        "role" to "FAMILY_MEMBER",
-                        "status" to "APPROVED",
-                        "joinCode" to code,
-                        "joinedAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+            if (accessSnap == null || !accessSnap.exists()) {
+                runCatching {
+                    accessDocRef.set(
+                        mapOf(
+                            "uid" to uid,
+                            "displayName" to safeName,
+                            "email" to safeEmail,
+                            "role" to desiredRole,
+                            "status" to "APPROVED",
+                            "joinCode" to "GLOBAL",
+                            "joinedAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            } else if (isBootstrappedAdmin && accessSnap.getString("role") != "SUPER_ADMIN") {
+                runCatching {
+                    accessDocRef.update(
+                        mapOf(
+                            "role" to "SUPER_ADMIN",
+                            "status" to "APPROVED",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "activeFamilyId" to familyId,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(invite)
+
+            if (previousFamilyId != GLOBAL_FAMILY_ID) {
+                runCatching {
+                    userDocRef.update(
+                        mapOf(
+                            "activeFamilyId" to GLOBAL_FAMILY_ID,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+
+            Result.success(previousFamilyId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, codePath)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun switchToPersonalCloud(): Result<Unit> {
-        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
-        val path = "users/$uid"
-        return try {
-            db.collection("users").document(uid)
-                .update(
-                    mapOf(
-                        "activeFamilyId" to "",
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                .await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
     suspend fun updateMemberAccessRole(
-        familyId: String,
+        familyId: String = GLOBAL_FAMILY_ID,
         targetUid: String,
         newRole: String,
         newStatus: String
@@ -336,109 +245,215 @@ class FamilySpaceRepository(
         }
     }
 
-    suspend fun hasPersonalCloudData(userId: String): Boolean {
-        return try {
-            val uid = requireUserId()
-            if (uid != userId) return false
-            val userDoc = db.collection("users").document(userId)
-            val checks = listOf(
-                "family_members",
-                "family_profiles",
-                "family_events",
-                "businesses",
-                "community_records"
-            )
-            checks.any { col ->
-                !userDoc.collection(col).limit(1).get().await().isEmpty
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     /**
-     * Non-destructively copies all shared collections from `/users/{uid}/...` into
-     * `/families/{familyId}/...` using chunked WriteBatches. Preserves document IDs
-     * so re-running is idempotent and NEVER deletes source personal records.
-     * Private vaults (`health_records`, `vyavahar_entries`) are NEVER migrated to shared family.
+     * Automatically migrates and merges any missing records into the single global shared
+     * database `families/bagla_parivar_global/{members,events,businesses,bulletins,releases,...}`
+     * from:
+     * 1. Device-local storage (`LocalFamilyStore` & `LocalEcosystemStore`)
+     * 2. User's personal cloud path (`users/{uid}/...`)
+     * 3. Legacy subcollection names under `families/bagla_parivar_global` (`family_members`, `family_events`, `community_records`)
+     * 4. Any previously active custom family space (`previousFamilyId`)
+     * 5. Legacy root `/app_releases` (when user is admin)
+     *
+     * Idempotent & non-destructive: merges only missing document IDs and never deletes source records.
+     * Private vaults (`health_records`, `vyavahar_entries`) remain strictly under `users/{uid}/...`.
      */
-    suspend fun migratePersonalCloudToSharedFamily(
+    suspend fun autoMigrateAllDataToGlobal(
         userId: String,
-        familyId: String
+        previousFamilyId: String,
+        localFamilyStore: LocalFamilyStore?,
+        localEcosystemStore: LocalEcosystemStore?,
+        isAdmin: Boolean
     ): Result<MigrationSummary> {
-        val path = "families/$familyId"
+        val path = "families/$GLOBAL_FAMILY_ID"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch" }
-            require(familyId.isNotBlank()) { "Family ID required" }
 
-            val srcRoot = db.collection("users").document(userId)
-            val dstRoot = db.collection("families").document(familyId)
+            val globalRoot = db.collection("families").document(GLOBAL_FAMILY_ID)
+            val personalRoot = db.collection("users").document(userId)
 
-            val memberCount = copyCollectionBatch(srcRoot, dstRoot, "family_members")
-            val profileCount = copyCollectionBatch(srcRoot, dstRoot, "family_profiles")
-            val eventCount = copyCollectionBatch(srcRoot, dstRoot, "family_events")
-            val galleryCount = copyCollectionBatch(srcRoot, dstRoot, "gallery_items")
-            val businessCount = copyCollectionBatch(srcRoot, dstRoot, "businesses")
-            val communityCount = copyCollectionBatch(srcRoot, dstRoot, "community_records")
+            var membersCopied = 0
+            var profilesCopied = 0
+            var eventsCopied = 0
+            var galleryCopied = 0
+            var businessesCopied = 0
+            var communityCopied = 0
+            var releasesCopied = 0
+            var healthCopied = 0
+            var vyavaharCopied = 0
+
+            // 1. Merge from local device storage (if any local records exist)
+            if (localFamilyStore != null && localEcosystemStore != null) {
+                val localResult = migrateLocalDeviceToCloud(
+                    userId = userId,
+                    targetScope = GLOBAL_BAGLA_SCOPE,
+                    localFamilyStore = localFamilyStore,
+                    localEcosystemStore = localEcosystemStore
+                ).getOrNull()
+                if (localResult != null) {
+                    membersCopied += localResult.membersCopied
+                    profilesCopied += localResult.profilesCopied
+                    eventsCopied += localResult.eventsCopied
+                    galleryCopied += localResult.galleryCopied
+                    businessesCopied += localResult.businessesCopied
+                    communityCopied += localResult.communityCopied
+                    healthCopied += localResult.healthCopied
+                    vyavaharCopied += localResult.vyavaharCopied
+                }
+            }
+
+            // 2. Merge from personal UID cloud path (/users/{uid}/...) -> global collections
+            val personalMerged = copyLegacySpaceToGlobal(personalRoot, globalRoot)
+            membersCopied += personalMerged.membersCopied
+            profilesCopied += personalMerged.profilesCopied
+            eventsCopied += personalMerged.eventsCopied
+            galleryCopied += personalMerged.galleryCopied
+            businessesCopied += personalMerged.businessesCopied
+            communityCopied += personalMerged.communityCopied
+
+            // 3. Merge any legacy subcollection names directly under families/bagla_parivar_global
+            membersCopied += copyCollectionBatchSafe(globalRoot, "family_members", globalRoot, "members", isMember = true)
+            eventsCopied += copyCollectionBatchSafe(globalRoot, "family_events", globalRoot, "events")
+            communityCopied += copyCollectionBatchSafe(globalRoot, "community_records", globalRoot, "bulletins")
+
+            // 4. Merge from any previously active custom shared family space
+            if (previousFamilyId.isNotBlank() && previousFamilyId != GLOBAL_FAMILY_ID) {
+                val prevRoot = db.collection("families").document(previousFamilyId)
+                val prevMerged = copyLegacySpaceToGlobal(prevRoot, globalRoot)
+                membersCopied += prevMerged.membersCopied
+                profilesCopied += prevMerged.profilesCopied
+                eventsCopied += prevMerged.eventsCopied
+                galleryCopied += prevMerged.galleryCopied
+                businessesCopied += prevMerged.businessesCopied
+                communityCopied += prevMerged.communityCopied
+            }
+
+            // 5. Admin-only: merge legacy root /app_releases -> families/bagla_parivar_global/releases
+            if (isAdmin) {
+                releasesCopied += copyRootReleasesToGlobalSafe(globalRoot)
+            }
 
             Result.success(
                 MigrationSummary(
-                    membersCopied = memberCount,
-                    profilesCopied = profileCount,
-                    eventsCopied = eventCount,
-                    galleryCopied = galleryCount,
-                    businessesCopied = businessCount,
-                    communityCopied = communityCount
+                    membersCopied = membersCopied,
+                    profilesCopied = profilesCopied,
+                    eventsCopied = eventsCopied,
+                    galleryCopied = galleryCopied,
+                    businessesCopied = businessesCopied,
+                    communityCopied = communityCopied,
+                    releasesCopied = releasesCopied,
+                    healthCopied = healthCopied,
+                    vyavaharCopied = vyavaharCopied
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.w(TAG, "Auto-migration encountered partial error: ${e.message}")
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
-    private suspend fun copyCollectionBatch(
-        srcRoot: com.google.firebase.firestore.DocumentReference,
-        dstRoot: com.google.firebase.firestore.DocumentReference,
-        collectionName: String
-    ): Int {
-        val srcSnap = srcRoot.collection(collectionName).get().await()
-        if (srcSnap.isEmpty) return 0
-        val existingDstIds = dstRoot.collection(collectionName).get().await()
-            .documents.map { it.id }.toSet()
-        val docsToCreate = srcSnap.documents.filter { it.id !in existingDstIds }
-        if (docsToCreate.isEmpty()) return 0
-        var copied = 0
-        docsToCreate.chunked(350).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { doc ->
-                val data = doc.data?.toMutableMap() ?: return@forEach
-                data["createdAt"] = FieldValue.serverTimestamp()
-                data["updatedAt"] = FieldValue.serverTimestamp()
-                if (collectionName == "family_members") {
-                    data["memberRole"] = "FAMILY_MEMBER"
+    private suspend fun copyLegacySpaceToGlobal(
+        srcRoot: DocumentReference,
+        globalRoot: DocumentReference
+    ): MigrationSummary {
+        val mLegacy = copyCollectionBatchSafe(srcRoot, "family_members", globalRoot, "members", isMember = true)
+        val mNew = copyCollectionBatchSafe(srcRoot, "members", globalRoot, "members", isMember = true)
+        val pCount = copyCollectionBatchSafe(srcRoot, "family_profiles", globalRoot, "family_profiles")
+        val eLegacy = copyCollectionBatchSafe(srcRoot, "family_events", globalRoot, "events")
+        val eNew = copyCollectionBatchSafe(srcRoot, "events", globalRoot, "events")
+        val gCount = copyCollectionBatchSafe(srcRoot, "gallery_items", globalRoot, "gallery_items")
+        val bCount = copyCollectionBatchSafe(srcRoot, "businesses", globalRoot, "businesses")
+        val cLegacy = copyCollectionBatchSafe(srcRoot, "community_records", globalRoot, "bulletins")
+        val cNew = copyCollectionBatchSafe(srcRoot, "bulletins", globalRoot, "bulletins")
+        return MigrationSummary(
+            membersCopied = mLegacy + mNew,
+            profilesCopied = pCount,
+            eventsCopied = eLegacy + eNew,
+            galleryCopied = gCount,
+            businessesCopied = bCount,
+            communityCopied = cLegacy + cNew
+        )
+    }
+
+    private suspend fun copyRootReleasesToGlobalSafe(globalRoot: DocumentReference): Int {
+        return try {
+            val srcSnap = db.collection("app_releases").get().await()
+            if (srcSnap.isEmpty) return 0
+            val existingIds = globalRoot.collection("releases").get().await()
+                .documents.map { it.id }.toSet()
+            val docsToCreate = srcSnap.documents.filter { it.id !in existingIds }
+            if (docsToCreate.isEmpty()) return 0
+            var copied = 0
+            docsToCreate.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc ->
+                    val data = doc.data?.toMutableMap() ?: return@forEach
+                    data["createdAt"] = data["createdAt"] ?: FieldValue.serverTimestamp()
+                    data["updatedAt"] = FieldValue.serverTimestamp()
+                    batch.set(globalRoot.collection("releases").document(doc.id), data)
+                    copied++
                 }
-                batch.set(dstRoot.collection(collectionName).document(doc.id), data)
-                copied++
+                batch.commit().await()
             }
-            batch.commit().await()
+            copied
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Skipped legacy app_releases migration: ${e.message}")
+            0
         }
-        return copied
+    }
+
+    private suspend fun copyCollectionBatchSafe(
+        srcRoot: DocumentReference,
+        srcCollection: String,
+        dstRoot: DocumentReference,
+        dstCollection: String,
+        isMember: Boolean = false
+    ): Int {
+        return try {
+            val srcSnap = srcRoot.collection(srcCollection).get().await()
+            if (srcSnap.isEmpty) return 0
+            val existingDstIds = dstRoot.collection(dstCollection).get().await()
+                .documents.map { it.id }.toSet()
+            val docsToCreate = srcSnap.documents.filter { it.id !in existingDstIds }
+            if (docsToCreate.isEmpty()) return 0
+            var copied = 0
+            docsToCreate.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc ->
+                    val data = doc.data?.toMutableMap() ?: return@forEach
+                    data["createdAt"] = FieldValue.serverTimestamp()
+                    data["updatedAt"] = FieldValue.serverTimestamp()
+                    if (isMember) {
+                        data["memberRole"] = (data["memberRole"] as? String)
+                            ?.takeIf { it in MEMBER_ROLES } ?: "FAMILY_MEMBER"
+                    }
+                    batch.set(dstRoot.collection(dstCollection).document(doc.id), data)
+                    copied++
+                }
+                batch.commit().await()
+            }
+            copied
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Skipped $srcCollection -> $dstCollection migration: ${e.message}")
+            0
+        }
     }
 
     /**
-     * Non-destructively uploads device-local data (saved while using No-Gmail Local Mode)
-     * into the user's active cloud scope (Shared Family or Personal Cloud).
+     * Non-destructively uploads device-local data into `families/bagla_parivar_global/{...}`.
      * Private Health Vault & Vyavahar Diary are ALWAYS uploaded strictly to `/users/{uid}/...`.
      */
     suspend fun migrateLocalDeviceToCloud(
         userId: String,
-        targetScope: FamilyDataScope,
+        targetScope: FamilyDataScope = GLOBAL_BAGLA_SCOPE,
         localFamilyStore: LocalFamilyStore,
         localEcosystemStore: LocalEcosystemStore
     ): Result<MigrationSummary> {
@@ -459,16 +474,22 @@ class FamilySpaceRepository(
             val health = localEcosystemStore.loadHealthRecords()
             val vyavahar = localEcosystemStore.loadVyavaharEntries()
 
-            val existingMembers = targetRoot.collection("family_members").get().await().documents.map { it.id }.toSet()
+            if (members.isEmpty() && profiles.isEmpty() && events.isEmpty() && gallery.isEmpty() &&
+                businesses.isEmpty() && community.isEmpty() && health.isEmpty() && vyavahar.isEmpty()
+            ) {
+                return Result.success(MigrationSummary())
+            }
+
+            val existingMembers = targetRoot.collection("members").get().await().documents.map { it.id }.toSet()
             val existingProfiles = targetRoot.collection("family_profiles").get().await().documents.map { it.id }.toSet()
-            val existingEvents = targetRoot.collection("family_events").get().await().documents.map { it.id }.toSet()
+            val existingEvents = targetRoot.collection("events").get().await().documents.map { it.id }.toSet()
             val existingGallery = targetRoot.collection("gallery_items").get().await().documents.map { it.id }.toSet()
             val existingBiz = targetRoot.collection("businesses").get().await().documents.map { it.id }.toSet()
-            val existingCom = targetRoot.collection("community_records").get().await().documents.map { it.id }.toSet()
+            val existingCom = targetRoot.collection("bulletins").get().await().documents.map { it.id }.toSet()
             val existingHealth = privateRoot.collection("health_records").get().await().documents.map { it.id }.toSet()
             val existingVyavahar = privateRoot.collection("vyavahar_entries").get().await().documents.map { it.id }.toSet()
 
-            val operations = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
+            val operations = mutableListOf<Pair<DocumentReference, Map<String, Any>>>()
             var copiedMembers = 0
             var copiedProfiles = 0
             var copiedEvents = 0
@@ -480,17 +501,17 @@ class FamilySpaceRepository(
 
             members.forEach { m ->
                 val docId = sanitizeDocId(m.id, "loc_mem")
-                if (docId !in existingMembers) {
+                if (docId !in existingMembers && (m.fullName.isNotBlank() || m.gujaratiName.isNotBlank())) {
                     val safeMember = m.copy(memberRole = "FAMILY_MEMBER")
                     val payload = familyRepository.buildMemberMutableFields(safeMember, allowPrivilegedFields = true) +
                         ("createdAt" to FieldValue.serverTimestamp())
-                    operations += targetRoot.collection("family_members").document(docId) to payload
+                    operations += targetRoot.collection("members").document(docId) to payload
                     copiedMembers++
                 }
             }
             profiles.forEach { p ->
                 val docId = sanitizeDocId(p.id, "loc_prof")
-                if (docId !in existingProfiles) {
+                if (docId !in existingProfiles && (p.familyName.isNotBlank() || p.gujaratiFamilyName.isNotBlank())) {
                     val payload = familyRepository.buildFamilyProfileFields(p) +
                         ("createdAt" to FieldValue.serverTimestamp())
                     operations += targetRoot.collection("family_profiles").document(docId) to payload
@@ -499,10 +520,10 @@ class FamilySpaceRepository(
             }
             events.forEach { ev ->
                 val docId = sanitizeDocId(ev.id, "loc_evt")
-                if (docId !in existingEvents) {
+                if (docId !in existingEvents && ev.title.isNotBlank() && ev.eventDate.trim().length >= 4) {
                     val payload = familyRepository.buildFamilyEventFields(ev) +
                         ("createdAt" to FieldValue.serverTimestamp())
-                    operations += targetRoot.collection("family_events").document(docId) to payload
+                    operations += targetRoot.collection("events").document(docId) to payload
                     copiedEvents++
                 }
             }
@@ -533,7 +554,7 @@ class FamilySpaceRepository(
                     if (docId !in existingCom) {
                         val payload = ecosystemRepository.buildCommunityRecordFields(c) +
                             ("createdAt" to FieldValue.serverTimestamp())
-                        operations += targetRoot.collection("community_records").document(docId) to payload
+                        operations += targetRoot.collection("bulletins").document(docId) to payload
                         copiedCom++
                     }
                 }
@@ -593,5 +614,9 @@ class FamilySpaceRepository(
     private fun sanitizeDocId(rawId: String, prefix: String): String {
         val cleaned = rawId.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(100)
         return if (cleaned.isNotBlank()) cleaned else "${prefix}_${System.nanoTime()}"
+    }
+
+    private companion object {
+        const val TAG = "FamilySpaceRepo"
     }
 }

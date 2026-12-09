@@ -28,6 +28,11 @@ class ReleaseRepository(
         auth.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
+    private fun releasesCollection() =
+        db.collection("families").document(GLOBAL_FAMILY_ID).collection("releases")
+
+    private val releasesPath: String = "families/$GLOBAL_FAMILY_ID/releases"
+
     fun isBootstrappedAdmin(): Boolean {
         val user = auth.currentUser ?: return false
         return user.email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
@@ -91,15 +96,15 @@ class ReleaseRepository(
         expectedUid: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<AppRelease>> = flow {
-        val path = "app_releases"
+        val path = releasesPath
         emitAll(
-            db.collection("app_releases")
+            releasesCollection()
                 .whereEqualTo("releaseStatus", "PUBLISHED")
                 .snapshots(MetadataChanges.INCLUDE)
                 .map { snapshot ->
                     onMetadata(
                         StreamSyncMeta(
-                            streamKey = "published_releases",
+                            streamKey = "releases",
                             isFromCache = snapshot.metadata.isFromCache,
                             hasPendingWrites = snapshot.metadata.hasPendingWrites()
                         )
@@ -128,11 +133,11 @@ class ReleaseRepository(
         userId: String,
         onMetadata: (StreamSyncMeta) -> Unit = {}
     ): Flow<List<AppRelease>> = flow {
-        val path = "app_releases"
+        val path = releasesPath
         val query = if (isBootstrappedAdmin()) {
-            db.collection("app_releases")
+            releasesCollection()
         } else {
-            db.collection("app_releases").whereEqualTo("createdBy", userId)
+            releasesCollection().whereEqualTo("createdBy", userId)
         }
         emitAll(
             query.snapshots(MetadataChanges.INCLUDE)
@@ -203,7 +208,7 @@ class ReleaseRepository(
     }
 
     suspend fun createRelease(release: AppRelease): Result<Unit> {
-        val docRef = db.collection("app_releases").document()
+        val docRef = releasesCollection().document()
         val path = docRef.path
         return try {
             val uid = requireUserId()
@@ -251,7 +256,7 @@ class ReleaseRepository(
         latestRelease: Boolean,
         minimumSupportedVersionCode: Long
     ): Result<Unit> {
-        val path = "app_releases/$releaseId"
+        val path = "$releasesPath/$releaseId"
         return try {
             requireUserId()
             require(releaseId.isNotBlank()) { "Release ID required" }
@@ -265,7 +270,7 @@ class ReleaseRepository(
                     put("publishedAt", FieldValue.serverTimestamp())
                 }
             }
-            db.collection("app_releases").document(releaseId).update(updates).await()
+            releasesCollection().document(releaseId).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -276,10 +281,10 @@ class ReleaseRepository(
     }
 
     suspend fun deleteRelease(releaseId: String): Result<Unit> {
-        val path = "app_releases/$releaseId"
+        val path = "$releasesPath/$releaseId"
         return try {
             requireUserId()
-            db.collection("app_releases").document(releaseId).delete().await()
+            releasesCollection().document(releaseId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

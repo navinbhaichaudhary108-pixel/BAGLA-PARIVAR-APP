@@ -644,18 +644,10 @@ private fun AuthenticatedBaglaApp(
         syncDiagnostics = syncDiagnostics,
         familyAccessMembers = familyAccessMembers,
         isMigrationRunning = isMigrationRunning,
-        onCreateSharedFamily = { en, gu, village, done ->
-            viewModel.createSharedFamilySpace(en, gu, village) { done() }
-        },
-        onJoinFamilyByCode = { code, done ->
-            viewModel.joinFamilyByCode(code, done)
-        },
-        onSwitchToPersonalCloud = { viewModel.switchToPersonalCloud() },
         onUpdateFamilyMemberRole = { targetUid, role, status ->
             viewModel.updateFamilyAccessRole(targetUid, role, status)
         },
-        onMigratePersonalToFamily = { viewModel.migratePersonalCloudToSharedFamily() },
-        onMigrateLocalToCloud = { viewModel.migrateLocalDeviceToCloud() }
+        onTriggerGlobalSyncCheck = { viewModel.triggerGlobalAutoSyncMigration() }
     )
 }
 
@@ -730,12 +722,8 @@ private fun BaglaAppScaffold(
     ),
     familyAccessMembers: List<FamilyAccessMember> = emptyList(),
     isMigrationRunning: Boolean = false,
-    onCreateSharedFamily: (String, String, String, () -> Unit) -> Unit = { _, _, _, done -> done() },
-    onJoinFamilyByCode: (String, () -> Unit) -> Unit = { _, done -> done() },
-    onSwitchToPersonalCloud: () -> Unit = {},
     onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
-    onMigratePersonalToFamily: () -> Unit = {},
-    onMigrateLocalToCloud: () -> Unit = {}
+    onTriggerGlobalSyncCheck: () -> Unit = {}
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -1254,12 +1242,8 @@ private fun BaglaAppScaffold(
                     syncDiagnostics = syncDiagnostics,
                     familyAccessMembers = familyAccessMembers,
                     isMigrationRunning = isMigrationRunning,
-                    onCreateSharedFamily = onCreateSharedFamily,
-                    onJoinFamilyByCode = onJoinFamilyByCode,
-                    onSwitchToPersonalCloud = onSwitchToPersonalCloud,
                     onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
-                    onMigratePersonalToFamily = onMigratePersonalToFamily,
-                    onMigrateLocalToCloud = onMigrateLocalToCloud
+                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck
                 )
             }
         }

@@ -150,12 +150,8 @@ fun ApkPortalAndAdminScreen(
     ),
     familyAccessMembers: List<FamilyAccessMember> = emptyList(),
     isMigrationRunning: Boolean = false,
-    onCreateSharedFamily: (String, String, String, () -> Unit) -> Unit = { _, _, _, done -> done() },
-    onJoinFamilyByCode: (String, () -> Unit) -> Unit = { _, done -> done() },
-    onSwitchToPersonalCloud: () -> Unit = {},
     onUpdateFamilyMemberRole: (String, com.example.data.UserRole, String) -> Unit = { _, _, _ -> },
-    onMigratePersonalToFamily: () -> Unit = {},
-    onMigrateLocalToCloud: () -> Unit = {}
+    onTriggerGlobalSyncCheck: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -351,7 +347,7 @@ fun ApkPortalAndAdminScreen(
                 GeminiApiKeySettingsCard(language = language)
             }
 
-            // === GLOBAL REAL-TIME SYNC & SHARED FAMILY SPACE CENTER ===
+            // === GLOBAL REAL-TIME SYNC CENTER ===
             item {
                 SharedFamilySyncCard(
                     language = language,
@@ -361,12 +357,8 @@ fun ApkPortalAndAdminScreen(
                     syncDiagnostics = syncDiagnostics,
                     familyAccessMembers = familyAccessMembers,
                     isMigrationRunning = isMigrationRunning,
-                    onCreateSharedFamily = onCreateSharedFamily,
-                    onJoinFamilyByCode = onJoinFamilyByCode,
-                    onSwitchToPersonalCloud = onSwitchToPersonalCloud,
                     onUpdateMemberRole = onUpdateFamilyMemberRole,
-                    onMigratePersonalToFamily = onMigratePersonalToFamily,
-                    onMigrateLocalToCloud = onMigrateLocalToCloud
+                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck
                 )
             }
 

@@ -16,6 +16,8 @@ import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.FamilyRepository
 import com.example.data.FamilySpace
+import com.example.data.GLOBAL_BAGLA_SCOPE
+import com.example.data.GLOBAL_FAMILY_ID
 import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
@@ -43,29 +45,24 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * Central Global Real-Time Sync Service for BAGLA PARIVAR.
  *
- * Key guarantees verified in Final Audit:
- * 1. Configures persistent offline disk cache on the named Firestore database once.
- * 2. Maintains a single deduplicated set of real-time `.snapshots(MetadataChanges.INCLUDE)`
- *    listeners scoped to `Personal(uid)` or `SharedFamily(familyId)` via `flatMapLatest`.
- * 3. Per-scope error isolation: catches errors INSIDE each inner scope stream so an error in
- *    one scope never terminates `activeScope.flatMapLatest` and switching scopes always recovers.
- * 4. Keeps Private Health Vault & Private Vyavahar Diary strictly owner-scoped (`/users/{uid}/...`).
- * 5. Detaches all listeners cleanly via `close()` on sign-out or ViewModel teardown.
+ * All authenticated Gmail accounts connect directly to the single shared global Firestore
+ * workspace `families/bagla_parivar_global/{members,events,businesses,bulletins,releases,...}`
+ * with real-time `.snapshots(MetadataChanges.INCLUDE)` listeners and persistent offline disk cache.
+ * No personal UID isolation and no invite codes are required for shared family data.
+ * Private vaults (`health_records`, `vyavahar_entries`) remain strictly owner-scoped under `/users/{uid}/...`.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GlobalBaglaSyncService(
@@ -81,17 +78,9 @@ class GlobalBaglaSyncService(
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _streamHealth = MutableStateFlow<Map<String, StreamSyncMeta>>(emptyMap())
-    private val _hasPersonalDataToMigrate = MutableStateFlow(false)
-    private val _hasLocalDataToMigrate = MutableStateFlow(false)
 
     private fun recordMeta(meta: StreamSyncMeta) {
         _streamHealth.update { current -> current + (meta.streamKey to meta) }
-    }
-
-    private fun clearFamilyOnlyStreamHealth() {
-        _streamHealth.update { current ->
-            current - "family_space" - "family_access"
-        }
     }
 
     private fun <T> Flow<T>.wrapStreamUiState(
@@ -129,67 +118,25 @@ class GlobalBaglaSyncService(
                 initialValue = UiState.Loading
             )
 
-    private fun <T> scopedUiState(
-        streamKey: String,
-        fallbackError: String,
-        block: (FamilyDataScope) -> Flow<T>
-    ): StateFlow<UiState<T>> =
-        activeScope
-            .flatMapLatest { scope ->
-                block(scope).wrapStreamUiState(streamKey, fallbackError)
-            }
-            .stateIn(
-                scope = serviceScope,
-                started = SharingStarted.Eagerly,
-                initialValue = UiState.Loading
-            )
-
-    // 1. Live User Profile (controls activeFamilyId, language, and synced preferences)
+    // 1. Live User Profile (language & synced display preferences)
     val userProfileState: StateFlow<UiState<UserProfile?>> =
         familyRepository.observeUserProfile(currentUserId, ::recordMeta)
             .toGlobalUiState("user_profile", "Failed to load user profile")
 
-    // 2. Live Active Scope (`Personal(uid)` when activeFamilyId is blank; `SharedFamily(id)` when joined)
-    val activeScope: StateFlow<FamilyDataScope> = userProfileState
-        .map { state ->
-            val familyId = (state as? UiState.Success)?.data?.activeFamilyId?.trim().orEmpty()
-            if (familyId.isNotBlank()) FamilyDataScope.SharedFamily(familyId)
-            else FamilyDataScope.Personal(currentUserId)
-        }
-        .distinctUntilChanged()
-        .onEach { scope ->
-            if (scope is FamilyDataScope.Personal) {
-                clearFamilyOnlyStreamHealth()
-            }
-        }
-        .stateIn(
-            scope = serviceScope,
-            started = SharingStarted.Eagerly,
-            initialValue = FamilyDataScope.Personal(currentUserId)
-        )
+    // 2. Single Shared Global Family Scope (`families/bagla_parivar_global`) — always active for all users
+    private val _activeScope = MutableStateFlow<FamilyDataScope>(GLOBAL_BAGLA_SCOPE)
+    val activeScope: StateFlow<FamilyDataScope> = _activeScope.asStateFlow()
 
-    // 3. Live Shared Family Space Metadata & Member Access List
-    val activeFamilySpace: StateFlow<FamilySpace?> = activeScope
-        .flatMapLatest { scope ->
-            when (scope) {
-                is FamilyDataScope.SharedFamily ->
-                    familySpaceRepository.observeFamilySpace(scope.familyId, currentUserId, ::recordMeta)
-                is FamilyDataScope.Personal -> flowOf(null)
-            }
-        }
-        .stateIn(serviceScope, SharingStarted.Eagerly, null)
+    // 3. Live Global Shared Family Space Metadata & Connected Accounts
+    val activeFamilySpace: StateFlow<FamilySpace?> =
+        familySpaceRepository.observeFamilySpace(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta)
+            .stateIn(serviceScope, SharingStarted.Eagerly, null)
 
-    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = activeScope
-        .flatMapLatest { scope ->
-            when (scope) {
-                is FamilyDataScope.SharedFamily ->
-                    familySpaceRepository.observeFamilyAccessMembers(scope.familyId, currentUserId, ::recordMeta)
-                is FamilyDataScope.Personal -> flowOf(emptyList())
-            }
-        }
-        .stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
+    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> =
+        familySpaceRepository.observeFamilyAccessMembers(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta)
+            .stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
 
-    // 4. Live Global & Family-Scoped Admin / Role Resolution
+    // 4. Live Global Admin & Role Resolution
     val isGlobalAdmin: StateFlow<Boolean> = releaseRepository
         .observeIsAdmin(currentUserId, ::recordMeta)
         .stateIn(
@@ -200,20 +147,17 @@ class GlobalBaglaSyncService(
 
     val currentUserRole: StateFlow<UserRole> = combine(
         isGlobalAdmin,
-        activeScope,
         familyAccessMembers
-    ) { globalAdmin, scope, accessList ->
+    ) { globalAdmin, accessList ->
         if (releaseRepository.isBootstrappedAdmin()) {
             UserRole.SUPER_ADMIN
-        } else if (scope is FamilyDataScope.SharedFamily) {
+        } else {
             val myAccess = accessList.firstOrNull { it.uid == currentUserId || it.id == currentUserId }
             when {
                 myAccess != null -> myAccess.resolvedRole()
                 globalAdmin -> UserRole.ADMIN
                 else -> UserRole.FAMILY_MEMBER
             }
-        } else {
-            if (globalAdmin) UserRole.ADMIN else UserRole.FAMILY_MEMBER
         }
     }.stateIn(
         scope = serviceScope,
@@ -229,44 +173,37 @@ class GlobalBaglaSyncService(
         initialValue = releaseRepository.isBootstrappedAdmin()
     )
 
-    // 5. Shared Family Real-Time Data Streams (per-scope error isolated so scope switches always recover)
+    // 5. Global Shared Real-Time Data Streams (`families/bagla_parivar_global/{collectionName}`)
     val membersState: StateFlow<UiState<List<FamilyMember>>> =
-        scopedUiState("family_members", "Failed to load family members") { scope ->
-            familyRepository.observeFamilyMembers(scope, currentUserId, ::recordMeta)
-                .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
-        }
+        familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
+            .toGlobalUiState("members", "Failed to load family members")
 
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
-        scopedUiState("family_profiles", "Failed to load family profiles") { scope ->
-            familyRepository.observeFamilyProfiles(scope, currentUserId, ::recordMeta)
-        }
+        familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("family_profiles", "Failed to load family profiles")
 
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> =
-        scopedUiState("activity_logs", "Failed to load activity logs") { scope ->
-            familyRepository.observeActivityLogs(scope, currentUserId, ::recordMeta)
-        }
+        familyRepository.observeActivityLogs(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("activity_logs", "Failed to load activity logs")
 
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
-        scopedUiState("family_events", "Failed to load family events") { scope ->
-            familyRepository.observeFamilyEvents(scope, currentUserId, ::recordMeta)
-        }
+        familyRepository.observeFamilyEvents(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("events", "Failed to load family events")
 
     val galleryState: StateFlow<UiState<List<GalleryItem>>> =
-        scopedUiState("gallery_items", "Failed to load family gallery") { scope ->
-            familyRepository.observeGalleryItems(scope, currentUserId, ::recordMeta)
-        }
+        familyRepository.observeGalleryItems(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("gallery_items", "Failed to load family gallery")
 
     val businessesState: StateFlow<UiState<List<FamilyBusiness>>> =
-        scopedUiState("businesses", "Failed to load businesses") { scope ->
-            ecosystemRepository.observeBusinesses(scope, currentUserId, ::recordMeta)
-        }
+        ecosystemRepository.observeBusinesses(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("businesses", "Failed to load businesses")
 
     val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
-        scopedUiState("community_records", "Failed to load community records") { scope ->
-            ecosystemRepository.observeCommunityRecords(scope, currentUserId, ::recordMeta)
-        }
+        ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+            .toGlobalUiState("bulletins", "Failed to load community bulletins")
 
-    // 6. STRICT OWNER-ONLY PRIVATE VAULTS (NEVER switch to SharedFamily!)
+    // 6. STRICT OWNER-ONLY PRIVATE VAULTS (NEVER SHARED)
     val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> =
         ecosystemRepository.observeHealthRecords(currentUserId, ::recordMeta)
             .toGlobalUiState("health_records", "Failed to load health vault")
@@ -275,10 +212,10 @@ class GlobalBaglaSyncService(
         ecosystemRepository.observeVyavaharEntries(currentUserId, ::recordMeta)
             .toGlobalUiState("vyavahar_entries", "Failed to load vyavahar diary")
 
-    // 7. Global APK Releases & Admin Builds
+    // 7. Global APK Releases (`families/bagla_parivar_global/releases`) & Admin Builds
     val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =
         releaseRepository.observePublishedReleases(currentUserId, ::recordMeta)
-            .toGlobalUiState("published_releases", "Failed to load published APK releases")
+            .toGlobalUiState("releases", "Failed to load published APK releases")
 
     val adminReleasesState: StateFlow<UiState<List<AppRelease>>> =
         isGlobalAdmin.flatMapLatest { admin ->
@@ -303,12 +240,9 @@ class GlobalBaglaSyncService(
     // 8. Global Real-Time Sync Diagnostics Banner State
     val syncDiagnostics: StateFlow<SyncDiagnosticsState> = combine(
         _streamHealth,
-        activeScope,
         activeFamilySpace,
-        familyAccessMembers,
-        combine(_hasPersonalDataToMigrate, _hasLocalDataToMigrate) { p, l -> p to l }
-    ) { healthMap, scope, space, accessMembers, migrationFlags ->
-        val (hasPersonal, hasLocal) = migrationFlags
+        familyAccessMembers
+    ) { healthMap, space, accessMembers ->
         val streams = healthMap.values
         val pendingCount = streams.count { it.hasPendingWrites }
         val errorStream = streams.firstOrNull { !it.errorMessage.isNullOrBlank() }
@@ -324,49 +258,29 @@ class GlobalBaglaSyncService(
             else -> SyncStatus.ONLINE_SYNCED
         }
 
-        val familyId = (scope as? FamilyDataScope.SharedFamily)?.familyId.orEmpty()
         SyncDiagnosticsState(
             status = status,
-            activeFamilyId = familyId,
-            activeFamilyName = space?.gujaratiFamilyName?.ifBlank { space.familyName }.orEmpty(),
-            activeJoinCode = space?.joinCode.orEmpty(),
-            connectedMemberCount = accessMembers.count { it.status == "APPROVED" },
+            activeFamilyId = GLOBAL_FAMILY_ID,
+            activeFamilyName = space?.gujaratiFamilyName?.ifBlank { space.familyName }
+                ?: "ગ્લોબલ બગલા પરિવાર",
+            activeJoinCode = "",
+            connectedMemberCount = accessMembers.count { it.status == "APPROVED" }.coerceAtLeast(1),
             activeListenerCount = streams.size,
             pendingWritesStreams = pendingCount,
             lastSyncedAtMillis = lastSynced,
             lastErrorMessage = errorStream?.errorMessage,
-            canMigratePersonalToFamily = familyId.isNotBlank() && hasPersonal,
-            canMigrateLocalToCloud = hasLocal
+            canMigratePersonalToFamily = false,
+            canMigrateLocalToCloud = false
         )
     }.stateIn(
         scope = serviceScope,
         started = SharingStarted.Eagerly,
-        initialValue = SyncDiagnosticsState(status = SyncStatus.SYNCING)
+        initialValue = SyncDiagnosticsState(
+            status = SyncStatus.SYNCING,
+            activeFamilyId = GLOBAL_FAMILY_ID,
+            activeFamilyName = "ગ્લોબલ બગલા પરિવાર"
+        )
     )
-
-    init {
-        refreshMigrationFlags()
-    }
-
-    fun refreshMigrationFlags() {
-        serviceScope.launch {
-            val hasLocal = runCatching {
-                val hasLocalFam = localFamilyStore?.let { s ->
-                    s.loadMembers().isNotEmpty() || s.loadFamilyProfiles().isNotEmpty() ||
-                        s.loadEvents().isNotEmpty() || s.loadGallery().isNotEmpty()
-                } ?: false
-                val hasLocalEco = localEcosystemStore?.let { s ->
-                    s.loadBusinesses().isNotEmpty() || s.loadCommunityRecords().isNotEmpty() ||
-                        s.loadHealthRecords().isNotEmpty() || s.loadVyavaharEntries().isNotEmpty()
-                } ?: false
-                hasLocalFam || hasLocalEco
-            }.getOrDefault(false)
-            _hasLocalDataToMigrate.value = hasLocal
-
-            val hasPersonal = familySpaceRepository.hasPersonalCloudData(currentUserId)
-            _hasPersonalDataToMigrate.value = hasPersonal
-        }
-    }
 
     fun close() {
         serviceScope.cancel()

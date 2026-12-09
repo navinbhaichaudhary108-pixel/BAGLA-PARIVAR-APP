@@ -24,8 +24,15 @@ enum class SyncStatus(val guLabel: String, val enLabel: String) {
 }
 
 /**
- * Determines whether shared family modules read/write under a user's personal cloud space
- * (`/users/{uid}/...`) or a shared multi-member family space (`/families/{familyId}/...`).
+ * Single shared global Firestore workspace for the entire BAGLA PARIVAR app:
+ * `families/bagla_parivar_global/{members, events, businesses, bulletins, releases, ...}`
+ */
+const val GLOBAL_FAMILY_ID = "bagla_parivar_global"
+val GLOBAL_BAGLA_SCOPE: FamilyDataScope.SharedFamily = FamilyDataScope.SharedFamily(GLOBAL_FAMILY_ID)
+
+/**
+ * Determines the Firestore document root for shared family collections.
+ * All shared family data lives under `families/bagla_parivar_global/...`.
  * Private vaults (`health_records`, `vyavahar_entries`) ALWAYS remain under `/users/{uid}/...`.
  */
 sealed interface FamilyDataScope {
@@ -144,12 +151,13 @@ data class MigrationSummary(
     val galleryCopied: Int = 0,
     val businessesCopied: Int = 0,
     val communityCopied: Int = 0,
+    val releasesCopied: Int = 0,
     val healthCopied: Int = 0,
     val vyavaharCopied: Int = 0
 ) {
     val totalCopied: Int
         get() = membersCopied + profilesCopied + eventsCopied + galleryCopied +
-            businessesCopied + communityCopied + healthCopied + vyavaharCopied
+            businessesCopied + communityCopied + releasesCopied + healthCopied + vyavaharCopied
 }
 
 val FAMILY_ACCESS_STATUSES = listOf("APPROVED", "PENDING", "SUSPENDED")
