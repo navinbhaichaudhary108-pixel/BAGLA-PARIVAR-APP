@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.domain.MemberIdGenerator
 import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.RoyalMaroon
 import java.util.Locale
@@ -168,7 +169,7 @@ fun SearchableIdMemberPickerDialog(
             sorted
         } else {
             sorted.filter { m ->
-                val code = "bp-${m.id.take(6).lowercase()}"
+                val code = MemberIdGenerator.resolveDisplayCode(m, members).lowercase()
                 m.gujaratiName.lowercase().contains(q) ||
                     m.fullName.lowercase().contains(q) ||
                     m.branchName.lowercase().contains(q) ||
@@ -232,7 +233,7 @@ fun SearchableIdMemberPickerDialog(
                     } else {
                         items(filtered, key = { it.id }) { m ->
                             val isSelected = m.id == selectedId
-                            val code = "BP-${m.id.take(6).uppercase(Locale.US).ifBlank { "MEMBER" }}"
+                            val code = MemberIdGenerator.resolveDisplayCode(m, members)
                             Surface(
                                 onClick = { onSelect(m) },
                                 shape = RoundedCornerShape(12.dp),

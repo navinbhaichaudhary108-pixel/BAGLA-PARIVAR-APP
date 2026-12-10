@@ -7,8 +7,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -104,6 +107,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.HubSection
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.MemberRegistrationDialog
+import com.example.ui.screens.AppCreatorScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.SarthiAiScreen
@@ -660,7 +664,7 @@ private fun AuthenticatedBaglaApp(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun BaglaAppScaffold(
     language: AppLanguage,
@@ -753,6 +757,7 @@ private fun BaglaAppScaffold(
     var showEventsOverlay by remember { mutableStateOf(false) }
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
+    var showAppCreatorOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
     var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var treeHighlightLabel by remember { mutableStateOf<String?>(null) }
@@ -774,6 +779,7 @@ private fun BaglaAppScaffold(
         showEventsOverlay ||
         showDirectoryOverlay ||
         showRelationshipFinderOverlay ||
+        showAppCreatorOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
         activePrivateModule != null
@@ -848,6 +854,18 @@ private fun BaglaAppScaffold(
         return
     }
 
+    // 2b. App Creator ("એપ નિર્માતા") Screen Overlay — visible to all users
+    if (showAppCreatorOverlay) {
+        AppCreatorScreen(
+            language = language,
+            currentUserName = userName,
+            members = members,
+            familyProfiles = familyProfiles,
+            onBack = { showAppCreatorOverlay = false }
+        )
+        return
+    }
+
     // 3. SARTHI AI Full Assistant Overlay
     if (showSarthiAiOverlay) {
         BackHandler { showSarthiAiOverlay = false }
@@ -869,7 +887,12 @@ private fun BaglaAppScaffold(
                 )
             }
         ) { aiPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(aiPadding)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(aiPadding)
+                    .consumeWindowInsets(aiPadding)
+            ) {
                 SarthiAiScreen(
                     aiViewModel = aiViewModel,
                     members = members,
@@ -880,6 +903,12 @@ private fun BaglaAppScaffold(
                     communityRecords = communityRecords,
                     onOpenMember = { m ->
                         activeMemberProfileId = m.id
+                    },
+                    onOpenInTree = { m ->
+                        treeHighlightedPathIds = setOf(m.id)
+                        treeHighlightLabel = m.displayName(language)
+                        showSarthiAiOverlay = false
+                        selectedTab = MainTab.TREE
                     },
                     onOpenSettings = {
                         showSarthiAiOverlay = false
@@ -1108,45 +1137,56 @@ private fun BaglaAppScaffold(
 
     // 9. Primary 5-Tab Navigation Scaffold (હોમ, વંશવૃક્ષ, Sarthi AI, બિઝનેસ, પ્રોફાઈલ)
     val sarthiGreen = Color(0xFF1B873F)
+    var isSarthiChatInputActive by remember { mutableStateOf(false) }
+    val isImeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != MainTab.SARTHI_AI) {
+            isSarthiChatInputActive = false
+        }
+    }
+    val hideBottomNavForChatKeyboard = selectedTab == MainTab.SARTHI_AI && (isSarthiChatInputActive || isImeVisible)
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            NavigationBar {
-                MainTab.entries.forEach { tab ->
-                    val isSelected = selectedTab == tab
-                    val itemColors = if (tab == MainTab.SARTHI_AI) {
-                        NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.White,
-                            selectedTextColor = sarthiGreen,
-                            indicatorColor = sarthiGreen,
-                            unselectedIconColor = sarthiGreen,
-                            unselectedTextColor = sarthiGreen
+            if (!hideBottomNavForChatKeyboard) {
+                NavigationBar {
+                    MainTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val itemColors = if (tab == MainTab.SARTHI_AI) {
+                            NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = sarthiGreen,
+                                indicatorColor = sarthiGreen,
+                                unselectedIconColor = sarthiGreen,
+                                unselectedTextColor = sarthiGreen
+                            )
+                        } else {
+                            NavigationBarItemDefaults.colors()
+                        }
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = { selectedTab = tab },
+                            colors = itemColors,
+                            icon = {
+                                Icon(
+                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.enLabel
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isGu) tab.guLabel else tab.enLabel,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier.testTag(tab.tag)
                         )
-                    } else {
-                        NavigationBarItemDefaults.colors()
                     }
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = { selectedTab = tab },
-                        colors = itemColors,
-                        icon = {
-                            Icon(
-                                imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.enLabel
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (isGu) tab.guLabel else tab.enLabel,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        modifier = Modifier.testTag(tab.tag)
-                    )
                 }
             }
         }
@@ -1155,6 +1195,7 @@ private fun BaglaAppScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
         ) {
             when (selectedTab) {
                 MainTab.HOME -> HomeScreen(
@@ -1200,6 +1241,7 @@ private fun BaglaAppScaffold(
                     onNavigateToAi = { selectedTab = MainTab.SARTHI_AI },
                     onNavigateToEvents = { showEventsOverlay = true },
                     onNavigateToProfile = { selectedTab = MainTab.PROFILE },
+                    onOpenAppCreator = { showAppCreatorOverlay = true },
                     syncDiagnostics = syncDiagnostics
                 )
 
@@ -1229,7 +1271,14 @@ private fun BaglaAppScaffold(
                     businesses = businesses,
                     communityRecords = communityRecords,
                     onOpenMember = { m -> activeMemberProfileId = m.id },
-                    onOpenSettings = { selectedTab = MainTab.PROFILE }
+                    onOpenInTree = { m ->
+                        treeHighlightedPathIds = setOf(m.id)
+                        treeHighlightLabel = m.displayName(language)
+                        showSarthiAiOverlay = false
+                        selectedTab = MainTab.TREE
+                    },
+                    onOpenSettings = { selectedTab = MainTab.PROFILE },
+                    onInputFocusChanged = { active -> isSarthiChatInputActive = active }
                 )
 
                 MainTab.BUSINESS -> BusinessHubScreen(
@@ -1238,7 +1287,11 @@ private fun BaglaAppScaffold(
                     members = members,
                     onSaveBusiness = onSaveBusiness,
                     onRecommendBusiness = onRecommendBusiness,
-                    onDeleteBusiness = onDeleteBusiness
+                    onDeleteBusiness = onDeleteBusiness,
+                    currentUserId = userId,
+                    currentUserName = userName,
+                    currentUserRole = userRole,
+                    isAdmin = isAdmin
                 )
 
                 MainTab.PROFILE -> ApkPortalAndAdminScreen(

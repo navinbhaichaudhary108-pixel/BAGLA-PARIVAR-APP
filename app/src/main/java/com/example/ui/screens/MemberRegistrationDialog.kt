@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
@@ -37,7 +38,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,10 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
@@ -64,13 +66,21 @@ import com.example.data.GUJARAT_DISTRICTS
 import com.example.data.INDIAN_STATES
 import com.example.data.MARITAL_STATUSES
 import com.example.data.MEMBER_GENDERS
+import com.example.domain.ExtendedRelationshipsMeta
 import com.example.domain.FamilyLineageEngine
-import com.example.ui.components.PinCodeAutoFillField
+import com.example.domain.GujaratiTransliterator
+import com.example.domain.MemberRelationshipNotes
+import com.example.ui.components.CurrentLocationMapField
+import com.example.ui.components.DualRelationshipField
+import com.example.ui.components.LocationPinAccentColor
+import com.example.ui.components.MapPinIcon
+import com.example.ui.theme.RoyalMaroon
 
 /**
  * Full Family Member Registration & Edit Form.
- * Strictly removes manual Branch & Generation inputs — both are calculated automatically
- * from verified Father/Mother/Spouse links via FamilyLineageEngine.
+ * Features real-time Gujarati->English name transliteration, dual-mode family relationship links
+ * (Father, Mother, Spouse, Elder/Younger Brother & Sister), manual PIN Code without auto-fill,
+ * merged Village/City + GPS/Map Current Location, and live Mobile->WhatsApp mirroring.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,16 +94,37 @@ fun MemberRegistrationDialog(
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
 
-    // Personal Info (Single unified Full Name field)
-    var memberFullName by remember {
+    val parsedInitialRel = remember(initial?.contributions) {
+        MemberRelationshipNotes.parse(initial?.contributions.orEmpty())
+    }
+    val initialPlainContributions = parsedInitialRel.first
+    val initialExtRel = parsedInitialRel.second
+
+    // SECTION 1: Personal Info (Gujarati Full Name + Auto-Transliterated English Name)
+    var gujaratiFullName by remember {
         mutableStateOf(
-            initial?.gujaratiName?.ifBlank { initial.fullName }
-                ?: initial?.fullName.orEmpty()
+            initial?.gujaratiName?.ifBlank { initial.fullName }.orEmpty()
         )
     }
-    var nickname by remember { mutableStateOf(initial?.nickname.orEmpty()) }
-    var fatherName by remember { mutableStateOf(initial?.fatherName.orEmpty()) }
-    var motherName by remember { mutableStateOf(initial?.motherName.orEmpty()) }
+    val initialEnglish = remember(initial) {
+        val rawFull = initial?.fullName.orEmpty().trim()
+        val rawGu = initial?.gujaratiName.orEmpty().trim()
+        when {
+            rawFull.isNotBlank() && rawFull != rawGu -> rawFull
+            rawGu.isNotBlank() -> GujaratiTransliterator.transliterateToEnglish(rawGu)
+            else -> ""
+        }
+    }
+    var englishFullName by remember { mutableStateOf(initialEnglish) }
+    var englishManuallyEdited by remember {
+        mutableStateOf(
+            initial != null &&
+                initial.fullName.isNotBlank() &&
+                initial.fullName != initial.gujaratiName &&
+                initial.fullName != GujaratiTransliterator.transliterateToEnglish(initial.gujaratiName)
+        )
+    }
+
     var gender by remember { mutableStateOf(initial?.gender ?: "MALE") }
     var birthDate by remember { mutableStateOf(initial?.birthDate.orEmpty()) }
     var deathDate by remember { mutableStateOf(initial?.deathDate.orEmpty()) }
@@ -104,29 +135,54 @@ fun MemberRegistrationDialog(
     var profession by remember { mutableStateOf(initial?.profession.orEmpty()) }
     var businessName by remember { mutableStateOf(initial?.businessName.orEmpty()) }
 
-    // Address & Location
-    var village by remember { mutableStateOf(initial?.village.orEmpty()) }
-    var city by remember { mutableStateOf(initial?.city.orEmpty()) }
+    // SECTION 2: Family Relationships (Select from Tree + Manual Name Entry)
+    var fatherId by remember { mutableStateOf(initial?.fatherId.orEmpty()) }
+    var fatherManualName by remember { mutableStateOf(initial?.fatherName.orEmpty()) }
+    var motherId by remember { mutableStateOf(initial?.motherId.orEmpty()) }
+    var motherManualName by remember { mutableStateOf(initial?.motherName.orEmpty()) }
+    var spouseId by remember { mutableStateOf(initial?.spouseId.orEmpty()) }
+    var spouseManualName by remember { mutableStateOf(initialExtRel.spouseManualName) }
+
+    var elderBrotherId by remember { mutableStateOf(initialExtRel.elderBrotherId) }
+    var elderBrotherName by remember { mutableStateOf(initialExtRel.elderBrotherName) }
+    var youngerBrotherId by remember { mutableStateOf(initialExtRel.youngerBrotherId) }
+    var youngerBrotherName by remember { mutableStateOf(initialExtRel.youngerBrotherName) }
+    var elderSisterId by remember { mutableStateOf(initialExtRel.elderSisterId) }
+    var elderSisterName by remember { mutableStateOf(initialExtRel.elderSisterName) }
+    var youngerSisterId by remember { mutableStateOf(initialExtRel.youngerSisterId) }
+    var youngerSisterName by remember { mutableStateOf(initialExtRel.youngerSisterName) }
+
+    // SECTION 3: Address & Location (Merged Village/City, Manual PIN Code, GPS/Map Current Location)
+    var pinCode by remember { mutableStateOf(initial?.pinCode.orEmpty()) }
+    var villageOrCity by remember {
+        mutableStateOf(
+            listOf(initial?.village.orEmpty().trim(), initial?.city.orEmpty().trim())
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .joinToString(", ")
+        )
+    }
+    var currentLocation by remember { mutableStateOf(initial?.currentLocation.orEmpty()) }
     var taluka by remember { mutableStateOf(initial?.taluka.orEmpty()) }
     var district by remember { mutableStateOf(initial?.district.orEmpty()) }
     var state by remember { mutableStateOf(initial?.state?.ifBlank { "Gujarat" } ?: "Gujarat") }
     var country by remember { mutableStateOf(initial?.country?.ifBlank { "India" } ?: "India") }
-    var pinCode by remember { mutableStateOf(initial?.pinCode.orEmpty()) }
-    var currentLocation by remember { mutableStateOf(initial?.currentLocation.orEmpty()) }
 
-    // Contact Details (Primary Mobile, WhatsApp, Email)
+    // SECTION 4: Contact Details (Auto-Sync Mobile -> WhatsApp with Manual Override)
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
     var whatsappNumber by remember { mutableStateOf(initial?.whatsappNumber.orEmpty()) }
+    var whatsappManuallyEdited by remember {
+        mutableStateOf(
+            initial != null &&
+                initial.whatsappNumber.isNotBlank() &&
+                initial.whatsappNumber.trim() != initial.phone.trim()
+        )
+    }
     var email by remember { mutableStateOf(initial?.email.orEmpty()) }
 
-    // Social Media (Only Instagram & Other)
+    // SECTION 5: Social Media (Only Instagram & Other)
     var instagramId by remember { mutableStateOf(initial?.instagramId.orEmpty()) }
     var otherSocialLinks by remember { mutableStateOf(initial?.otherSocialLinks.orEmpty()) }
-
-    // Family Relationships
-    var fatherId by remember { mutableStateOf(initial?.fatherId.orEmpty()) }
-    var motherId by remember { mutableStateOf(initial?.motherId.orEmpty()) }
-    var spouseId by remember { mutableStateOf(initial?.spouseId.orEmpty()) }
     var profilePhotoUri by remember { mutableStateOf(initial?.profilePhotoUri.orEmpty()) }
 
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -152,12 +208,13 @@ fun MemberRegistrationDialog(
     }
 
     // Live auto-calculated Branch & Generation preview
-    val draftPreview = remember(initial?.id, fatherId, motherId, spouseId, memberFullName, allMembers) {
-        val cleaned = memberFullName.trim()
+    val draftPreview = remember(initial?.id, fatherId, motherId, spouseId, gujaratiFullName, englishFullName, allMembers) {
+        val cleanedGu = gujaratiFullName.trim()
+        val cleanedEn = englishFullName.trim().ifBlank { cleanedGu }
         val candidate = FamilyMember(
             id = initial?.id.orEmpty(),
-            fullName = cleaned,
-            gujaratiName = cleaned,
+            fullName = cleanedEn,
+            gujaratiName = cleanedGu,
             fatherId = fatherId,
             motherId = motherId,
             spouseId = spouseId
@@ -166,14 +223,42 @@ fun MemberRegistrationDialog(
     }
 
     fun buildCandidate(): FamilyMember {
-        val cleanedName = memberFullName.trim()
+        val cleanedGu = gujaratiFullName.trim()
+        val cleanedEn = englishFullName.trim().ifBlank {
+            GujaratiTransliterator.transliterateToEnglish(cleanedGu).ifBlank { cleanedGu }
+        }
+        val resolvedFatherName = if (fatherId.isNotBlank()) {
+            otherMembers.firstOrNull { it.id == fatherId }?.displayName(language) ?: fatherManualName.trim()
+        } else {
+            fatherManualName.trim()
+        }
+        val resolvedMotherName = if (motherId.isNotBlank()) {
+            otherMembers.firstOrNull { it.id == motherId }?.displayName(language) ?: motherManualName.trim()
+        } else {
+            motherManualName.trim()
+        }
+
+        val extMeta = ExtendedRelationshipsMeta(
+            spouseManualName = if (spouseId.isBlank()) spouseManualName.trim() else "",
+            elderBrotherId = elderBrotherId.trim(),
+            elderBrotherName = if (elderBrotherId.isBlank()) elderBrotherName.trim() else "",
+            youngerBrotherId = youngerBrotherId.trim(),
+            youngerBrotherName = if (youngerBrotherId.isBlank()) youngerBrotherName.trim() else "",
+            elderSisterId = elderSisterId.trim(),
+            elderSisterName = if (elderSisterId.isBlank()) elderSisterName.trim() else "",
+            youngerSisterId = youngerSisterId.trim(),
+            youngerSisterName = if (youngerSisterId.isBlank()) youngerSisterName.trim() else ""
+        )
+
+        val cleanedVillageOrCity = villageOrCity.trim()
+
         return FamilyMember(
             id = initial?.id.orEmpty(),
-            fullName = cleanedName,
-            gujaratiName = cleanedName,
-            nickname = nickname.trim(),
-            fatherName = fatherName.trim(),
-            motherName = motherName.trim(),
+            fullName = cleanedEn,
+            gujaratiName = cleanedGu,
+            nickname = initial?.nickname.orEmpty(),
+            fatherName = resolvedFatherName,
+            motherName = resolvedMotherName,
             branchName = draftPreview.second,
             generation = draftPreview.first,
             gender = gender,
@@ -189,8 +274,8 @@ fun MemberRegistrationDialog(
             secondaryPhone = initial?.secondaryPhone.orEmpty(),
             whatsappNumber = whatsappNumber.trim(),
             email = email.trim(),
-            village = village.trim(),
-            city = city.trim(),
+            village = cleanedVillageOrCity,
+            city = "",
             taluka = taluka.trim(),
             district = district.trim(),
             state = state.trim(),
@@ -212,11 +297,13 @@ fun MemberRegistrationDialog(
             otherSocialLinks = otherSocialLinks.trim(),
             profilePhotoUri = profilePhotoUri.trim(),
             galleryUris = initial?.galleryUris.orEmpty(),
-            contributions = initial?.contributions.orEmpty(),
+            contributions = MemberRelationshipNotes.encode(initialPlainContributions, extMeta),
             healthNotes = initial?.healthNotes.orEmpty(),
+            emergencyContact = initial?.emergencyContact.orEmpty(),
             memberRole = initial?.memberRole ?: "FAMILY_MEMBER",
             hideSensitiveDates = initial?.hideSensitiveDates ?: false,
-            approvalStatus = initial?.approvalStatus ?: "APPROVED"
+            approvalStatus = initial?.approvalStatus ?: "APPROVED",
+            memberCode = initial?.memberCode.orEmpty()
         )
     }
 
@@ -302,7 +389,7 @@ fun MemberRegistrationDialog(
                     }
                 }
 
-                // Auto-calculated Lineage Banner (NO manual Branch or Generation input!)
+                // Auto-calculated Lineage Banner
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
                     shape = RoundedCornerShape(14.dp)
@@ -339,33 +426,37 @@ fun MemberRegistrationDialog(
                 // SECTION 1: PERSONAL INFORMATION
                 FormSectionHeader(if (isGu) "૧. વ્યક્તિગત માહિતી" else "1. Personal Information")
                 OutlinedTextField(
-                    value = memberFullName,
-                    onValueChange = { memberFullName = it; validationError = null },
-                    label = { Text(if (isGu) "પૂરું નામ (Full Name) *" else "Full Name *") },
-                    placeholder = { Text(if (isGu) "દા.ત. નવીનભાઈ કાનાભાઈ ચૌધરી" else "e.g. Navinbhai Kanabhai Chaudhary") },
+                    value = gujaratiFullName,
+                    onValueChange = { next ->
+                        gujaratiFullName = next
+                        validationError = null
+                        if (!englishManuallyEdited) {
+                            englishFullName = GujaratiTransliterator.transliterateToEnglish(next)
+                        }
+                    },
+                    label = { Text(if (isGu) "પૂરું નામ (ગુજરાતીમાં) *" else "Full Name (in Gujarati) *") },
+                    placeholder = { Text(if (isGu) "દા.ત. નવીનભાઈ કાનાભાઈ ચૌધરી" else "e.g. નવીનભાઈ કાનાભાઈ ચૌધરી") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("member_full_name_input")
                 )
                 OutlinedTextField(
-                    value = nickname,
-                    onValueChange = { nickname = it },
-                    label = { Text(if (isGu) "હુલામણું નામ (Nickname)" else "Nickname") },
+                    value = englishFullName,
+                    onValueChange = { next ->
+                        englishFullName = next
+                        englishManuallyEdited = true
+                    },
+                    label = { Text(if (isGu) "પૂરું નામ (English) / Name in English" else "Full Name (English)") },
+                    placeholder = { Text("e.g. Navinbhai Kanabhai Chaudhary") },
+                    supportingText = if (!englishManuallyEdited && gujaratiFullName.isNotBlank()) {
+                        {
+                            Text(
+                                text = if (isGu) "ગુજરાતી પરથી આપમેળે અંગ્રેજી લખાય છે (તમે જાતે પણ સુધારી શકો છો)"
+                                else "Auto-transliterated from Gujarati (tap to edit manually)"
+                            )
+                        }
+                    } else null,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = fatherName,
-                    onValueChange = { fatherName = it },
-                    label = { Text(if (isGu) "પિતાનું નામ" else "Father's Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = motherName,
-                    onValueChange = { motherName = it },
-                    label = { Text(if (isGu) "માતાનું નામ" else "Mother's Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("member_english_name_input")
                 )
 
                 Text(if (isGu) "જાતિ (Gender)" else "Gender", style = MaterialTheme.typography.labelLarge)
@@ -469,89 +560,139 @@ fun MemberRegistrationDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // SECTION 2: FAMILY RELATIONSHIPS (DRIVES AUTO LINEAGE!)
-                FormSectionHeader(if (isGu) "૨. પરિવારના સંબંધો (વંશવૃક્ષ લિંક)" else "2. Family Relationships (Auto Lineage)")
-                MemberSelectorDropdown(
-                    label = if (isGu) "પિતા પસંદ કરો (વંશવૃક્ષમાં)" else "Select Father (Tree Link)",
-                    selectedId = fatherId,
+                // SECTION 2: FAMILY RELATIONSHIPS (Select from Tree + Manual Entry, including Elder/Younger Siblings)
+                FormSectionHeader(if (isGu) "૨. પરિવારના સંબંધો (વંશવૃક્ષ લિંક)" else "2. Family Relationships (Tree Link)")
+
+                DualRelationshipField(
+                    label = if (isGu) "પિતા (Father)" else "Father",
+                    selectedMemberId = fatherId,
+                    manualName = fatherManualName,
                     members = otherMembers,
                     language = language,
-                    onSelect = { selected ->
-                        fatherId = selected
-                        val match = otherMembers.firstOrNull { it.id == selected }
-                        if (match != null && fatherName.isBlank()) {
-                            fatherName = match.displayName(language)
-                        }
-                    }
-                )
-                MemberSelectorDropdown(
-                    label = if (isGu) "માતા પસંદ કરો (વંશવૃક્ષમાં)" else "Select Mother (Tree Link)",
-                    selectedId = motherId,
-                    members = otherMembers,
-                    language = language,
-                    onSelect = { selected ->
-                        motherId = selected
-                        val match = otherMembers.firstOrNull { it.id == selected }
-                        if (match != null && motherName.isBlank()) {
-                            motherName = match.displayName(language)
-                        }
-                    }
-                )
-                MemberSelectorDropdown(
-                    label = if (isGu) "જીવનસાથી પસંદ કરો (Spouse)" else "Select Spouse",
-                    selectedId = spouseId,
-                    members = otherMembers,
-                    language = language,
-                    onSelect = { spouseId = it }
+                    testTagPrefix = "rel_father",
+                    onSelectMember = { id, name ->
+                        fatherId = id
+                        fatherManualName = name
+                    },
+                    onManualNameChange = { fatherManualName = it }
                 )
 
-                // SECTION 3: ADDRESS & LOCATION
-                FormSectionHeader(if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location")
-                PinCodeAutoFillField(
-                    pinCode = pinCode,
-                    onPinCodeChange = { pinCode = it },
+                DualRelationshipField(
+                    label = if (isGu) "માતા (Mother)" else "Mother",
+                    selectedMemberId = motherId,
+                    manualName = motherManualName,
+                    members = otherMembers,
                     language = language,
-                    showNativeVsCurrentToggle = true,
-                    testTagPrefix = "member_pincode",
-                    onAddressAutoFilled = { result ->
-                        if (result.taluka.isNotBlank()) taluka = result.taluka
-                        if (result.district.isNotBlank()) district = result.district
-                        if (result.state.isNotBlank()) state = result.state
-                        country = result.country.ifBlank { "India" }
+                    testTagPrefix = "rel_mother",
+                    onSelectMember = { id, name ->
+                        motherId = id
+                        motherManualName = name
                     },
-                    onPostOfficeSelected = { postOffice, fillNativeVillage ->
-                        if (postOffice.taluka.isNotBlank()) taluka = postOffice.taluka
-                        if (postOffice.district.isNotBlank()) district = postOffice.district
-                        if (postOffice.state.isNotBlank()) state = postOffice.state
-                        country = postOffice.country.ifBlank { "India" }
-                        if (fillNativeVillage) {
-                            village = postOffice.name
-                            if (currentLocation.isBlank()) {
-                                currentLocation = postOffice.name
-                            }
-                            if (city.isBlank()) {
-                                city = postOffice.taluka.ifBlank { postOffice.district }
-                            }
-                        } else {
-                            currentLocation = postOffice.name
-                            city = postOffice.name
-                        }
-                    }
+                    onManualNameChange = { motherManualName = it }
                 )
+
+                DualRelationshipField(
+                    label = if (isGu) "જીવનસાથી (Spouse)" else "Spouse",
+                    selectedMemberId = spouseId,
+                    manualName = spouseManualName,
+                    members = otherMembers,
+                    language = language,
+                    testTagPrefix = "rel_spouse",
+                    onSelectMember = { id, name ->
+                        spouseId = id
+                        spouseManualName = name
+                    },
+                    onManualNameChange = { spouseManualName = it }
+                )
+
+                DualRelationshipField(
+                    label = if (isGu) "મોટો ભાઈ (Elder Brother)" else "Elder Brother",
+                    selectedMemberId = elderBrotherId,
+                    manualName = elderBrotherName,
+                    members = otherMembers,
+                    language = language,
+                    testTagPrefix = "rel_elder_brother",
+                    onSelectMember = { id, name ->
+                        elderBrotherId = id
+                        elderBrotherName = name
+                    },
+                    onManualNameChange = { elderBrotherName = it }
+                )
+
+                DualRelationshipField(
+                    label = if (isGu) "નાનો ભાઈ (Younger Brother)" else "Younger Brother",
+                    selectedMemberId = youngerBrotherId,
+                    manualName = youngerBrotherName,
+                    members = otherMembers,
+                    language = language,
+                    testTagPrefix = "rel_younger_brother",
+                    onSelectMember = { id, name ->
+                        youngerBrotherId = id
+                        youngerBrotherName = name
+                    },
+                    onManualNameChange = { youngerBrotherName = it }
+                )
+
+                DualRelationshipField(
+                    label = if (isGu) "મોટી બેન (Elder Sister)" else "Elder Sister",
+                    selectedMemberId = elderSisterId,
+                    manualName = elderSisterName,
+                    members = otherMembers,
+                    language = language,
+                    testTagPrefix = "rel_elder_sister",
+                    onSelectMember = { id, name ->
+                        elderSisterId = id
+                        elderSisterName = name
+                    },
+                    onManualNameChange = { elderSisterName = it }
+                )
+
+                DualRelationshipField(
+                    label = if (isGu) "નાની બેન (Younger Sister)" else "Younger Sister",
+                    selectedMemberId = youngerSisterId,
+                    manualName = youngerSisterName,
+                    members = otherMembers,
+                    language = language,
+                    testTagPrefix = "rel_younger_sister",
+                    onSelectMember = { id, name ->
+                        youngerSisterId = id
+                        youngerSisterName = name
+                    },
+                    onManualNameChange = { youngerSisterName = it }
+                )
+
+                // SECTION 3: ADDRESS & LOCATION (No PIN Auto-Fill, Merged Village/City, GPS/Map Current Location)
+                FormSectionHeader(if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location")
+
                 OutlinedTextField(
-                    value = village,
-                    onValueChange = { village = it },
-                    label = { Text(if (isGu) "મૂળ ગામ (Village)" else "Native Village") },
+                    value = pinCode,
+                    onValueChange = { raw ->
+                        pinCode = raw.filter { it.isDigit() }.take(6)
+                    },
+                    label = { Text(if (isGu) "પિન કોડ (PIN Code)" else "PIN Code") },
+                    placeholder = { Text("385001") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("member_pincode_input")
                 )
+
                 OutlinedTextField(
-                    value = city,
-                    onValueChange = { city = it },
-                    label = { Text(if (isGu) "શહેર (City)" else "City") },
+                    value = villageOrCity,
+                    onValueChange = { villageOrCity = it },
+                    label = { Text(if (isGu) "ગામ / શહેર (Village / City)" else "Village / City") },
+                    placeholder = { Text(if (isGu) "દા.ત. રાણેસરી અથવા પાલનપુર" else "e.g. Ranesari or Palanpur") },
+                    leadingIcon = { MapPinIcon(tint = LocationPinAccentColor, size = 18.dp) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("member_village_city_input")
                 )
+
+                CurrentLocationMapField(
+                    value = currentLocation,
+                    onValueChange = { currentLocation = it },
+                    language = language,
+                    testTagPrefix = "member_current_location"
+                )
+
                 OutlinedTextField(
                     value = taluka,
                     onValueChange = { taluka = it },
@@ -578,35 +719,47 @@ fun MemberRegistrationDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = currentLocation,
-                    onValueChange = { currentLocation = it },
-                    label = { Text(if (isGu) "હાલનું રહેઠાણ સ્થળ" else "Current Residential Location") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
 
-                // SECTION 4: CONTACT DETAILS
+                // SECTION 4: CONTACT DETAILS (Auto-sync Mobile -> WhatsApp with Manual Override)
                 FormSectionHeader(if (isGu) "૪. સંપર્ક વિગતો" else "4. Contact Details")
                 OutlinedTextField(
                     value = phone,
-                    onValueChange = { phone = it },
+                    onValueChange = { next ->
+                        phone = next
+                        if (!whatsappManuallyEdited) {
+                            whatsappNumber = next
+                        }
+                    },
                     label = { Text(if (isGu) "મોબાઇલ નંબર" else "Mobile Number") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth().testTag("member_mobile_input")
                 )
                 OutlinedTextField(
                     value = whatsappNumber,
-                    onValueChange = { whatsappNumber = it },
+                    onValueChange = { next ->
+                        whatsappNumber = next
+                        whatsappManuallyEdited = true
+                    },
                     label = { Text(if (isGu) "WhatsApp નંબર" else "WhatsApp Number") },
+                    supportingText = if (!whatsappManuallyEdited && phone.isNotBlank()) {
+                        {
+                            Text(
+                                text = if (isGu) "મોબાઇલ નંબર આપમેળે અહીં ભરાયો છે (તમે અલગ નંબર પણ લખી શકો છો)"
+                                else "Auto-synced from mobile number (tap to edit independently)"
+                            )
+                        }
+                    } else null,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth().testTag("member_whatsapp_input")
                 )
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text(if (isGu) "ઇમેઇલ એડ્રેસ" else "Email Address") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -641,9 +794,9 @@ fun MemberRegistrationDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (memberFullName.isBlank()) {
+                    if (gujaratiFullName.isBlank()) {
                         validationError = if (isGu) {
-                            "કૃપા કરીને પૂરું નામ દાખલ કરો."
+                            "કૃપા કરીને પૂરું નામ (ગુજરાતીમાં) દાખલ કરો."
                         } else {
                             "Please enter full name."
                         }
@@ -658,9 +811,13 @@ fun MemberRegistrationDialog(
                         onSave(candidate)
                     }
                 },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RoyalMaroon,
+                    contentColor = Color.White
+                ),
                 modifier = Modifier.testTag("save_member_dialog_button")
             ) {
-                Text(if (isGu) "સભ્ય સેવ કરો" else "Save Member")
+                Text(if (isGu) "સભ્ય સેવ કરો" else "Save Member", color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

@@ -344,6 +344,115 @@ object FamilyTreeGraphBuilder {
     }
 
     /**
+     * Strictly matches the currently logged-in user's own member record by email, exact name,
+     * or normalized/transliterated name match. Returns null when no genuine match exists so
+     * unrelated family members are never mistakenly tagged as "તમે" (You).
+     */
+    fun findLoggedInUserMember(
+        members: List<FamilyMember>,
+        currentUserEmail: String?,
+        currentUserName: String?
+    ): FamilyMember? {
+        if (members.isEmpty()) return null
+        val livingMembers = members.filter { !it.isDeceased }
+        val pool = livingMembers.ifEmpty { members }
+
+        val cleanEmail = currentUserEmail?.trim().orEmpty()
+        if (cleanEmail.isNotBlank()) {
+            pool.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }?.let { return it }
+            members.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }?.let { return it }
+        }
+
+        val cleanName = currentUserName?.trim().orEmpty()
+        if (cleanName.isNotBlank()) {
+            pool.firstOrNull {
+                it.fullName.equals(cleanName, ignoreCase = true) ||
+                    it.gujaratiName.equals(cleanName, ignoreCase = true)
+            }?.let { return it }
+
+            val userTokens = normalizeNameTokens(cleanName)
+            if (userTokens.isNotEmpty()) {
+                val firstUserToken = stripHonorificSuffix(userTokens.first())
+                val lastUserToken = userTokens.lastOrNull()?.let(::stripHonorificSuffix).orEmpty()
+
+                // Prefer a member matching both first and last name tokens (including transliterated Gujarati)
+                val strongMatches = pool.filter { member ->
+                    val memberTokens = buildMemberSearchTokens(member)
+                    val firstMatched = firstUserToken.length >= 3 && memberTokens.any { tok ->
+                        tok == firstUserToken ||
+                            (tok.length >= 4 && tok.startsWith(firstUserToken)) ||
+                            (firstUserToken.length >= 4 && firstUserToken.startsWith(tok))
+                    }
+                    if (!firstMatched) return@filter false
+                    if (userTokens.size == 1) return@filter true
+                    lastUserToken.length >= 3 && memberTokens.any { tok ->
+                        tok == lastUserToken ||
+                            tok.startsWith(lastUserToken) ||
+                            lastUserToken.startsWith(tok)
+                    }
+                }
+                if (strongMatches.size == 1) return strongMatches.first()
+                if (strongMatches.isNotEmpty()) {
+                    // Tie-break using email local-part if available
+                    val emailLocal = cleanEmail.substringBefore("@").lowercase()
+                    if (emailLocal.length >= 3) {
+                        strongMatches.firstOrNull { m ->
+                            buildMemberSearchTokens(m).any { it.length >= 3 && emailLocal.contains(it) }
+                        }?.let { return it }
+                    }
+                    return strongMatches.first()
+                }
+            }
+        }
+
+        // Last-resort email local-part match (e.g., navinbhaichaudhary108@gmail.com -> Navinbhai Chaudhary)
+        if (cleanEmail.isNotBlank()) {
+            val emailLocal = cleanEmail.substringBefore("@").lowercase().replace(Regex("[^a-z]"), "")
+            if (emailLocal.length >= 5) {
+                val emailMatched = pool.filter { m ->
+                    val tokens = buildMemberSearchTokens(m).filter { it.length >= 4 }
+                    tokens.size >= 2 && tokens.count { emailLocal.contains(it) } >= 2
+                }
+                if (emailMatched.size == 1) return emailMatched.first()
+            }
+        }
+
+        return null
+    }
+
+    private fun normalizeNameTokens(raw: String): List<String> {
+        val transliterated = if (raw.any { it in '\u0A80'..'\u0AFF' }) {
+            GujaratiTransliterator.transliterateToEnglish(raw)
+        } else {
+            raw
+        }
+        return transliterated.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 2 }
+    }
+
+    private fun stripHonorificSuffix(token: String): String {
+        return when {
+            token.endsWith("bhai") && token.length > 6 -> token.removeSuffix("bhai")
+            token.endsWith("ben") && token.length > 5 -> token.removeSuffix("ben")
+            token.endsWith("ji") && token.length > 4 -> token.removeSuffix("ji")
+            else -> token
+        }
+    }
+
+    private fun buildMemberSearchTokens(member: FamilyMember): Set<String> {
+        val rawTokens = normalizeNameTokens(member.fullName) +
+            normalizeNameTokens(member.gujaratiName)
+        val expanded = mutableSetOf<String>()
+        rawTokens.forEach { t ->
+            expanded += t
+            expanded += stripHonorificSuffix(t)
+        }
+        return expanded
+    }
+
+    /**
      * Attempts to auto-match the currently logged-in user against the family member directory
      * for the one-tap "મારી વંશાવળી" button, falling back to a leaf descendant so the feature
      * always works immediately even before a user enters their email in their member profile.
@@ -355,26 +464,7 @@ object FamilyTreeGraphBuilder {
     ): FamilyMember? {
         if (members.isEmpty()) return null
 
-        val cleanEmail = currentUserEmail?.trim().orEmpty()
-        if (cleanEmail.isNotBlank()) {
-            members.firstOrNull { it.email.equals(cleanEmail, ignoreCase = true) }?.let { return it }
-        }
-
-        val cleanName = currentUserName?.trim().orEmpty()
-        if (cleanName.isNotBlank()) {
-            members.firstOrNull {
-                it.fullName.equals(cleanName, ignoreCase = true) ||
-                    it.gujaratiName.equals(cleanName, ignoreCase = true)
-            }?.let { return it }
-
-            val firstToken = cleanName.split(" ").firstOrNull { it.length >= 3 }.orEmpty()
-            if (firstToken.isNotBlank()) {
-                members.firstOrNull {
-                    it.fullName.contains(firstToken, ignoreCase = true) ||
-                        it.gujaratiName.contains(firstToken, ignoreCase = true)
-                }?.let { return it }
-            }
-        }
+        findLoggedInUserMember(members, currentUserEmail, currentUserName)?.let { return it }
 
         // Fallback: deepest generation member with a father or mother link so a multi-gen lineage is highlighted
         return members

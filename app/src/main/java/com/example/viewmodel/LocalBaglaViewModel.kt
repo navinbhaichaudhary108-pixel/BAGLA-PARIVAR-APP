@@ -17,6 +17,7 @@ import com.example.data.LocalFamilyStore
 import com.example.data.UpdateCheckResult
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
+import com.example.domain.MemberIdGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +39,16 @@ class LocalBaglaViewModel(
     private val _language = MutableStateFlow(store.loadLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
-    private val _members = MutableStateFlow(FamilyLineageEngine.recalculateAll(store.loadMembers()))
+    private val _members = MutableStateFlow(
+        run {
+            val lineageReady = FamilyLineageEngine.recalculateAll(store.loadMembers())
+            val (migrated, changed) = MemberIdGenerator.migrateMissingMemberCodes(lineageReady)
+            if (changed.isNotEmpty()) {
+                store.saveMembers(migrated)
+            }
+            migrated
+        }
+    )
     val members: StateFlow<List<FamilyMember>> = _members.asStateFlow()
 
     private val _familyProfiles = MutableStateFlow(store.loadFamilyProfiles())
@@ -116,7 +126,10 @@ class LocalBaglaViewModel(
             return
         }
         val safeId = member.id.ifBlank { "local_m_${UUID.randomUUID().toString().take(8)}" }
-        val candidate = member.copy(id = safeId, fullName = safeName)
+        val candidate = MemberIdGenerator.assignPermanentCodeIfMissing(
+            member = member.copy(id = safeId, fullName = safeName),
+            existingMembers = _members.value
+        )
         val combined = _members.value.filterNot { it.id == safeId } + candidate
         val recalculated = FamilyLineageEngine.recalculateAll(combined)
         val saved = recalculated.firstOrNull { it.id == safeId } ?: candidate

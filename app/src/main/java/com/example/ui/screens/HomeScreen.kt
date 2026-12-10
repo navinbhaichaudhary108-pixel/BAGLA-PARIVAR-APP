@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,9 +46,11 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -140,6 +143,7 @@ fun HomeScreen(
     onNavigateToAi: () -> Unit,
     onNavigateToEvents: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    onOpenAppCreator: () -> Unit = {},
     syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
         status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
     )
@@ -170,6 +174,7 @@ fun HomeScreen(
         else members.filter { m ->
             m.fullName.lowercase().contains(trimmedQuery) ||
                 m.gujaratiName.lowercase().contains(trimmedQuery) ||
+                m.memberCode.lowercase().contains(trimmedQuery) ||
                 m.village.lowercase().contains(trimmedQuery) ||
                 m.city.lowercase().contains(trimmedQuery) ||
                 m.profession.lowercase().contains(trimmedQuery) ||
@@ -364,22 +369,30 @@ fun HomeScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Finalized Royal Heritage Hero Banner Card
+        // 1. Royal Heritage Hero Banner Card
         item {
             val heroTextShadow = Shadow(
-                color = Color.Black.copy(alpha = 0.78f),
-                offset = Offset(0f, 2f),
-                blurRadius = 6f
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, 2.5f),
+                blurRadius = 7f
+            )
+            val metallicGoldBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFF9E29C),
+                    Color(0xFFE5B95C),
+                    Color(0xFFD4AF37)
+                )
             )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                border = BorderStroke(2.dp, RoyalMaroon),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(216.dp)
+                        .height(228.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_heritage),
@@ -387,16 +400,17 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
+                    // Subtle top & bottom gradient scrims keeping the banyan village center bright
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        DeepMaroon.copy(alpha = 0.36f),
-                                        DeepMaroon.copy(alpha = 0.28f),
-                                        DeepMaroon.copy(alpha = 0.86f)
-                                    )
+                                    0.0f to Color.Black.copy(alpha = 0.52f),
+                                    0.34f to Color.Black.copy(alpha = 0.14f),
+                                    0.56f to Color.Black.copy(alpha = 0.22f),
+                                    0.82f to Color.Black.copy(alpha = 0.68f),
+                                    1.0f to Color.Black.copy(alpha = 0.84f)
                                 )
                             )
                     )
@@ -406,7 +420,7 @@ fun HomeScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Top Row: Circular Emblem + Title/Greeting on Left, ONLY Theme + Language on Right
+                        // Top Row: Circular Logo + Metallic-Gold Title & Crisp White Greeting on Left, Theme + EN on Right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -424,20 +438,27 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .border(1.5.dp, Color(0xFFFACC15).copy(alpha = 0.85f), CircleShape)
+                                        .border(1.8.dp, Color(0xFFE5B95C), CircleShape)
                                 )
                                 Column {
                                     Text(
                                         text = if (isGu) "બગલા પરિવાર" else "Bagla Parivar",
-                                        style = MaterialTheme.typography.titleLarge.copy(shadow = heroTextShadow),
-                                        color = Color(0xFFFACC15),
-                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            brush = metallicGoldBrush,
+                                            shadow = heroTextShadow
+                                        ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (isGu) "જય શ્રી કૃષ્ણ, $userName" else "Welcome, $userName",
-                                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
+                                        text = if (isGu) "જય શ્રી કૃષ્ણ, $userName" else "Jay Shree Krishna, $userName",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            shadow = heroTextShadow
+                                        ),
                                         color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -450,7 +471,8 @@ fun HomeScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.20f),
+                                    color = Color.Black.copy(alpha = 0.34f),
+                                    border = BorderStroke(1.dp, Color(0xFFE5B95C).copy(alpha = 0.65f)),
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clickable(onClick = onToggleTheme)
@@ -460,14 +482,15 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                             contentDescription = "Toggle Theme",
-                                            tint = Color(0xFFFACC15),
+                                            tint = Color(0xFFF4C430),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = Color.White.copy(alpha = 0.20f),
+                                    color = Color.Black.copy(alpha = 0.34f),
+                                    border = BorderStroke(1.dp, Color(0xFFE5B95C).copy(alpha = 0.65f)),
                                     modifier = Modifier
                                         .clickable(onClick = onToggleLanguage)
                                         .testTag("language_toggle_chip")
@@ -480,21 +503,21 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Filled.Translate,
                                             contentDescription = "Switch Language",
-                                            tint = Color(0xFFFACC15),
+                                            tint = Color(0xFFF4C430),
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = if (isGu) "EN" else "ગુ",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                 }
                             }
                         }
 
-                        // Bottom Centered 3 Closely Stacked Royal Text Lines
+                        // Bottom Centered 3 Crisp Royal Text Lines over subtle dark scrim
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -503,11 +526,11 @@ fun HomeScreen(
                             Text(
                                 text = "वसुधैव कुटुम्बकम्",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     shadow = heroTextShadow
                                 ),
-                                color = Color(0xFFFACC15),
+                                color = Color(0xFFF4C430),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -516,7 +539,7 @@ fun HomeScreen(
                                 text = todayDateStrip,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     shadow = heroTextShadow
                                 ),
                                 color = Color.White,
@@ -531,7 +554,7 @@ fun HomeScreen(
                                     "One Family – One Identity – One Digital Legacy."
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     shadow = heroTextShadow
                                 ),
@@ -896,24 +919,30 @@ fun HomeScreen(
                     }
                 }
 
-                // Row 2: કુલ સભ્યો & પરિવાર શાખા
+                // Row 2: નવો સભ્ય (Top-Left Action) & કુલ સભ્યો (Top-Right Live Counter)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    QuickActionStatTile(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(uniformCardHeight)
+                            .testTag("home_add_member_stat_card"),
+                        icon = Icons.Filled.PersonAdd,
+                        title = if (isGu) "નવો સભ્ય" else "New Member",
+                        subtitle = if (isGu) "સભ્ય ઉમેરો" else "Add Member",
+                        onClick = onAddNewMember
+                    )
                     StatTile(
-                        modifier = Modifier.weight(1f).height(uniformCardHeight),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(uniformCardHeight)
+                            .testTag("home_total_members_stat_card"),
                         icon = Icons.Filled.Groups,
                         value = "${members.size}",
                         label = if (isGu) "કુલ સભ્યો" else "Total Members",
                         onClick = onNavigateToDirectory
-                    )
-                    StatTile(
-                        modifier = Modifier.weight(1f).height(uniformCardHeight),
-                        icon = VamshvrukshIcons.TreesFilled,
-                        value = "${branches.size}",
-                        label = if (isGu) "પરિવાર શાખા" else "Branches",
-                        onClick = onNavigateToTree
                     )
                 }
 
@@ -1001,7 +1030,7 @@ fun HomeScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Row 1: 1. ડિજિટલ ID, 2. પ્રસંગ, 3. સૂચના
+                // Row 1: 1. ડિજિટલ ID, 2. એપ નિર્માતા, 3. સૂચના
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1013,10 +1042,10 @@ fun HomeScreen(
                         onClick = onOpenDigitalIdCard
                     )
                     EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_events"),
-                        icon = Icons.Filled.Event,
-                        label = if (isGu) "પ્રસંગ" else "Events",
-                        onClick = onNavigateToEvents
+                        modifier = Modifier.weight(1f).testTag("eco_app_creator"),
+                        icon = Icons.Filled.WorkspacePremium,
+                        label = if (isGu) "એપ નિર્માતા" else "App Creator",
+                        onClick = onOpenAppCreator
                     )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_bulletin"),

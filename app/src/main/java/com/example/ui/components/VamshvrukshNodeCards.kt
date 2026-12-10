@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,10 +76,11 @@ private val MaleBgLight = Color(0xFFF0F9FF)
 private val MaleBorderDark = Color(0xFF38BDF8)
 private val MaleBgDark = Color(0xFF0F2937)
 
-private val FemaleBorderLight = Color(0xFFC2415E)     // Warm Rose / Amber-Rose
-private val FemaleBgLight = Color(0xFFFFF5F6)
-private val FemaleBorderDark = Color(0xFFFDA4AF)
-private val FemaleBgDark = Color(0xFF361922)
+// Female Member Card Palette — Natural Theme (Option 3)
+private val FemaleBorderLight = FemaleNaturalBorderLight
+private val FemaleBgLight = FemaleNaturalBgLight
+private val FemaleBorderDark = FemaleNaturalBorderDark
+private val FemaleBgDark = FemaleNaturalBgDark
 
 private val DeceasedGoldBg = Color(0xFFFDE68A)
 private val DeceasedGoldBorder = Color(0xFFD4AF37)
@@ -197,7 +199,8 @@ fun CoupleTreeCard(
     onMemberClick: (FamilyMember) -> Unit,
     modifier: Modifier = Modifier,
     fillFullWidth: Boolean = false,
-    compactTreeNode: Boolean = false
+    compactTreeNode: Boolean = false,
+    currentUserMemberId: String? = null
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isCoupleHighlighted = unit.containsAny(highlightedLineageIds)
@@ -239,6 +242,7 @@ fun CoupleTreeCard(
                     isHighlighted = unit.primary.id in highlightedLineageIds,
                     compact = compactTreeNode,
                     onClick = { onMemberClick(unit.primary) },
+                    isCurrentUser = currentUserMemberId != null && unit.primary.id == currentUserMemberId,
                     modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
                 )
 
@@ -275,6 +279,7 @@ fun CoupleTreeCard(
                     isHighlighted = unit.spouse.id in highlightedLineageIds,
                     compact = compactTreeNode,
                     onClick = { onMemberClick(unit.spouse) },
+                    isCurrentUser = currentUserMemberId != null && unit.spouse.id == currentUserMemberId,
                     modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
                 )
             }
@@ -286,6 +291,7 @@ fun CoupleTreeCard(
             isHighlighted = unit.primary.id in highlightedLineageIds,
             compact = compactTreeNode,
             onClick = { onMemberClick(unit.primary) },
+            isCurrentUser = currentUserMemberId != null && unit.primary.id == currentUserMemberId,
             modifier = modifier.then(if (fillFullWidth) Modifier.fillMaxWidth() else Modifier)
         )
     }
@@ -293,9 +299,10 @@ fun CoupleTreeCard(
 
 /**
  * Individual Member Node tile with:
- * - Royal Teal/Blue border for Male, Warm Rose/Amber border for Female
- * - Respectful Golden "સ્વ." badge if deceased
- * - Glowing Gold/Emerald border if part of highlighted ancestral lineage
+ * - Royal Teal/Blue border for Male, Warm Natural Beige-Gold (#F6E9D4) & Earthy Gold/Ochre for Female
+ * - Prominent glowing Royal Golden Border (#D4AF37, 2.5dp) + "તમે" (You) pill badge for the logged-in user
+ * - Automatic "સ્વ. " name prefix + traditional Indian floral garland border frame for deceased members
+ * - Glowing Gold/Emerald highlight when part of highlighted ancestral lineage
  * - Full multi-line name wrapping (NEVER cut off with "...")
  */
 @Composable
@@ -305,124 +312,175 @@ fun MemberNodeTile(
     isHighlighted: Boolean,
     compact: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCurrentUser: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isGu = language == AppLanguage.GUJARATI
     val isMale = member.gender.equals("MALE", ignoreCase = true)
+    val isDeceased = member.isDeceased
 
-    val borderColor = when {
+    val avatarAccentColor = when {
+        isCurrentUser -> RoyalUserGold
         isHighlighted -> LineageGlowGold
         isMale -> if (isDark) MaleBorderDark else MaleBorderLight
         else -> if (isDark) FemaleBorderDark else FemaleBorderLight
     }
+    val cardBorderColor = when {
+        isCurrentUser -> RoyalUserGold
+        isHighlighted -> LineageGlowGold
+        isDeceased -> DeceasedGoldBorder
+        isMale -> if (isDark) MaleBorderDark else MaleBorderLight
+        else -> if (isDark) FemaleBorderDark else FemaleBorderLight
+    }
     val bgColor = when {
-        isHighlighted -> if (isDark) LineageBgDark else LineageBgLight
+        isHighlighted && !isCurrentUser -> if (isDark) LineageBgDark else LineageBgLight
         isMale -> if (isDark) MaleBgDark else MaleBgLight
         else -> if (isDark) FemaleBgDark else FemaleBgLight
     }
 
-    val minCardWidth = if (compact) 118.dp else 132.dp
-    val maxCardWidth = if (compact) 142.dp else 220.dp
+    val cardShape = RoundedCornerShape(14.dp)
+    val minCardWidth = if (compact) 122.dp else 136.dp
+    val maxCardWidth = if (compact) 148.dp else 226.dp
 
-    Card(
-        modifier = modifier
-            .widthIn(min = minCardWidth, max = maxCardWidth)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .testTag("tree_member_node_${member.id}"),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = BorderStroke(
-            width = if (isHighlighted) 2.2.dp else 1.5.dp,
-            color = borderColor
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isHighlighted) 5.dp else 1.dp)
+    val cardBorder = when {
+        isCurrentUser -> BorderStroke(width = 2.5.dp, brush = royalGoldenBorderBrush())
+        isHighlighted -> BorderStroke(width = 2.2.dp, color = cardBorderColor)
+        isDeceased -> BorderStroke(width = 1.2.dp, color = DeceasedGoldBorder.copy(alpha = 0.7f))
+        else -> BorderStroke(width = 1.5.dp, color = cardBorderColor)
+    }
+
+    Box(
+        modifier = modifier.then(if (isCurrentUser) Modifier.padding(5.dp) else Modifier),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
+        Card(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Top badges row: Golden "સ્વ." badge if deceased, or lineage star
-            if (member.isDeceased || isHighlighted) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (member.isDeceased) {
-                        DeceasedGoldenBadge(isGu = isGu)
+                .widthIn(min = minCardWidth, max = maxCardWidth)
+                .royalGoldenUserGlow(enabled = isCurrentUser, cornerRadius = 14.dp)
+                .then(
+                    if (isCurrentUser) {
+                        Modifier.shadow(
+                            elevation = 8.dp,
+                            shape = cardShape,
+                            ambientColor = RoyalUserGold,
+                            spotColor = RoyalUserGold
+                        )
+                    } else {
+                        Modifier
                     }
-                    if (isHighlighted) {
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = LineageGlowEmerald,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                )
+                .clip(cardShape)
+                .clickable(onClick = onClick)
+                .floralTributeGarlandFrame(
+                    enabled = isDeceased,
+                    cornerRadius = 14.dp,
+                    compact = compact
+                )
+                .testTag("tree_member_node_${member.id}"),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = bgColor),
+            border = cardBorder,
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = when {
+                    isCurrentUser -> 6.dp
+                    isHighlighted -> 5.dp
+                    isDeceased -> 2.dp
+                    else -> 1.dp
+                }
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isDeceased) 14.dp else 10.dp,
+                        vertical = if (isDeceased) 14.dp else 10.dp
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Top badges row: "તમે" (You) royal pill badge and/or lineage highlight pill
+                if (isCurrentUser || isHighlighted) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isCurrentUser) {
+                            CurrentUserGoldenBadge(
+                                isGu = isGu,
+                                modifier = Modifier.testTag("tree_current_user_badge_${member.id}")
+                            )
+                        }
+                        if (isHighlighted) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = LineageGlowEmerald,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = "Lineage",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Text(
-                                    text = if (isGu) "વંશ" else "Path",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = "Lineage",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = if (isGu) "વંશ" else "Path",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            VamshvrukshAvatar(
-                member = member,
-                size = if (compact) 42.dp else 46.dp,
-                borderColor = borderColor
-            )
+                VamshvrukshAvatar(
+                    member = member,
+                    size = if (compact) 42.dp else 46.dp,
+                    borderColor = avatarAccentColor
+                )
 
-            // Full Name — NEVER truncated with "..."! Wraps cleanly for elder readability.
-            Text(
-                text = member.displayName(language).ifBlank { if (isGu) "સભ્ય" else "Member" },
-                style = if (compact) {
-                    MaterialTheme.typography.labelLarge
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                softWrap = true,
-                maxLines = 3,
-                lineHeight = if (compact) 17.sp else 19.sp
-            )
+                // Full Name with automatic "સ્વ. " prefix for deceased members — NEVER truncated with "..."!
+                Text(
+                    text = member.respectfulDisplayName(language),
+                    style = if (compact) {
+                        MaterialTheme.typography.labelLarge
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    maxLines = 3,
+                    lineHeight = if (compact) 17.sp else 19.sp
+                )
 
-            val locSubtitle = member.primaryLocation()
-            val subtitle = locSubtitle.ifBlank { member.profession }
-            if (subtitle.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    if (locSubtitle.isNotBlank()) {
-                        MapPinIcon(size = 12.dp, tint = LocationPinAccentColor)
+                val locSubtitle = member.primaryLocation()
+                val subtitle = locSubtitle.ifBlank { member.profession }
+                if (subtitle.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (locSubtitle.isNotBlank()) {
+                            MapPinIcon(size = 12.dp, tint = LocationPinAccentColor)
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            softWrap = true,
+                            maxLines = 2
+                        )
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        softWrap = true,
-                        maxLines = 2
-                    )
                 }
             }
         }
@@ -571,7 +629,7 @@ fun MemberQuickActionBottomSheet(
                         }
                     }
                     Text(
-                        text = member.displayName(language),
+                        text = member.respectfulDisplayName(language),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,

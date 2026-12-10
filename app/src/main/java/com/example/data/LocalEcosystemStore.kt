@@ -80,6 +80,9 @@ class LocalEcosystemStore(context: Context) {
                         address = o.optString("address"),
                         city = o.optString("city"),
                         mapsUrl = o.optString("mapsUrl"),
+                        lat = if (o.has("lat") && !o.isNull("lat")) o.optDouble("lat").takeIf { !it.isNaN() } else null,
+                        lng = if (o.has("lng") && !o.isNull("lng")) o.optDouble("lng").takeIf { !it.isNaN() } else null,
+                        createdByUserId = o.optString("createdByUserId"),
                         openingHours = o.optString("openingHours"),
                         website = o.optString("website"),
                         familyDiscount = o.optString("familyDiscount"),
@@ -107,6 +110,11 @@ class LocalEcosystemStore(context: Context) {
                     put("address", b.address)
                     put("city", b.city)
                     put("mapsUrl", b.mapsUrl)
+                    if (b.lat != null && b.lng != null) {
+                        put("lat", b.lat)
+                        put("lng", b.lng)
+                    }
+                    put("createdByUserId", b.createdByUserId)
                     put("openingHours", b.openingHours)
                     put("website", b.website)
                     put("familyDiscount", b.familyDiscount)

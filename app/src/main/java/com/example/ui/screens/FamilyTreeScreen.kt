@@ -2,9 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -66,11 +69,14 @@ import com.example.ui.components.ClassicTopDownVisualTreeCanvas
 import com.example.ui.components.CoupleTreeCard
 import com.example.ui.components.DeceasedGoldenBadge
 import com.example.ui.components.FamilyStatsStrip
+import com.example.ui.components.FemaleNaturalBgLight
+import com.example.ui.components.FemaleNaturalBorderLight
 import com.example.ui.components.FullScreenTreeModal
 import com.example.ui.components.HorizontalBranchFlowCanvas
 import com.example.ui.components.LineageGlowGold
 import com.example.ui.components.MemberQuickActionBottomSheet
 import com.example.ui.components.RelationshipFinderSection
+import com.example.ui.components.RoyalUserGold
 import com.example.ui.components.VamshvrukshIcons
 import kotlinx.coroutines.launch
 
@@ -83,7 +89,7 @@ import kotlinx.coroutines.launch
  * Plus Family Stats Strip, "મારી વંશાવળી" Lineage Highlight, Quick-Action Bottom Sheet
  * (Call, WhatsApp, View Full Profile, + સંતાન ઉમેરો), and Cultural Relationship Finder.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FamilyTreeScreen(
     language: AppLanguage,
@@ -137,6 +143,15 @@ fun FamilyTreeScreen(
             localPathHighlightLabel = null
             listState.animateScrollToItem(0)
         }
+    }
+
+    // Strict match for the logged-in user's own profile card ("તમે" Royal Golden Border)
+    val loggedInUserMember = remember(members, currentUserEmail, currentUserName) {
+        FamilyTreeGraphBuilder.findLoggedInUserMember(
+            members = members,
+            currentUserEmail = currentUserEmail,
+            currentUserName = currentUserName
+        )
     }
 
     // Auto-detect default member for "મારી વંશાવળી"
@@ -452,7 +467,7 @@ fun FamilyTreeScreen(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                "${m.displayName(language)} (${if (isGu) "પેઢી" else "Gen"} ${m.generation})"
+                                                "${m.respectfulDisplayName(language)} (${if (isGu) "પેઢી" else "Gen"} ${m.generation})"
                                             )
                                         },
                                         onClick = {
@@ -467,14 +482,23 @@ fun FamilyTreeScreen(
                     }
                 }
 
-                // Compact elder-friendly color legend
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                // Compact elder-friendly color legend (પુરુષ • સ્ત્રી • સ્વ. પૂર્વજ • તમે)
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tree_color_legend_row"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LegendDot(color = Color(0xFF0E7490), label = if (isGu) "પુરુષ" else "Male")
-                    LegendDot(color = Color(0xFFC2415E), label = if (isGu) "સ્ત્રી" else "Female")
+                    LegendDot(
+                        color = Color(0xFF0E7490),
+                        label = if (isGu) "પુરુષ" else "Male"
+                    )
+                    LegendDot(
+                        color = FemaleNaturalBgLight,
+                        borderColor = FemaleNaturalBorderLight,
+                        label = if (isGu) "સ્ત્રી" else "Female"
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -484,6 +508,13 @@ fun FamilyTreeScreen(
                             text = if (isGu) "પૂર્વજ" else "Late",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (loggedInUserMember != null) {
+                        LegendDot(
+                            color = RoyalUserGold,
+                            borderColor = Color(0xFF9F7514),
+                            label = if (isGu) "તમે" else "You"
                         )
                     }
                 }
@@ -618,7 +649,8 @@ fun FamilyTreeScreen(
                                 highlightedLineageIds = highlightedLineageIds,
                                 onMemberClick = { tapped -> quickActionMember = tapped },
                                 fillFullWidth = true,
-                                compactTreeNode = false
+                                compactTreeNode = false,
+                                currentUserMemberId = loggedInUserMember?.id
                             )
                         }
                     }
@@ -641,7 +673,8 @@ fun FamilyTreeScreen(
                             },
                             onMemberClick = { tapped -> quickActionMember = tapped },
                             isFullScreen = false,
-                            onToggleFullScreen = { isFullScreenTree = true }
+                            onToggleFullScreen = { isFullScreenTree = true },
+                            currentUserMemberId = loggedInUserMember?.id
                         )
                     }
                 }
@@ -655,7 +688,8 @@ fun FamilyTreeScreen(
                             highlightedLineageIds = highlightedLineageIds,
                             onMemberClick = { tapped -> quickActionMember = tapped },
                             isFullScreen = false,
-                            onToggleFullScreen = { isFullScreenTree = true }
+                            onToggleFullScreen = { isFullScreenTree = true },
+                            currentUserMemberId = loggedInUserMember?.id
                         )
                     }
                 }
@@ -713,7 +747,8 @@ fun FamilyTreeScreen(
                     },
                     onMemberClick = { tapped -> quickActionMember = tapped },
                     isFullScreen = true,
-                    onToggleFullScreen = { isFullScreenTree = false }
+                    onToggleFullScreen = { isFullScreenTree = false },
+                    currentUserMemberId = loggedInUserMember?.id
                 )
             } else {
                 ClassicTopDownVisualTreeCanvas(
@@ -722,7 +757,8 @@ fun FamilyTreeScreen(
                     highlightedLineageIds = highlightedLineageIds,
                     onMemberClick = { tapped -> quickActionMember = tapped },
                     isFullScreen = true,
-                    onToggleFullScreen = { isFullScreenTree = false }
+                    onToggleFullScreen = { isFullScreenTree = false },
+                    currentUserMemberId = loggedInUserMember?.id
                 )
             }
         }
@@ -772,16 +808,27 @@ fun FamilyTreeScreen(
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
+private fun LegendDot(
+    color: Color,
+    label: String,
+    borderColor: Color? = null
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(10.dp)
+                .size(11.dp)
                 .clip(CircleShape)
                 .background(color)
+                .then(
+                    if (borderColor != null) {
+                        Modifier.border(1.5.dp, borderColor, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
         )
         Text(
             text = label,

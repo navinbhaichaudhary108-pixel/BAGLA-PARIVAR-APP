@@ -1,6 +1,8 @@
 package com.example.data
 
 import com.example.domain.CloudPhotoEncoder
+import com.example.domain.MemberIdGenerator
+import com.example.domain.MemberRelationshipNotes
 import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
@@ -201,7 +203,10 @@ class FamilyRepository(
                     snapshot.toObjects(
                         FamilyMember::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
+                    ).map { m ->
+                        val extracted = MemberRelationshipNotes.extractMemberCode(m.contributions)
+                        if (extracted.isNotBlank()) m.copy(memberCode = extracted) else m
+                    }.sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
                 }
                 .catch { error ->
                     handleStreamError(error, expectedUid, path, "members", onMetadata)
@@ -278,7 +283,13 @@ class FamilyRepository(
             put("otherSocialLinks", member.otherSocialLinks.trim().take(300))
             put("profilePhotoUri", CloudPhotoEncoder.encodeForCloudSync(member.profilePhotoUri, maxDimension = 420))
             put("galleryUris", safeGallery)
-            put("contributions", member.contributions.trim().take(600))
+            val effectiveMemberCode = member.memberCode.trim().takeIf { MemberIdGenerator.isValidMemberCode(it) }
+                ?: MemberRelationshipNotes.extractMemberCode(member.contributions)
+            val encodedContributions = MemberRelationshipNotes.embedMemberCode(
+                rawContributions = member.contributions.trim(),
+                memberCode = effectiveMemberCode
+            )
+            put("contributions", encodedContributions.take(600))
             put("healthNotes", member.healthNotes.trim().take(300))
             put("hideSensitiveDates", member.hideSensitiveDates)
             if (allowPrivilegedFields) {
@@ -380,6 +391,62 @@ class FamilyRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (isEdit) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically persists auto-migrated permanent Member IDs (`B-DDMM-XX-001`) into `contributions`
+     * for existing members without modifying any other member fields or violating `firestore.rules`.
+     */
+    suspend fun migrateMemberCodesBatch(
+        scope: FamilyDataScope,
+        migratedMembers: List<FamilyMember>
+    ): Result<Int> {
+        if (migratedMembers.isEmpty()) return Result.success(0)
+        val colRef = scope.rootDoc(db).collection("members")
+        return try {
+            requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
+            val validBatch = migratedMembers.filter {
+                it.id.isNotBlank() && MemberIdGenerator.isValidMemberCode(it.memberCode)
+            }.take(400)
+            if (validBatch.isEmpty()) return Result.success(0)
+
+            try {
+                val batch = db.batch()
+                validBatch.forEach { m ->
+                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
+                    batch.update(
+                        colRef.document(m.id),
+                        mapOf(
+                            "contributions" to encoded,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                validBatch.forEach { m ->
+                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
+                    rest.patchDocument(
+                        documentPath = "${scope.rootPath()}/members/${m.id}",
+                        fields = mapOf(
+                            "contributions" to encoded,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ),
+                        mergeFields = true
+                    )
+                }
+            }
+            Result.success(validBatch.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "${scope.rootPath()}/members")
             Result.failure(e)
         }
     }

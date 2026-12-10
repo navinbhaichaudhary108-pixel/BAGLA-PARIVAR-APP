@@ -369,6 +369,7 @@ class FirestoreRestFallbackClient(
         memberRole = f.str("memberRole", "FAMILY_MEMBER"),
         hideSensitiveDates = f.bool("hideSensitiveDates", false),
         approvalStatus = f.str("approvalStatus", "APPROVED"),
+        memberCode = com.example.domain.MemberRelationshipNotes.extractMemberCode(f.str("contributions")),
         createdAt = f.ts("createdAt"),
         updatedAt = f.ts("updatedAt")
     )

@@ -97,7 +97,10 @@ class LocalFamilyStore(context: Context) {
                         healthNotes = obj.optString("healthNotes"),
                         memberRole = obj.optString("memberRole", "FAMILY_MEMBER"),
                         hideSensitiveDates = obj.optBoolean("hideSensitiveDates", false),
-                        approvalStatus = obj.optString("approvalStatus", "APPROVED")
+                        approvalStatus = obj.optString("approvalStatus", "APPROVED"),
+                        memberCode = obj.optString("memberCode").ifBlank {
+                            com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
+                        }
                     )
                 )
             }
@@ -162,6 +165,7 @@ class LocalFamilyStore(context: Context) {
                     put("memberRole", m.memberRole)
                     put("hideSensitiveDates", m.hideSensitiveDates)
                     put("approvalStatus", m.approvalStatus)
+                    put("memberCode", m.memberCode)
                 }
             )
         }
@@ -368,6 +372,7 @@ class LocalFamilyStore(context: Context) {
                 members.forEach { m ->
                     put(
                         JSONObject().apply {
+                            put("memberCode", m.memberCode)
                             put("fullName", m.fullName)
                             put("gujaratiName", m.gujaratiName)
                             put("branchName", m.branchName)

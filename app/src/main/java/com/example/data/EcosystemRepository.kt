@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.domain.BusinessLocationHelper
 import com.example.domain.CloudPhotoEncoder
 import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
@@ -92,6 +93,21 @@ class EcosystemRepository(
                         )
                     )
                     snap.toObjects(FamilyBusiness::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .map { raw ->
+                            val parsedCoords = if (BusinessLocationHelper.isValidCoordinates(raw.lat, raw.lng)) {
+                                raw.lat!! to raw.lng!!
+                            } else {
+                                BusinessLocationHelper.parseCoordinatesFromInput(raw.mapsUrl)
+                            }
+                            val parsedOwnerUid = raw.createdByUserId.ifBlank {
+                                BusinessLocationHelper.extractOwnerUidFromWebsite(raw.website)
+                            }
+                            raw.copy(
+                                lat = parsedCoords?.first ?: raw.lat,
+                                lng = parsedCoords?.second ?: raw.lng,
+                                createdByUserId = parsedOwnerUid
+                            )
+                        }
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
                 }
                 .catch { e -> handleStreamError(e, expectedUid, path, "businesses", onMetadata); throw e }
@@ -114,9 +130,18 @@ class EcosystemRepository(
             put("whatsappNumber", business.whatsappNumber.trim().take(30))
             put("address", business.address.trim().take(260))
             put("city", business.city.trim().take(80))
-            put("mapsUrl", business.mapsUrl.trim().take(300))
+            val resolvedMapsUrl = when {
+                BusinessLocationHelper.isValidCoordinates(business.lat, business.lng) ->
+                    BusinessLocationHelper.buildGoogleMapsCoordinateUrl(business.lat!!, business.lng!!)
+                else -> business.mapsUrl.trim()
+            }.take(300)
+            put("mapsUrl", resolvedMapsUrl)
             put("openingHours", business.openingHours.trim().take(120))
-            put("website", business.website.trim().take(240))
+            val encodedWebsite = BusinessLocationHelper.encodeOwnerUidInWebsite(
+                existingWebsite = business.website,
+                ownerUid = business.createdByUserId
+            ).take(240)
+            put("website", encodedWebsite)
             put("familyDiscount", business.familyDiscount.trim().take(120))
             put("logoUri", CloudPhotoEncoder.encodeForCloudSync(business.logoUri, maxDimension = 360))
             put("verified", business.verified)

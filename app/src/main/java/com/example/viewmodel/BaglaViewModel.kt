@@ -29,6 +29,7 @@ import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
 import com.example.domain.FamilyLineageEngine
+import com.example.domain.MemberIdGenerator
 import com.example.firebase.formatFirestoreError
 import com.example.firebase.isOfflineOrUnavailable
 import com.example.sync.GlobalBaglaSyncService
@@ -85,8 +86,17 @@ class BaglaViewModel(
         _statusBanner.value = formatFirestoreError(err)
     }
 
+    private val migratedMemberIdsAttempted = mutableSetOf<String>()
+
     val userProfileState: StateFlow<UiState<UserProfile?>> = syncService.userProfileState
     val membersState: StateFlow<UiState<List<FamilyMember>>> = syncService.membersState
+        .map { state ->
+            when (state) {
+                is UiState.Success -> UiState.Success(MemberIdGenerator.migrateMissingMemberCodes(state.data).first)
+                else -> state
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), syncService.membersState.value)
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> = syncService.familyProfilesState
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = syncService.activityLogsState
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> = syncService.eventsState
@@ -196,6 +206,20 @@ class BaglaViewModel(
                 val pref = (state as? UiState.Success)?.data?.preferredLanguage
                 if (pref != null) {
                     _language.value = AppLanguage.fromCode(pref)
+                }
+            }
+        }
+        // Automatically migrate existing cloud members lacking a permanent B-DDMM-XX-001 ID
+        viewModelScope.launch {
+            syncService.membersState.collect { state ->
+                val rawMembers = (state as? UiState.Success)?.data.orEmpty()
+                if (rawMembers.isEmpty() || !canEditSharedData()) return@collect
+                val (_, newlyMigrated) = MemberIdGenerator.migrateMissingMemberCodes(rawMembers)
+                val pendingToPersist = newlyMigrated.filter {
+                    it.id.isNotBlank() && migratedMemberIdsAttempted.add(it.id)
+                }
+                if (pendingToPersist.isNotEmpty()) {
+                    familyRepository.migrateMemberCodesBatch(currentScope(), pendingToPersist)
                 }
             }
         }
@@ -349,9 +373,12 @@ class BaglaViewModel(
             val scope = currentScope()
             val currentList = (membersState.value as? UiState.Success)?.data.orEmpty()
             val (autoGen, autoBranch) = FamilyLineageEngine.previewForCandidate(member, currentList)
-            val normalizedMember = member.copy(
-                generation = autoGen,
-                branchName = autoBranch
+            val normalizedMember = MemberIdGenerator.assignPermanentCodeIfMissing(
+                member = member.copy(
+                    generation = autoGen,
+                    branchName = autoBranch
+                ),
+                existingMembers = currentList
             )
 
             val predictedId = member.id.ifBlank { "__new_candidate__" }

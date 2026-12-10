@@ -180,7 +180,8 @@ fun HorizontalBranchFlowCanvas(
     onMemberClick: (FamilyMember) -> Unit,
     isFullScreen: Boolean,
     onToggleFullScreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentUserMemberId: String? = null
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var scale by remember { mutableFloatStateOf(0.95f) }
@@ -217,7 +218,8 @@ fun HorizontalBranchFlowCanvas(
                         highlightedLineageIds = highlightedLineageIds,
                         collapsedUnitIds = collapsedUnitIds,
                         onToggleCollapse = onToggleCollapse,
-                        onMemberClick = onMemberClick
+                        onMemberClick = onMemberClick,
+                        currentUserMemberId = currentUserMemberId
                     )
                 }
             }
@@ -262,7 +264,8 @@ private fun HorizontalCoupleNodeBranch(
     highlightedLineageIds: Set<String>,
     collapsedUnitIds: Set<String>,
     onToggleCollapse: (String) -> Unit,
-    onMemberClick: (FamilyMember) -> Unit
+    onMemberClick: (FamilyMember) -> Unit,
+    currentUserMemberId: String? = null
 ) {
     val hasChildren = unit.children.isNotEmpty()
     val isCollapsed = unit.id in collapsedUnitIds
@@ -275,7 +278,8 @@ private fun HorizontalCoupleNodeBranch(
             language = language,
             highlightedLineageIds = highlightedLineageIds,
             onMemberClick = onMemberClick,
-            compactTreeNode = true
+            compactTreeNode = true,
+            currentUserMemberId = currentUserMemberId
         )
 
         if (hasChildren) {
@@ -381,7 +385,8 @@ private fun HorizontalCoupleNodeBranch(
                                 highlightedLineageIds = highlightedLineageIds,
                                 collapsedUnitIds = collapsedUnitIds,
                                 onToggleCollapse = onToggleCollapse,
-                                onMemberClick = onMemberClick
+                                onMemberClick = onMemberClick,
+                                currentUserMemberId = currentUserMemberId
                             )
                         }
                     }
@@ -405,7 +410,8 @@ fun ClassicTopDownVisualTreeCanvas(
     onMemberClick: (FamilyMember) -> Unit,
     isFullScreen: Boolean,
     onToggleFullScreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentUserMemberId: String? = null
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var scale by remember { mutableFloatStateOf(0.82f) }
@@ -470,7 +476,8 @@ fun ClassicTopDownVisualTreeCanvas(
                         unit = root,
                         language = language,
                         highlightedLineageIds = highlightedLineageIds,
-                        onMemberClick = onMemberClick
+                        onMemberClick = onMemberClick,
+                        currentUserMemberId = currentUserMemberId
                     )
                 }
             }
@@ -521,7 +528,8 @@ private fun TopDownTreeNodeSubtree(
     unit: TreeCoupleUnit,
     language: AppLanguage,
     highlightedLineageIds: Set<String>,
-    onMemberClick: (FamilyMember) -> Unit
+    onMemberClick: (FamilyMember) -> Unit,
+    currentUserMemberId: String? = null
 ) {
     val isUnitHighlighted = unit.containsAny(highlightedLineageIds)
     val normalLineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
@@ -599,7 +607,8 @@ private fun TopDownTreeNodeSubtree(
                 language = language,
                 highlightedLineageIds = highlightedLineageIds,
                 onMemberClick = onMemberClick,
-                compactTreeNode = true
+                compactTreeNode = true,
+                currentUserMemberId = currentUserMemberId
             )
             // Children 1..N: Recursive Child Subtrees
             unit.children.forEach { child ->
@@ -607,7 +616,8 @@ private fun TopDownTreeNodeSubtree(
                     unit = child,
                     language = language,
                     highlightedLineageIds = highlightedLineageIds,
-                    onMemberClick = onMemberClick
+                    onMemberClick = onMemberClick,
+                    currentUserMemberId = currentUserMemberId
                 )
             }
         }

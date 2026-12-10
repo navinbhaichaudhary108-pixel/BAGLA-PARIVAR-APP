@@ -83,6 +83,7 @@ import com.example.data.FamilyMember
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.FamilyLineageEngine
+import com.example.domain.MemberIdGenerator
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.LocationPinOnDarkAccent
 import com.example.ui.components.MapPinIcon
@@ -119,6 +120,9 @@ fun MemberProfileScreen(
     val spouse = lineage.spouse
     val age = remember(member.birthDate, member.deathDate) {
         FamilyInsightsHelper.calculateAge(member.birthDate, member.deathDate)
+    }
+    val resolvedMemberCode = remember(member, allMembers) {
+        MemberIdGenerator.resolveDisplayCode(member, allMembers)
     }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -291,6 +295,7 @@ fun MemberProfileScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                HeaderPill("ID: $resolvedMemberCode")
                                 HeaderPill(member.branchName.ifBlank { "મુખ્ય શાખા" })
                                 HeaderPill(if (isGu) "પેઢી ${lineage.calculatedGeneration}" else "Gen ${lineage.calculatedGeneration}")
                                 if (member.bloodGroup != "UNKNOWN") {
@@ -406,6 +411,11 @@ fun MemberProfileScreen(
                 title = if (isGu) "૧. વ્યક્તિગત માહિતી" else "1. Personal Information",
                 icon = Icons.Outlined.Person
             ) {
+                ProfileRow(
+                    if (isGu) "પરિવાર ઓળખ ID" else "Member ID",
+                    resolvedMemberCode,
+                    highlightColor = MaterialTheme.colorScheme.primary
+                )
                 ProfileRow(if (isGu) "જાતિ" else "Gender", member.gender)
                 ProfileRow(if (isGu) "જન્મ તારીખ" else "Date of Birth", member.birthDate.ifBlank { naText })
                 if (member.isDeceased) {
@@ -442,6 +452,16 @@ fun MemberProfileScreen(
                 ProfileRow(if (isGu) "ઓટોમેટિક શાખા" else "Auto Branch", lineage.calculatedBranch)
                 ProfileRow(if (isGu) "ઓટોમેટિક પેઢી" else "Auto Generation", "${lineage.calculatedGeneration}")
                 Spacer(Modifier.height(6.dp))
+                val parsedRel = remember(member.contributions) {
+                    com.example.domain.MemberRelationshipNotes.parse(member.contributions)
+                }
+                val extRel = parsedRel.second
+                val byId = remember(allMembers) { allMembers.associateBy { it.id } }
+                val elderBrotherMember = byId[extRel.elderBrotherId]
+                val youngerBrotherMember = byId[extRel.youngerBrotherId]
+                val elderSisterMember = byId[extRel.elderSisterId]
+                val youngerSisterMember = byId[extRel.youngerSisterId]
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -464,7 +484,37 @@ fun MemberProfileScreen(
                             onClick = { onOpenMember(it.id) }
                         )
                     }
-                    lineage.siblings.forEach { sib ->
+                    elderBrotherMember?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "મોટો ભાઈ" else "Elder Brother"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    youngerBrotherMember?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "નાનો ભાઈ" else "Younger Brother"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    elderSisterMember?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "મોટી બેન" else "Elder Sister"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    youngerSisterMember?.let {
+                        RelativeChip(
+                            label = "${if (isGu) "નાની બેન" else "Younger Sister"}: ${it.displayName(language)}",
+                            onClick = { onOpenMember(it.id) }
+                        )
+                    }
+                    val explicitSiblingIds = setOf(
+                        extRel.elderBrotherId,
+                        extRel.youngerBrotherId,
+                        extRel.elderSisterId,
+                        extRel.youngerSisterId
+                    )
+                    lineage.siblings.filter { it.id !in explicitSiblingIds }.forEach { sib ->
                         val role = if (sib.gender == "FEMALE") (if (isGu) "બહેન" else "Sister") else (if (isGu) "ભાઈ" else "Brother")
                         RelativeChip(
                             label = "$role: ${sib.displayName(language)}",
@@ -479,9 +529,27 @@ fun MemberProfileScreen(
                         )
                     }
                 }
-                if (father == null && mother == null && spouse == null && lineage.siblings.isEmpty() && lineage.children.isEmpty()) {
+                if (spouse == null && extRel.spouseManualName.isNotBlank()) {
+                    ProfileRow(if (isGu) "જીવનસાથી" else "Spouse", extRel.spouseManualName)
+                }
+                if (elderBrotherMember == null && extRel.elderBrotherName.isNotBlank()) {
+                    ProfileRow(if (isGu) "મોટો ભાઈ" else "Elder Brother", extRel.elderBrotherName)
+                }
+                if (youngerBrotherMember == null && extRel.youngerBrotherName.isNotBlank()) {
+                    ProfileRow(if (isGu) "નાનો ભાઈ" else "Younger Brother", extRel.youngerBrotherName)
+                }
+                if (elderSisterMember == null && extRel.elderSisterName.isNotBlank()) {
+                    ProfileRow(if (isGu) "મોટી બેન" else "Elder Sister", extRel.elderSisterName)
+                }
+                if (youngerSisterMember == null && extRel.youngerSisterName.isNotBlank()) {
+                    ProfileRow(if (isGu) "નાની બેન" else "Younger Sister", extRel.youngerSisterName)
+                }
+                val hasAnyRel = father != null || mother != null || spouse != null ||
+                    lineage.siblings.isNotEmpty() || lineage.children.isNotEmpty() || !extRel.isEmpty() ||
+                    member.fatherName.isNotBlank() || member.motherName.isNotBlank()
+                if (!hasAnyRel) {
                     Text(
-                        text = if (isGu) "હજી કોઈ સંબંધ લિંક નથી. Edit પ્રોફાઇલમાંથી પિતા/માતા/જીવનસાથી પસંદ કરો." else "No linked relatives yet. Edit profile to link father/mother/spouse.",
+                        text = if (isGu) "હજી કોઈ સંબંધ લિંક નથી. Edit પ્રોફાઇલમાંથી પિતા/માતા/જીવનસાથી/ભાઈ-બેન પસંદ કરો." else "No linked relatives yet. Edit profile to link father/mother/spouse/siblings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -495,8 +563,15 @@ fun MemberProfileScreen(
                 title = if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location",
                 icon = Icons.Outlined.Home
             ) {
-                LocationProfileRow(if (isGu) "મૂળ ગામ" else "Village", member.village.ifBlank { naText }, showPin = member.village.isNotBlank())
-                LocationProfileRow(if (isGu) "શહેર" else "City", member.city.ifBlank { naText }, showPin = member.city.isNotBlank())
+                val mergedVillageCity = listOf(member.village.trim(), member.city.trim())
+                    .filter { it.isNotBlank() }
+                    .distinctBy { it.lowercase() }
+                    .joinToString(", ")
+                LocationProfileRow(
+                    if (isGu) "ગામ / શહેર" else "Village / City",
+                    mergedVillageCity.ifBlank { naText },
+                    showPin = mergedVillageCity.isNotBlank()
+                )
                 ProfileRow(if (isGu) "તાલુકો" else "Taluka", member.taluka.ifBlank { naText })
                 ProfileRow(if (isGu) "જિલ્લો" else "District", member.district.ifBlank { naText })
                 ProfileRow(if (isGu) "રાજ્ય / દેશ" else "State / Country", listOf(member.state, member.country).filter { it.isNotBlank() }.joinToString(", ").ifBlank { naText })
@@ -678,7 +753,8 @@ fun MemberProfileScreen(
                 title = if (isGu) "૧૦. પરિવાર યોગદાન અને આરોગ્ય નોંધ" else "10. Family Contributions & Health Notes",
                 icon = Icons.Outlined.FavoriteBorder
             ) {
-                ProfileRow(if (isGu) "પરિવાર યોગદાન" else "Contributions", member.contributions.ifBlank { naText })
+                val plainContributions = com.example.domain.MemberRelationshipNotes.extractPlainContributions(member.contributions)
+                ProfileRow(if (isGu) "પરિવાર યોગદાન" else "Contributions", plainContributions.ifBlank { naText })
                 ProfileRow(if (isGu) "આરોગ્ય નોંધ" else "Health Notes", member.healthNotes.ifBlank { naText })
             }
         }

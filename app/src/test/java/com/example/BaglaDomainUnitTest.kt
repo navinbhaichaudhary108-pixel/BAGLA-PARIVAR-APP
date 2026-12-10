@@ -462,6 +462,305 @@ class BaglaDomainUnitTest {
         assertTrue(com.example.domain.GitHubReleaseFetcher.isTrustedGitHubDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/app.apk"))
         assertFalse(com.example.domain.GitHubReleaseFetcher.isTrustedGitHubDownloadUrl("http://github.com/navin/bagla/app.apk"))
         assertFalse(com.example.domain.GitHubReleaseFetcher.isTrustedGitHubDownloadUrl("https://evil.com/fake.apk"))
+
+        // Gujarati -> English live transliteration tests
+        assertEquals("Navinbhai", com.example.domain.GujaratiTransliterator.transliterateToEnglish("નવીનભાઈ"))
+        assertEquals("Kanabhai Chaudhary", com.example.domain.GujaratiTransliterator.transliterateToEnglish("કાનાભાઈ ચૌધરી"))
+        assertEquals("Gitaben", com.example.domain.GujaratiTransliterator.transliterateToEnglish("ગીતાબેન"))
+        assertEquals("Rameshbhai Patel", com.example.domain.GujaratiTransliterator.transliterateToEnglish("રમેશભાઈ પટેલ"))
+
+        // Extended relationships metadata round-trip codec
+        val meta = com.example.domain.ExtendedRelationshipsMeta(
+            spouseManualName = "ગીતાબેન",
+            elderBrotherId = "m_eb_1",
+            youngerBrotherName = "રાજુભાઈ",
+            elderSisterName = "કવિતાબેન",
+            youngerSisterId = "m_ys_2"
+        )
+        val encoded = com.example.domain.MemberRelationshipNotes.encode("સમાજ સેવા", meta)
+        val (plain, decoded) = com.example.domain.MemberRelationshipNotes.parse(encoded)
+        assertEquals("સમાજ સેવા", plain)
+        assertEquals("ગીતાબેન", decoded.spouseManualName)
+        assertEquals("m_eb_1", decoded.elderBrotherId)
+        assertEquals("રાજુભાઈ", decoded.youngerBrotherName)
+        assertEquals("કવિતાબેન", decoded.elderSisterName)
+        assertEquals("m_ys_2", decoded.youngerSisterId)
+    }
+
+    @Test
+    fun sarthiTextSanitizer_stripsMarkdownAndPreparesTtsAndFollowUps() {
+        val rawMarkdown = """
+            ### **પરિવારના બ્લડ દાતા**
+            ---
+            - **નવીનભાઈ** (`O+`) _પાલનપુર_
+            * **કાનાભાઈ** - `B+`
+            ```text
+            જય શ્રી કૃષ્ણ
+            ```
+        """.trimIndent()
+
+        val display = com.example.domain.SarthiTextSanitizer.sanitizeForDisplay(rawMarkdown)
+        assertFalse("Display must not contain *", display.contains("*"))
+        assertFalse("Display must not contain #", display.contains("#"))
+        assertFalse("Display must not contain `", display.contains("`"))
+        assertFalse("Display must not contain _", display.contains("_"))
+        assertTrue("Headings should end with colon", display.contains("પરિવારના બ્લડ દાતા:"))
+        assertTrue("Dash/star bullets should become round dots", display.contains("• નવીનભાઈ (O+) પાલનપુર"))
+        assertTrue("Clean Gujarati text preserved", display.contains("જય શ્રી કૃષ્ણ"))
+
+        val tts = com.example.domain.SarthiTextSanitizer.sanitizeForTts("જય શ્રી કૃષ્ણ! 🌳 • નવીનભાઈ — પાલનપુર")
+        assertFalse("TTS must not contain bullet dot", tts.contains("•"))
+        assertFalse("TTS must not contain emoji", tts.contains("🌳"))
+        assertFalse("TTS must not contain em-dash", tts.contains("—"))
+        assertTrue("TTS keeps Gujarati prose", tts.contains("જય શ્રી કૃષ્ણ"))
+
+        assertTrue(
+            com.example.domain.SarthiTextSanitizer.isDraftableMessage(
+                "લગ્ન આમંત્રણ સંદેશ લખી આપો",
+                "જય શ્રી કૃષ્ણ..."
+            )
+        )
+        assertFalse(
+            com.example.domain.SarthiTextSanitizer.isDraftableMessage(
+                "O+ બ્લડ ગ્રુપ દાતા શોધો",
+                "પરિવારના O+ દાતા નીચે મુજબ છે."
+            )
+        )
+
+        val memberChips = com.example.domain.SarthiTextSanitizer.buildFollowUpChips(
+            userPrompt = "O+ બ્લડ ગ્રુપ દાતા શોધો",
+            replyText = "દાતા મળી ગયા",
+            hasMembers = true,
+            hasBusinesses = false,
+            isDraft = false,
+            language = AppLanguage.GUJARATI
+        )
+        assertEquals(3, memberChips.size)
+        assertTrue(memberChips.any { it.contains("વંશવૃક્ષમાં જુઓ") })
+
+        val draftChips = com.example.domain.SarthiTextSanitizer.buildFollowUpChips(
+            userPrompt = "લગ્ન આમંત્રણ સંદેશ",
+            replyText = "જય શ્રી કૃષ્ણ",
+            hasMembers = false,
+            hasBusinesses = false,
+            isDraft = true,
+            language = AppLanguage.GUJARATI
+        )
+        assertEquals(3, draftChips.size)
+        assertTrue(draftChips.contains("સંદેશ ટૂંકો કરો"))
+    }
+
+    @Test
+    fun familyTree_deceasedPrefixAndLoggedInUserMatch() {
+        val deceased = FamilyMember(
+            id = "d1",
+            fullName = "Jagshibhai Govdabhai Patel",
+            gujaratiName = "જગશીભાઈ ગોવદાભાઈ પટેલ",
+            deathDate = "2019-04-12"
+        )
+        assertEquals(
+            "સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ",
+            deceased.respectfulDisplayName(AppLanguage.GUJARATI)
+        )
+        assertEquals(
+            "સ્વ. Jagshibhai Govdabhai Patel",
+            deceased.respectfulDisplayName(AppLanguage.ENGLISH)
+        )
+
+        val alreadyPrefixed = deceased.copy(gujaratiName = "સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ")
+        assertEquals(
+            "સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ",
+            alreadyPrefixed.respectfulDisplayName(AppLanguage.GUJARATI)
+        )
+
+        val living = FamilyMember(
+            id = "l1",
+            fullName = "Navinbhai Kanabhai Chaudhary",
+            gujaratiName = "નવીનભાઈ કાનાભાઈ ચૌધરી",
+            email = "navin@example.com"
+        )
+        assertEquals("નવીનભાઈ કાનાભાઈ ચૌધરી", living.respectfulDisplayName(AppLanguage.GUJARATI))
+
+        val family = listOf(deceased, living)
+        assertEquals(
+            "l1",
+            com.example.domain.FamilyTreeGraphBuilder.findLoggedInUserMember(
+                members = family,
+                currentUserEmail = "NAVIN@example.com",
+                currentUserName = ""
+            )?.id
+        )
+        assertEquals(
+            "l1",
+            com.example.domain.FamilyTreeGraphBuilder.findLoggedInUserMember(
+                members = family,
+                currentUserEmail = "",
+                currentUserName = "Navin Chaudhary"
+            )?.id
+        )
+        assertNull(
+            com.example.domain.FamilyTreeGraphBuilder.findLoggedInUserMember(
+                members = family,
+                currentUserEmail = "stranger@example.com",
+                currentUserName = "Unknown Person"
+            )
+        )
+    }
+
+    @Test
+    fun businessLocationHelper_mapUrlsOwnerPermissionsAndDirectoryPills() {
+        val parsedAt = com.example.domain.BusinessLocationHelper.parseCoordinatesFromInput(
+            "https://www.google.com/maps/place/Test/@23.022505,72.571362,17z"
+        )
+        assertNotNull(parsedAt)
+        assertEquals(23.022505, parsedAt!!.first, 0.0001)
+        assertEquals(72.571362, parsedAt.second, 0.0001)
+
+        val bizWithCoords = com.example.data.FamilyBusiness(
+            id = "b1",
+            businessName = "બગલા એગ્રો સેન્ટર",
+            ownerName = "નવીનભાઈ ચૌધરી",
+            category = "ખેતી અને એગ્રો",
+            city = "India",
+            address = "રાણેસરી રોડ, પાલનપુર, India",
+            lat = 24.1724,
+            lng = 72.4346,
+            createdByUserId = "uid_owner_1"
+        )
+
+        assertEquals(
+            "https://www.google.com/maps/search/?api=1&query=24.172400,72.434600",
+            com.example.domain.BusinessLocationHelper.resolveShopMapUrl(bizWithCoords)
+        )
+
+        val cleanLoc = com.example.domain.BusinessLocationHelper.formatCleanShopLocation(bizWithCoords)
+        assertFalse("Clean location should never show bare India", cleanLoc.equals("India", ignoreCase = true))
+        assertTrue(cleanLoc.contains("પાલનપુર"))
+
+        // Owner & Super Admin permissions
+        assertTrue(
+            com.example.domain.BusinessLocationHelper.canManageBusiness(
+                business = bizWithCoords,
+                currentUserId = "uid_owner_1",
+                currentUserName = "Navin",
+                currentUserRole = com.example.data.UserRole.FAMILY_MEMBER,
+                isSuperAdmin = false
+            )
+        )
+        assertTrue(
+            com.example.domain.BusinessLocationHelper.canManageBusiness(
+                business = bizWithCoords,
+                currentUserId = "uid_admin",
+                currentUserName = "Admin",
+                currentUserRole = com.example.data.UserRole.SUPER_ADMIN,
+                isSuperAdmin = true
+            )
+        )
+        assertFalse(
+            com.example.domain.BusinessLocationHelper.canManageBusiness(
+                business = bizWithCoords,
+                currentUserId = "uid_viewer_2",
+                currentUserName = "Other Viewer",
+                currentUserRole = com.example.data.UserRole.FAMILY_MEMBER,
+                isSuperAdmin = false
+            )
+        )
+
+        // Owner UID encode/extract round-trip
+        val encoded = com.example.domain.BusinessLocationHelper.encodeOwnerUidInWebsite("", "uid_owner_1")
+        assertEquals("uid_owner_1", com.example.domain.BusinessLocationHelper.extractOwnerUidFromWebsite(encoded))
+
+        // Clean Directory Professional occupation pill (no duplicate occupation)
+        val forestGuard = FamilyMember(
+            id = "m_fg",
+            fullName = "Navinbhai Kanabhai Chaudhary",
+            gujaratiName = "નવીનભાઈ કાનાભાઈ ચૌધરી",
+            profession = "વનરક્ષક",
+            businessName = "વનરક્ષક",
+            city = "જૂનાગઢ"
+        )
+        val pill = com.example.domain.BusinessLocationHelper.buildDirectoryOccupationPill(forestGuard)
+        assertEquals("🌲 વનરક્ષક • જૂનાગઢ", pill)
+
+        val visitingText = com.example.domain.BusinessLocationHelper.buildVisitingCardShareText(
+            bizWithCoords,
+            AppLanguage.GUJARATI
+        )
+        assertTrue(visitingText.contains("24.172400,72.434600"))
+        assertTrue(visitingText.contains("બગલા એગ્રો સેન્ટર"))
+    }
+
+    @Test
+    fun memberIdGenerator_exactFormatPermanenceAndAutoMigration() {
+        val father = FamilyMember(
+            id = "m_father",
+            fullName = "Kanabhai Patel",
+            gujaratiName = "કાનાભાઈ પટેલ",
+            birthDate = ""
+        )
+        val navin = FamilyMember(
+            id = "m_navin",
+            fullName = "Navin Chaudhary",
+            gujaratiName = "નવીન ચૌધરી",
+            fatherId = "m_father",
+            birthDate = "1995-08-15"
+        )
+        val gita = FamilyMember(
+            id = "m_gita",
+            fullName = "Gita",
+            gujaratiName = "ગીતાબેન",
+            fatherName = "Lalji",
+            birthDate = ""
+        )
+        val solo = FamilyMember(
+            id = "m_solo",
+            fullName = "",
+            gujaratiName = "નવીનભાઈ",
+            birthDate = "15/08/1995"
+        )
+
+        // Exact format checks
+        assertEquals("B-1508-NK-001", com.example.domain.MemberIdGenerator.generateMemberCode(navin, listOf(father, navin), 1))
+        assertEquals("B-0000-GL-002", com.example.domain.MemberIdGenerator.generateMemberCode(gita, listOf(gita), 2))
+        assertEquals("B-1508-NX-003", com.example.domain.MemberIdGenerator.generateMemberCode(solo, listOf(solo), 3))
+
+        // Auto-migration assigns unique sequential IDs and preserves any already-valid permanent ID
+        val existingWithId = navin.copy(memberCode = "B-1508-NK-001")
+        val (migratedAll, newlyMigrated) = com.example.domain.MemberIdGenerator.migrateMissingMemberCodes(
+            listOf(existingWithId, gita, solo)
+        )
+        assertEquals(2, newlyMigrated.size)
+        val byId = migratedAll.associateBy { it.id }
+        assertEquals("B-1508-NK-001", byId.getValue("m_navin").memberCode)
+        assertEquals("B-0000-GL-002", byId.getValue("m_gita").memberCode)
+        assertEquals("B-1508-NX-003", byId.getValue("m_solo").memberCode)
+
+        // Permanence on edits: editing DOB/name does NOT regenerate an existing permanent ID
+        val editedNavin = existingWithId.copy(phone = "9876500000", birthDate = "1995-09-20", memberCode = "")
+        val preserved = com.example.domain.MemberIdGenerator.assignPermanentCodeIfMissing(editedNavin, migratedAll)
+        assertEquals("B-1508-NK-001", preserved.memberCode)
+
+        // New member gets next sequential serial (004)
+        val newChild = FamilyMember(id = "", fullName = "Aarav", fatherId = "m_navin", birthDate = "2020-01-05")
+        val assignedNew = com.example.domain.MemberIdGenerator.assignPermanentCodeIfMissing(newChild, migratedAll)
+        assertEquals("B-0501-AN-004", assignedNew.memberCode)
+
+        // [MID] tag codec round-trip keeps plain contributions and [REL] metadata completely clean
+        val relEncoded = com.example.domain.MemberRelationshipNotes.encode(
+            "Family volunteer",
+            com.example.domain.ExtendedRelationshipsMeta(elderBrotherName = "Rameshbhai")
+        )
+        val withMid = com.example.domain.MemberRelationshipNotes.embedMemberCode(relEncoded, "B-1508-NK-001")
+        assertEquals("B-1508-NK-001", com.example.domain.MemberRelationshipNotes.extractMemberCode(withMid))
+        val (plainAfter, metaAfter) = com.example.domain.MemberRelationshipNotes.parse(withMid)
+        assertEquals("Family volunteer", plainAfter)
+        assertEquals("Rameshbhai", metaAfter.elderBrotherName)
+
+        // Safe QR payload includes personalized B-DDMM-XX-NNN ID
+        val qr = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(existingWithId)
+        assertTrue(qr.contains("ID: B-1508-NK-001"))
     }
 }
+
+
 

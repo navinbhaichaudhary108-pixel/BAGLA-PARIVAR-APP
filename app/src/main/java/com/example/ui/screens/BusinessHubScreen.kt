@@ -1,13 +1,14 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,27 +27,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BusinessCenter
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,33 +58,51 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.data.AppLanguage
 import com.example.data.CUSTOM_BUSINESS_CATEGORY_OPTION
 import com.example.data.DEFAULT_SELECTABLE_BUSINESS_CATEGORIES
 import com.example.data.FamilyBusiness
 import com.example.data.FamilyMember
+import com.example.data.UserRole
+import com.example.domain.BusinessLocationHelper
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.CurrentLocationHelper
+import com.example.domain.CurrentLocationResult
+import com.example.ui.components.BusinessVisitingCardModal
+import com.example.ui.components.DirectoryProfessionalCard
+import com.example.ui.components.ExecutiveBusinessCard
 import com.example.ui.components.LocationPinAccentColor
-import com.example.ui.components.LocationPinLabel
 import com.example.ui.components.PinCodeAutoFillField
+import com.example.ui.components.ShopInteractiveMapPickerDialog
+import com.example.ui.theme.BrightGold
+import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.SaffronGold
+import com.example.ui.theme.WarmGoldContainer
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
- * Tab 4: Family Business Hub (પરિવાર બિઝનેસ હબ)
- * Supports 30 essential Gujarati + English categories, Custom Category creation & Firestore auto-sync,
- * searchable category selectors, Verified badge, Family Discounts, Recommendations,
- * Digital Visiting Card share, Call + WhatsApp + Google Maps, and member-linked businesses.
+ * Tab 4: Executive Bagla Parivar Business Directory (બગલા પરિવાર બિઝનેસ ડિરેક્ટરી)
+ * - Royal header bar with "+ બિઝનેસ ઉમેરો"
+ * - Search + City Filter Dropdown (શહેર મુજબ) + Category Filter (શ્રેણી મુજબ)
+ * - 3-mode Exact Shop Map Location Picker (GPS / Interactive Map Pin / Google Maps Link)
+ * - Owner / Super Admin gated Edit & Delete
+ * - Royal Maroon-and-Gold Digital Visiting Card Modal with WhatsApp share & copy
+ * - Clean Directory Professionals cards without duplicate occupation labels
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BusinessHubScreen(
     language: AppLanguage,
@@ -93,17 +110,25 @@ fun BusinessHubScreen(
     members: List<FamilyMember>,
     onSaveBusiness: (FamilyBusiness, () -> Unit) -> Unit,
     onRecommendBusiness: (FamilyBusiness) -> Unit,
-    onDeleteBusiness: (String) -> Unit
+    onDeleteBusiness: (String) -> Unit,
+    currentUserId: String = "",
+    currentUserName: String = "",
+    currentUserRole: UserRole = UserRole.FAMILY_MEMBER,
+    isAdmin: Boolean = false
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var selectedCity by remember { mutableStateOf<String?>(null) }
+    var showCityMenu by remember { mutableStateOf(false) }
     var showDirectoryCategoryPicker by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
+    var visitingCardBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
+    var pendingDeleteBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
 
-    // Custom categories synced from Firestore businesses (auto-available for all family members!)
+    // Custom categories synced from Firestore businesses
     val firestoreCustomCategories = remember(businesses) {
         businesses
             .map { it.category.trim() }
@@ -120,21 +145,52 @@ fun BusinessHubScreen(
         DEFAULT_SELECTABLE_BUSINESS_CATEGORIES + firestoreCustomCategories
     }
 
-    val filteredBusinesses = remember(businesses, searchQuery, selectedCategory) {
+    // Unique City / Village options across Businesses + Directory Professionals (excluding generic "India")
+    val availableCities = remember(businesses, members) {
+        val raw = businesses.map { it.city.trim() } +
+            members.map { it.city.trim().ifBlank { it.village.trim() } }
+        raw.filter { c ->
+            c.isNotBlank() &&
+                !c.equals("India", ignoreCase = true) &&
+                !c.equals("ભારત", ignoreCase = true)
+        }
+            .distinctBy { it.lowercase() }
+            .sorted()
+    }
+
+    // Match owner avatar photo from Family Directory when business logoUri is blank
+    fun findOwnerPhotoUri(ownerName: String): String {
+        val clean = ownerName.trim()
+        if (clean.isBlank()) return ""
+        return members.firstOrNull { m ->
+            m.profilePhotoUri.isNotBlank() && (
+                m.gujaratiName.equals(clean, ignoreCase = true) ||
+                    m.fullName.equals(clean, ignoreCase = true) ||
+                    m.gujaratiName.contains(clean, ignoreCase = true) ||
+                    m.fullName.contains(clean, ignoreCase = true)
+                )
+        }?.profilePhotoUri.orEmpty()
+    }
+
+    val filteredBusinesses = remember(businesses, searchQuery, selectedCategory, selectedCity) {
         val q = searchQuery.trim().lowercase()
         businesses.filter { b ->
             val catOk = selectedCategory == null || b.category.trim().equals(selectedCategory, ignoreCase = true)
+            val cityOk = selectedCity == null ||
+                b.city.trim().equals(selectedCity, ignoreCase = true) ||
+                b.address.lowercase().contains(selectedCity!!.lowercase())
             val qOk = q.isEmpty() ||
                 b.businessName.lowercase().contains(q) ||
                 b.ownerName.lowercase().contains(q) ||
                 b.category.lowercase().contains(q) ||
                 b.city.lowercase().contains(q) ||
+                b.address.lowercase().contains(q) ||
                 b.description.lowercase().contains(q)
-            catOk && qOk
+            catOk && cityOk && qOk
         }
     }
 
-    val memberProfessionals = remember(members, searchQuery, selectedCategory) {
+    val memberProfessionals = remember(members, searchQuery, selectedCategory, selectedCity) {
         val q = searchQuery.trim().lowercase()
         val catTokens = selectedCategory
             ?.lowercase()
@@ -147,309 +203,400 @@ fun BusinessHubScreen(
             val workBlob = "${m.profession} ${m.businessName}".lowercase()
             val catOk = selectedCategory == null ||
                 catTokens.any { token -> workBlob.contains(token) }
+            val cityOk = selectedCity == null ||
+                m.city.trim().equals(selectedCity, ignoreCase = true) ||
+                m.village.trim().equals(selectedCity, ignoreCase = true) ||
+                m.currentLocation.lowercase().contains(selectedCity!!.lowercase())
             val qOk = q.isEmpty() ||
                 m.businessName.lowercase().contains(q) ||
                 m.profession.lowercase().contains(q) ||
                 m.fullName.lowercase().contains(q) ||
                 m.gujaratiName.lowercase().contains(q) ||
-                m.city.lowercase().contains(q)
-            hasWork && catOk && qOk
+                m.city.lowercase().contains(q) ||
+                m.village.lowercase().contains(q)
+            hasWork && catOk && cityOk && qOk
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Royal Top Header Bar
+        item(key = "business_royal_header") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("business_directory_header"),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.2.dp, BrightGold.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+            ) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("business_hub_search"),
-                    placeholder = {
-                        Text(
-                            if (isGu) "બિઝનેસ, ડોક્ટર, ખેતી, કાપડ, પ્લમ્બર કે શહેર શોધો..."
-                            else "Search business, doctor, agriculture, shop, city..."
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(DeepMaroon, RoyalMaroon)
+                            )
                         )
-                    },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
-            }
-
-            // Searchable Category Picker Bar + Filterable Chips (30 Default + Firestore Custom Categories)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isGu) {
-                                "બિઝનેસ શ્રેણીઓ (${allFilterCategories.size})"
-                            } else {
-                                "Business Categories (${allFilterCategories.size})"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            onClick = { showDirectoryCategoryPicker = true },
-                            shape = RoundedCornerShape(99.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.testTag("business_search_categories_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Category,
-                                    contentDescription = "Search Categories",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (isGu) "શ્રેણી શોધો" else "Browse All",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.testTag("business_category_chips_row")
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedCategory == null,
-                                onClick = { selectedCategory = null },
-                                label = { Text(if (isGu) "બધી શ્રેણી" else "All Categories") },
-                                modifier = Modifier.testTag("business_cat_all")
-                            )
-                        }
-                        items(allFilterCategories, key = { it }) { cat ->
-                            val isCustom = cat in firestoreCustomCategories
-                            FilterChip(
-                                selected = selectedCategory == cat,
-                                onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                                label = {
-                                    Text(
-                                        text = if (isCustom) "✨ $cat" else cat,
-                                        maxLines = 1
-                                    )
-                                },
-                                colors = if (isCustom) {
-                                    FilterChipDefaults.filterChipColors(
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-                                    )
-                                } else {
-                                    FilterChipDefaults.filterChipColors()
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Featured Business Listings
-            item {
-                Text(
-                    text = if (isGu) "પરિવારના વ્યવસાયો (${filteredBusinesses.size})" else "Family Business Listings (${filteredBusinesses.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            if (filteredBusinesses.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = if (selectedCategory != null) {
-                                    if (isGu) "'$selectedCategory' શ્રેણીમાં હજી કોઈ બિઝનેસ ઉમેરાયો નથી."
-                                    else "No businesses listed under '$selectedCategory' yet."
-                                } else {
-                                    if (isGu) "હજી કોઈ બિઝનેસ લિસ્ટિંગ ઉમેરાયું નથી."
-                                    else "No dedicated business listings yet."
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                text = if (isGu) "બગલા પરિવાર બિઝનેસ ડિરેક્ટરી" else "Bagla Parivar Business Directory",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
                             )
                             Text(
-                                text = if (isGu) "નીચેના + બટનથી તમારી દુકાન, હોસ્પિટલ, ખેતી, કન્સ્ટ્રક્શન કે નવી કસ્ટમ શ્રેણી સાથે વ્યવસાય ઉમેરો."
-                                else "Tap '+' below to list your business or create a new custom category.",
+                                text = if (isGu) "પરિવારનો વિકાસ, પરિવારના સથવારે" else "Growing Together with Family",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = BrightGold,
+                                fontWeight = FontWeight.Medium
                             )
                         }
-                    }
-                }
-            } else {
-                items(filteredBusinesses, key = { it.id }) { biz ->
-                    BusinessHubCard(
-                        business = biz,
-                        isGu = isGu,
-                        onCall = { ContactAndExportHelpers.dialPhone(context, biz.phone.ifBlank { biz.whatsappNumber }) },
-                        onWhatsApp = {
-                            ContactAndExportHelpers.openWhatsApp(
-                                context,
-                                biz.whatsappNumber.ifBlank { biz.phone },
-                                if (isGu) "નમસ્તે! બગલા પરિવાર બિઝનેસ હબમાંથી '${biz.businessName}' માટે સંપર્ક."
-                                else "Namaste! Contacting '${biz.businessName}' via Bagla Parivar Business Hub."
-                            )
-                        },
-                        onMap = {
-                            val mapUri = ContactAndExportHelpers.sanitizeExternalWebUrl(biz.mapsUrl)
-                                ?: "https://www.google.com/maps/search/?api=1&query=${Uri.encode("${biz.businessName} ${biz.address} ${biz.city}")}"
-                            ContactAndExportHelpers.openExternalWebUrl(context, mapUri)
-                        },
-                        onShareVisitingCard = {
-                            val cardText = buildString {
-                                appendLine("🏢 BAGLA PARIVAR DIGITAL VISITING CARD")
-                                appendLine("━━━━━━━━━━━━━━━━━━━━━━")
-                                appendLine("Business: ${biz.businessName}")
-                                if (biz.ownerName.isNotBlank()) appendLine("Owner: ${biz.ownerName}")
-                                appendLine("Category: ${biz.category}")
-                                if (biz.familyDiscount.isNotBlank()) appendLine("🎁 Family Offer: ${biz.familyDiscount}")
-                                if (biz.phone.isNotBlank()) appendLine("📞 Phone: ${biz.phone}")
-                                if (biz.address.isNotBlank() || biz.city.isNotBlank()) {
-                                    appendLine("📍 Location: ${listOf(biz.address, biz.city).filter { it.isNotBlank() }.joinToString(", ")}")
-                                }
-                                if (biz.openingHours.isNotBlank()) appendLine("⏰ Hours: ${biz.openingHours}")
-                                if (biz.description.isNotBlank()) appendLine("ℹ️ ${biz.description}")
-                            }
-                            ContactAndExportHelpers.shareText(context, biz.businessName, cardText)
-                        },
-                        onRecommend = { onRecommendBusiness(biz) },
-                        onEdit = { editingBusiness = biz },
-                        onDelete = { onDeleteBusiness(biz.id) }
-                    )
-                }
-            }
-
-            // Linked Member Professions / Businesses from Family Directory
-            if (memberProfessionals.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (isGu) "પરિવાર ડિરેક્ટરીમાંથી વ્યવસાયિક સભ્યો (${memberProfessionals.size})"
-                        else "Professionals from Family Directory (${memberProfessionals.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                items(memberProfessionals, key = { "m_biz_${it.id}" }) { m ->
-                    val callNum = m.phone.ifBlank { m.whatsappNumber }
-                    val waNum = m.whatsappNumber.ifBlank { m.phone }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Button(
+                            onClick = { showAddDialog = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BrightGold,
+                                contentColor = DeepMaroon
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .height(44.dp)
+                                .testTag("add_business_header_btn")
                         ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Filled.BusinessCenter,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = m.businessName.ifBlank { m.profession },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val metaLine = listOf(m.displayName(language), m.profession)
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                    .joinToString(" • ")
-                                if (metaLine.isNotBlank()) {
-                                    Text(
-                                        text = metaLine,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                val memberLoc = m.primaryLocation()
-                                if (memberLoc.isNotBlank()) {
-                                    LocationPinLabel(
-                                        text = memberLoc,
-                                        iconSize = 13.dp,
-                                        iconTint = LocationPinAccentColor,
-                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                            if (callNum.isNotBlank()) {
-                                IconButton(onClick = { ContactAndExportHelpers.dialPhone(context, callNum) }) {
-                                    Icon(Icons.Filled.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            if (waNum.isNotBlank()) {
-                                IconButton(onClick = { ContactAndExportHelpers.openWhatsApp(context, waNum) }) {
-                                    Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", tint = Color(0xFF1B8A4B))
-                                }
-                            }
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (isGu) "બિઝનેસ ઉમેરો" else "Add",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
         }
 
-        FloatingActionButton(
-            onClick = { showAddDialog = true },
-            containerColor = RoyalMaroon,
-            contentColor = Color.White,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-                .testTag("add_business_fab")
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = if (isGu) "બિઝનેસ ઉમેરો" else "Add Business")
+        // 2. Search Input
+        item(key = "business_search") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("business_hub_search"),
+                placeholder = {
+                    Text(
+                        if (isGu) "બિઝનેસ, ડૉક્ટર, ખેતી, કાપડ કે શહેર શોધો..."
+                        else "Search business, doctor, agriculture, shop, city..."
+                    )
+                },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
+        }
+
+        // 3. Smart Filters Row: City Filter Dropdown (શહેર મુજબ) + Category Filter (શ્રેણી મુજબ)
+        item(key = "business_smart_filters") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // City Filter Dropdown (શહેર મુજબ)
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            onClick = { showCityMenu = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selectedCity != null) WarmGoldContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                width = if (selectedCity != null) 1.3.dp else 1.dp,
+                                color = if (selectedCity != null) SaffronGold else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("business_city_filter_dropdown")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocationCity,
+                                    contentDescription = if (isGu) "શહેર મુજબ" else "By City",
+                                    tint = RoyalMaroon,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = selectedCity ?: if (isGu) "શહેર મુજબ" else "By City",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedCity != null) DeepMaroon else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = showCityMenu,
+                            onDismissRequest = { showCityMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isGu) "બધા શહેર / ગામ" else "All Cities / Villages",
+                                        fontWeight = if (selectedCity == null) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                },
+                                onClick = {
+                                    selectedCity = null
+                                    showCityMenu = false
+                                }
+                            )
+                            availableCities.forEach { cityOption ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "📍 $cityOption",
+                                            fontWeight = if (selectedCity == cityOption) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedCity = cityOption
+                                        showCityMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Category Filter Picker (શ્રેણી મુજબ)
+                    Surface(
+                        onClick = { showDirectoryCategoryPicker = true },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selectedCategory != null) WarmGoldContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            width = if (selectedCategory != null) 1.3.dp else 1.dp,
+                            color = if (selectedCategory != null) SaffronGold else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("business_search_categories_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Category,
+                                contentDescription = if (isGu) "શ્રેણી મુજબ" else "By Category",
+                                tint = RoyalMaroon,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = selectedCategory ?: if (isGu) "શ્રેણી મુજબ" else "By Category",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selectedCategory != null) DeepMaroon else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Scrollable Top Category Chips with clean icons
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("business_category_chips_row")
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text(if (isGu) "✨ બધી શ્રેણી" else "✨ All Categories") },
+                            modifier = Modifier.testTag("business_cat_all")
+                        )
+                    }
+                    items(allFilterCategories, key = { it }) { cat ->
+                        val isCustom = cat in firestoreCustomCategories
+                        val emoji = BusinessLocationHelper.categoryEmoji(cat)
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                            label = {
+                                Text(
+                                    text = if (isCustom) "✨ $cat" else "$emoji $cat",
+                                    maxLines = 1
+                                )
+                            },
+                            colors = if (isCustom) {
+                                FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                                )
+                            } else {
+                                FilterChipDefaults.filterChipColors()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Featured Family Business Listings Section
+        item(key = "business_listings_heading") {
+            Text(
+                text = if (isGu) "પરિવારના વ્યવસાયો (${filteredBusinesses.size})" else "Family Businesses (${filteredBusinesses.size})",
+                style = MaterialTheme.typography.titleSmall,
+                color = RoyalMaroon,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        if (filteredBusinesses.isEmpty()) {
+            item(key = "business_empty") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (selectedCategory != null || selectedCity != null) {
+                                if (isGu) "આ ફિલ્ટર મુજબ કોઈ બિઝનેસ મળ્યો નથી."
+                                else "No businesses match the selected filter."
+                            } else {
+                                if (isGu) "હજી કોઈ બિઝનેસ ઉમેરાયો નથી."
+                                else "No business listings added yet."
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (isGu) "ઉપરના '+ બિઝનેસ ઉમેરો' બટનથી તમારી દુકાન, ઓફિસ કે સેવાનું મેપ લોકેશન સાથે લિસ્ટિંગ ઉમેરો."
+                            else "Tap '+ Add' above to list your shop, office, or service with exact map navigation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            items(filteredBusinesses, key = { it.id }) { biz ->
+                val canManage = BusinessLocationHelper.canManageBusiness(
+                    business = biz,
+                    currentUserId = currentUserId,
+                    currentUserName = currentUserName,
+                    currentUserRole = currentUserRole,
+                    isSuperAdmin = isAdmin
+                )
+                ExecutiveBusinessCard(
+                    business = biz,
+                    ownerPhotoUri = findOwnerPhotoUri(biz.ownerName),
+                    isGu = isGu,
+                    canManage = canManage,
+                    onCall = {
+                        ContactAndExportHelpers.dialPhone(context, biz.phone.ifBlank { biz.whatsappNumber })
+                    },
+                    onWhatsApp = {
+                        ContactAndExportHelpers.openWhatsApp(
+                            context,
+                            biz.whatsappNumber.ifBlank { biz.phone },
+                            if (isGu) "જય શ્રી કૃષ્ણ! બગલા પરિવાર બિઝનેસ ડિરેક્ટરીમાંથી '${biz.businessName}' બાબતે સંપર્ક કરું છું."
+                            else "Namaste! Contacting '${biz.businessName}' via Bagla Parivar Business Directory."
+                        )
+                    },
+                    onMap = {
+                        val mapUrl = BusinessLocationHelper.resolveShopMapUrl(biz)
+                        ContactAndExportHelpers.openExternalWebUrl(context, mapUrl)
+                    },
+                    onOpenVisitingCard = { visitingCardBusiness = biz },
+                    onRecommend = { onRecommendBusiness(biz) },
+                    onEdit = { editingBusiness = biz },
+                    onDelete = { pendingDeleteBusiness = biz }
+                )
+            }
+        }
+
+        // 5. Clean "પરિવાર ડિરેક્ટરીમાંથી વ્યવસાયિક સભ્યો" Cards
+        if (memberProfessionals.isNotEmpty()) {
+            item(key = "directory_pros_heading") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (isGu) "પરિવાર ડિરેક્ટરીમાંથી વ્યવસાયિક સભ્યો (${memberProfessionals.size})"
+                    else "Professionals from Family Directory (${memberProfessionals.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            items(memberProfessionals, key = { "m_biz_${it.id}" }) { m ->
+                val callNum = m.phone.ifBlank { m.whatsappNumber }
+                val waNum = m.whatsappNumber.ifBlank { m.phone }
+                DirectoryProfessionalCard(
+                    member = m,
+                    language = language,
+                    onCall = { ContactAndExportHelpers.dialPhone(context, callNum) },
+                    onWhatsApp = {
+                        ContactAndExportHelpers.openWhatsApp(
+                            context,
+                            waNum,
+                            if (isGu) "જય શ્રી કૃષ્ણ, ${m.displayName(language)}!" else "Namaste ${m.displayName(language)}!"
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -470,11 +617,59 @@ fun BusinessHubScreen(
         )
     }
 
+    // Interactive Royal Digital Visiting Card Modal
+    visitingCardBusiness?.let { biz ->
+        BusinessVisitingCardModal(
+            business = biz,
+            ownerPhotoUri = findOwnerPhotoUri(biz.ownerName),
+            language = language,
+            onDismiss = { visitingCardBusiness = null }
+        )
+    }
+
+    // Confirm Delete Business Dialog
+    pendingDeleteBusiness?.let { bizToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBusiness = null },
+            title = {
+                Text(
+                    text = if (isGu) "બિઝનેસ દૂર કરવો છે?" else "Delete Business?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    if (isGu) "શું તમે '${bizToDelete.businessName}' ને બિઝનેસ ડિરેક્ટરીમાંથી દૂર કરવા માંગો છો?"
+                    else "Remove '${bizToDelete.businessName}' from the Business Directory?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = bizToDelete.id
+                        pendingDeleteBusiness = null
+                        onDeleteBusiness(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(if (isGu) "દૂર કરો" else "Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBusiness = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
+
     // Add Business Modal
     if (showAddDialog) {
         AddEditBusinessDialog(
             initial = null,
             isGu = isGu,
+            currentUserId = currentUserId,
+            defaultOwnerName = currentUserName,
             customCategoriesFromFirestore = firestoreCustomCategories,
             onDismiss = { showAddDialog = false },
             onSave = { biz ->
@@ -489,6 +684,8 @@ fun BusinessHubScreen(
         AddEditBusinessDialog(
             initial = currentBiz,
             isGu = isGu,
+            currentUserId = currentUserId,
+            defaultOwnerName = currentUserName,
             customCategoriesFromFirestore = firestoreCustomCategories,
             onDismiss = { editingBusiness = null },
             onSave = { updated ->
@@ -499,185 +696,22 @@ fun BusinessHubScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BusinessHubCard(
-    business: FamilyBusiness,
-    isGu: Boolean,
-    onCall: () -> Unit,
-    onWhatsApp: () -> Unit,
-    onMap: () -> Unit,
-    onShareVisitingCard: () -> Unit,
-    onRecommend: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = business.businessName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (business.verified) {
-                            Icon(
-                                Icons.Filled.Verified,
-                                contentDescription = "Verified",
-                                tint = Color(0xFF1B8A4B),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    Text(
-                        text = listOf(business.category, business.ownerName)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (business.city.isNotBlank()) {
-                        LocationPinLabel(
-                            text = business.city,
-                            iconSize = 13.dp,
-                            iconTint = LocationPinAccentColor,
-                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = if (isGu) "સુધારો" else "Edit",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Filled.DeleteOutline,
-                        contentDescription = if (isGu) "કાઢી નાખો" else "Delete",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (business.familyDiscount.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = "🎁 ${if (isGu) "પરિવાર વિશેષ ડિસ્કાઉન્ટ" else "Family Discount"}: ${business.familyDiscount}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            if (business.description.isNotBlank()) {
-                Text(
-                    text = business.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (business.address.isNotBlank() || business.openingHours.isNotBlank()) {
-                if (business.address.isNotBlank()) {
-                    LocationPinLabel(
-                        text = listOf(business.address, business.openingHours)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" • "),
-                        iconSize = 13.dp,
-                        iconTint = LocationPinAccentColor,
-                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2
-                    )
-                } else {
-                    Text(
-                        text = business.openingHours,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (business.phone.isNotBlank() || business.whatsappNumber.isNotBlank()) {
-                    Button(
-                        onClick = onCall,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isGu) "કોલ" else "Call")
-                    }
-                    Button(
-                        onClick = onWhatsApp,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B8A4B), contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("WhatsApp")
-                    }
-                }
-                OutlinedButton(
-                    onClick = onMap,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isGu) "મેપ" else "Map")
-                }
-                OutlinedButton(
-                    onClick = onShareVisitingCard,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isGu) "વિઝિટિંગ કાર્ડ" else "Card")
-                }
-                OutlinedButton(
-                    onClick = onRecommend,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Filled.ThumbUp, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("${business.recommendations}")
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun AddEditBusinessDialog(
     initial: FamilyBusiness?,
     isGu: Boolean,
+    currentUserId: String,
+    defaultOwnerName: String,
     customCategoriesFromFirestore: List<String>,
     onDismiss: () -> Unit,
     onSave: (FamilyBusiness) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isEditing = !initial?.id.isNullOrBlank()
+
     var name by remember { mutableStateOf(initial?.businessName.orEmpty()) }
-    var owner by remember { mutableStateOf(initial?.ownerName.orEmpty()) }
+    var owner by remember { mutableStateOf(initial?.ownerName?.ifBlank { defaultOwnerName } ?: defaultOwnerName) }
     var selectedCategory by remember {
         mutableStateOf(
             initial?.category?.takeIf { it.isNotBlank() }
@@ -701,9 +735,86 @@ private fun AddEditBusinessDialog(
     var country by remember { mutableStateOf("India") }
     var address by remember { mutableStateOf(initial?.address.orEmpty()) }
     var lastAutoFilledAddress by remember { mutableStateOf("") }
+
+    // Exact Shop / Office Map Location state (GPS / Interactive Map Pin / Google Maps Link)
+    val initialCoords = remember(initial) {
+        if (BusinessLocationHelper.isValidCoordinates(initial?.lat, initial?.lng)) {
+            initial!!.lat!! to initial.lng!!
+        } else {
+            BusinessLocationHelper.parseCoordinatesFromInput(initial?.mapsUrl.orEmpty())
+        }
+    }
+    var shopLat by remember { mutableStateOf(initialCoords?.first) }
+    var shopLng by remember { mutableStateOf(initialCoords?.second) }
+    var mapsUrlInput by remember { mutableStateOf(initial?.mapsUrl.orEmpty()) }
+    var fetchingGps by remember { mutableStateOf(false) }
+    var locationNotice by remember { mutableStateOf<String?>(null) }
+    var showInteractiveMapPicker by remember { mutableStateOf(false) }
+
     var discount by remember { mutableStateOf(initial?.familyDiscount.orEmpty()) }
     var hours by remember { mutableStateOf(initial?.openingHours.orEmpty()) }
     var desc by remember { mutableStateOf(initial?.description.orEmpty()) }
+
+    fun captureCurrentShopGps() {
+        if (fetchingGps) return
+        fetchingGps = true
+        locationNotice = if (isGu) "હાલનું GPS લોકેશન મેળવી રહ્યા છીએ..." else "Fetching current GPS location..."
+        scope.launch {
+            when (val res = CurrentLocationHelper.fetchCurrentLocation(context)) {
+                is CurrentLocationResult.Success -> {
+                    shopLat = res.latitude
+                    shopLng = res.longitude
+                    mapsUrlInput = BusinessLocationHelper.buildGoogleMapsCoordinateUrl(res.latitude, res.longitude)
+                    if (address.isBlank() && res.displayAddress.isNotBlank()) {
+                        address = res.displayAddress
+                    }
+                    if (city.isBlank() && res.displayAddress.isNotBlank()) {
+                        city = res.displayAddress.split(",").firstOrNull()?.trim().orEmpty()
+                    }
+                    locationNotice = if (isGu) {
+                        "📍 દુકાનનું GPS લોકેશન સેટ થયું: ${String.format(Locale.US, "%.5f, %.5f", res.latitude, res.longitude)}"
+                    } else {
+                        "📍 Shop GPS captured: ${String.format(Locale.US, "%.5f, %.5f", res.latitude, res.longitude)}"
+                    }
+                }
+                is CurrentLocationResult.Error -> {
+                    locationNotice = if (isGu) res.gujaratiMessage else res.englishMessage
+                }
+            }
+            fetchingGps = false
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            captureCurrentShopGps()
+        } else {
+            locationNotice = if (isGu) {
+                "GPS પરમિશન મંજૂર ન થઈ. તમે નીચે 'મેપ પર પિન મૂકીને પસંદ કરો' અથવા Google Maps લિંક વાપરી શકો છો."
+            } else {
+                "Location permission denied. You can pick on the interactive map or paste a Google Maps link below."
+            }
+        }
+    }
+
+    fun requestGpsOrCapture() {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            captureCurrentShopGps()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val isCustomSelected = selectedCategory == CUSTOM_BUSINESS_CATEGORY_OPTION
     val resolvedCategory = if (isCustomSelected) customCategoryInput.trim().take(80) else selectedCategory.trim()
@@ -714,11 +825,12 @@ private fun AddEditBusinessDialog(
         title = {
             Text(
                 text = if (isEditing) {
-                    if (isGu) "બિઝનેસ વિગત સુધારો" else "Edit Family Business"
+                    if (isGu) "✏️ બિઝનેસ સુધારો" else "✏️ Edit Business"
                 } else {
-                    if (isGu) "નવો બિઝનેસ ઉમેરો" else "Add Family Business"
+                    if (isGu) "+ નવો બિઝનેસ ઉમેરો" else "+ Add Family Business"
                 },
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.ExtraBold,
+                color = RoyalMaroon
             )
         },
         text = {
@@ -743,7 +855,7 @@ private fun AddEditBusinessDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Searchable Category Selector (All 30 Default Options + Custom Firestore Categories)
+                // Searchable Category Selector
                 Text(
                     text = if (isGu) "શ્રેણી પસંદ કરો *" else "Select Category *",
                     style = MaterialTheme.typography.labelMedium,
@@ -774,7 +886,7 @@ private fun AddEditBusinessDialog(
                         Icon(
                             imageVector = Icons.Filled.Category,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = RoyalMaroon,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
@@ -792,28 +904,11 @@ private fun AddEditBusinessDialog(
                     }
                 }
 
-                // Custom Category Input revealed when "➕ અન્ય (જાતે નવી શ્રેણી લખો)" is selected
                 if (isCustomSelected) {
                     OutlinedTextField(
                         value = customCategoryInput,
                         onValueChange = { customCategoryInput = it.take(80) },
-                        label = {
-                            Text(
-                                if (isGu) "નવી શ્રેણીનું નામ *" else "New Category Name *"
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                if (isGu) "તમારા વ્યવસાયની નવી શ્રેણીનું નામ લખો (ઉદા. હીરા ઘસવાનું, ટ્રાવેલ એજન્ટ...)"
-                                else "Enter custom business category (e.g., Diamond Polishing, Travel Agent...)"
-                            )
-                        },
-                        supportingText = {
-                            Text(
-                                if (isGu) "આ નવી શ્રેણી બધા પરિવાર સભ્યો માટે બિઝનેસ ડિરેક્ટરીમાં આપમેળે ઉમેરાઈ જશે."
-                                else "This custom category will sync automatically to the directory for all family members."
-                            )
-                        },
+                        label = { Text(if (isGu) "નવી શ્રેણીનું નામ *" else "New Category Name *") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -836,7 +931,167 @@ private fun AddEditBusinessDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                // Address & Location Section with Automatic PIN Code Lookup
+
+                // Dedicated Exact Shop / Office Map Location Picker Section
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = WarmGoldContainer.copy(alpha = 0.42f),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shop_map_location_section")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LocationOn,
+                                contentDescription = null,
+                                tint = LocationPinAccentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isGu) "દુકાન / ઓફિસનું મેપ લોકેશન" else "Shop / Office Map Location",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = DeepMaroon
+                            )
+                        }
+
+                        // Option 1: One-tap Current GPS Location
+                        Button(
+                            onClick = { requestGpsOrCapture() },
+                            enabled = !fetchingGps,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalMaroon,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("shop_gps_capture_btn")
+                        ) {
+                            if (fetchingGps) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(17.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isGu) "હાલનું GPS લોકેશન સેટ કરો" else "Use Current GPS Location",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Option 2: Pick on Interactive Map (Tap / Drag Pin)
+                        OutlinedButton(
+                            onClick = { showInteractiveMapPicker = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.2.dp, RoyalMaroon),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .testTag("shop_interactive_map_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Map,
+                                contentDescription = null,
+                                tint = RoyalMaroon,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isGu) "મેપ પર પિન મૂકીને પસંદ કરો" else "Pick on Interactive Map",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = RoyalMaroon,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Option 3: Paste Google Maps URL / Coordinates
+                        OutlinedTextField(
+                            value = mapsUrlInput,
+                            onValueChange = { raw ->
+                                mapsUrlInput = raw
+                                BusinessLocationHelper.parseCoordinatesFromInput(raw)?.let { (la, ln) ->
+                                    shopLat = la
+                                    shopLng = ln
+                                }
+                            },
+                            label = {
+                                Text(if (isGu) "Google Maps લિંક / કોઓર્ડિનેટ્સ" else "Google Maps Link / Coordinates")
+                            },
+                            placeholder = {
+                                Text(if (isGu) "https://maps.google.com/... પેસ્ટ કરો" else "Paste Google Maps URL...")
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("shop_maps_url_input")
+                        )
+
+                        if (BusinessLocationHelper.isValidCoordinates(shopLat, shopLng)) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF15803D).copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "📍 ${String.format(Locale.US, "%.5f, %.5f", shopLat, shopLng)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF15803D)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val previewUrl = BusinessLocationHelper.buildGoogleMapsCoordinateUrl(shopLat!!, shopLng!!)
+                                            ContactAndExportHelpers.openExternalWebUrl(context, previewUrl)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isGu) "મેપ ચકાસો" else "Preview",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        locationNotice?.let { note ->
+                            Text(
+                                text = note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeepMaroon
+                            )
+                        }
+                    }
+                }
+
+                // Address & Location Section
                 Text(
                     text = if (isGu) "સરનામું અને સ્થાન" else "Address & Location",
                     style = MaterialTheme.typography.labelLarge,
@@ -858,7 +1113,7 @@ private fun AddEditBusinessDialog(
                             city = result.taluka.ifBlank { result.district }
                         }
                         val formatted = buildString {
-                            val parts = listOf(result.taluka, result.district, result.state, result.country)
+                            val parts = listOf(result.taluka, result.district, result.state)
                                 .filter { it.isNotBlank() }
                                 .distinct()
                             append(parts.joinToString(", "))
@@ -895,48 +1150,10 @@ private fun AddEditBusinessDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = taluka,
-                        onValueChange = { taluka = it },
-                        label = { Text(if (isGu) "તાલુકો" else "Taluka") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = district,
-                        onValueChange = { district = it },
-                        label = { Text(if (isGu) "જિલ્લો" else "District") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = state,
-                        onValueChange = { state = it },
-                        label = { Text(if (isGu) "રાજ્ય" else "State") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = country,
-                        onValueChange = { country = it },
-                        label = { Text(if (isGu) "દેશ" else "Country") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text(if (isGu) "સંપૂર્ણ સરનામું (દુકાન / વિસ્તાર)" else "Full Address") },
+                    label = { Text(if (isGu) "સંપૂર્ણ સરનામું (દુકાન / વિસ્તાર)" else "Full Shop / Area Address") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -966,7 +1183,7 @@ private fun AddEditBusinessDialog(
                 onClick = {
                     if (canSave) {
                         val composedFallbackAddress = buildString {
-                            val parts = listOf(taluka.trim(), district.trim(), state.trim(), country.trim())
+                            val parts = listOf(taluka.trim(), district.trim(), state.trim())
                                 .filter { it.isNotBlank() }
                                 .distinct()
                             append(parts.joinToString(", "))
@@ -975,6 +1192,24 @@ private fun AddEditBusinessDialog(
                                 append(pinCode.trim())
                             }
                         }
+                        val finalCoords = if (BusinessLocationHelper.isValidCoordinates(shopLat, shopLng)) {
+                            shopLat!! to shopLng!!
+                        } else {
+                            BusinessLocationHelper.parseCoordinatesFromInput(mapsUrlInput)
+                        }
+                        val finalMapsUrl = when {
+                            finalCoords != null -> BusinessLocationHelper.buildGoogleMapsCoordinateUrl(
+                                finalCoords.first,
+                                finalCoords.second
+                            )
+                            mapsUrlInput.isNotBlank() -> mapsUrlInput.trim()
+                            else -> initial?.mapsUrl.orEmpty()
+                        }
+                        val ownerUid = initial?.createdByUserId
+                            ?.ifBlank { BusinessLocationHelper.extractOwnerUidFromWebsite(initial.website) }
+                            ?.ifBlank { currentUserId }
+                            ?: currentUserId
+
                         onSave(
                             FamilyBusiness(
                                 id = initial?.id.orEmpty(),
@@ -985,8 +1220,14 @@ private fun AddEditBusinessDialog(
                                 whatsappNumber = whatsapp.trim().ifBlank { phone.trim() },
                                 city = city.trim(),
                                 address = address.trim().ifBlank { composedFallbackAddress },
-                                mapsUrl = initial?.mapsUrl.orEmpty(),
-                                website = initial?.website.orEmpty(),
+                                mapsUrl = finalMapsUrl,
+                                lat = finalCoords?.first,
+                                lng = finalCoords?.second,
+                                createdByUserId = ownerUid,
+                                website = BusinessLocationHelper.encodeOwnerUidInWebsite(
+                                    existingWebsite = initial?.website.orEmpty(),
+                                    ownerUid = ownerUid
+                                ),
                                 logoUri = initial?.logoUri.orEmpty(),
                                 familyDiscount = discount.trim(),
                                 openingHours = hours.trim(),
@@ -1030,11 +1271,34 @@ private fun AddEditBusinessDialog(
             onDismiss = { showCategoryPicker = false }
         )
     }
+
+    if (showInteractiveMapPicker) {
+        ShopInteractiveMapPickerDialog(
+            initialLat = shopLat,
+            initialLng = shopLng,
+            isGu = isGu,
+            onDismiss = { showInteractiveMapPicker = false },
+            onLocationConfirmed = { lat, lng, resolvedAddr ->
+                shopLat = lat
+                shopLng = lng
+                mapsUrlInput = BusinessLocationHelper.buildGoogleMapsCoordinateUrl(lat, lng)
+                if (!resolvedAddr.isNullOrBlank()) {
+                    if (address.isBlank()) address = resolvedAddr
+                    if (city.isBlank()) city = resolvedAddr.split(",").firstOrNull()?.trim().orEmpty()
+                }
+                locationNotice = if (isGu) {
+                    "🗺️ મેપ પર પિન સેટ થયો: ${String.format(Locale.US, "%.5f, %.5f", lat, lng)}"
+                } else {
+                    "🗺️ Map pin set: ${String.format(Locale.US, "%.5f, %.5f", lat, lng)}"
+                }
+                showInteractiveMapPicker = false
+            }
+        )
+    }
 }
 
 /**
- * Searchable Category Picker Dialog supporting all 30 bilingual options plus
- * any previously added custom categories from Firestore.
+ * Searchable Category Picker Dialog supporting all 30 bilingual options + icons + custom Firestore categories.
  */
 @Composable
 private fun SearchableCategoryPickerDialog(
@@ -1065,7 +1329,6 @@ private fun SearchableCategoryPickerDialog(
             allOptions
         } else {
             val matches = allOptions.filter { it.lowercase().contains(q) }
-            // Always keep "➕ અન્ય (જાતે નવી શ્રેણી લખો)" reachable even if user's search has 0 matches!
             if (includeCustomCreationOption && CUSTOM_BUSINESS_CATEGORY_OPTION !in matches) {
                 matches + CUSTOM_BUSINESS_CATEGORY_OPTION
             } else {
@@ -1092,7 +1355,7 @@ private fun SearchableCategoryPickerDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = {
-                        Text(if (isGu) "શ્રેણી શોધો (ડોક્ટર, ખેતી, કાપડ...)" else "Search category (Doctor, Farm, Shop...)")
+                        Text(if (isGu) "શ્રેણી શોધો (ડૉક્ટર, ખેતી, કાપડ...)" else "Search category (Doctor, Farm, Shop...)")
                     },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
@@ -1121,11 +1384,7 @@ private fun SearchableCategoryPickerDialog(
                             Surface(
                                 onClick = { onSelect(null) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -1133,7 +1392,7 @@ private fun SearchableCategoryPickerDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = if (isGu) "બધી શ્રેણી બતાવો" else "Show All Categories",
+                                    text = if (isGu) "✨ બધી શ્રેણી બતાવો" else "✨ Show All Categories",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
@@ -1146,6 +1405,7 @@ private fun SearchableCategoryPickerDialog(
                         val isCustomTrigger = option == CUSTOM_BUSINESS_CATEGORY_OPTION
                         val isSyncedCustom = option in customCategories
                         val isSelected = selectedCategory == option
+                        val emoji = if (isCustomTrigger) "" else "${BusinessLocationHelper.categoryEmoji(option)} "
 
                         Surface(
                             onClick = { onSelect(option) },
@@ -1175,7 +1435,7 @@ private fun SearchableCategoryPickerDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = option,
+                                    text = "$emoji$option",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (isCustomTrigger || isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isCustomTrigger) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

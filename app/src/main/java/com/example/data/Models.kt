@@ -3,6 +3,7 @@ package com.example.data
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -112,6 +113,7 @@ data class FamilyMember(
     val memberRole: String = "FAMILY_MEMBER",
     val hideSensitiveDates: Boolean = false,
     val approvalStatus: String = "APPROVED",
+    @get:Exclude val memberCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -121,6 +123,22 @@ data class FamilyMember(
     fun displayName(language: AppLanguage): String = when (language) {
         AppLanguage.GUJARATI -> gujaratiName.ifBlank { fullName }
         AppLanguage.ENGLISH -> fullName.ifBlank { gujaratiName }
+    }
+
+    /**
+     * Formats the member's name with the respectful Gujarati "સ્વ. " prefix whenever
+     * the member is deceased (has a recorded death date), while avoiding double prefixes.
+     */
+    fun respectfulDisplayName(language: AppLanguage): String {
+        val base = displayName(language).trim()
+        if (base.isBlank()) return if (language == AppLanguage.GUJARATI) "સભ્ય" else "Member"
+        if (!isDeceased) return base
+        val alreadyPrefixed = base.startsWith("સ્વ.") ||
+            base.startsWith("સ્વ ") ||
+            base.startsWith("Late ", ignoreCase = true) ||
+            base.startsWith("Late.", ignoreCase = true)
+        if (alreadyPrefixed) return base
+        return "સ્વ. $base"
     }
 
     fun primaryLocation(): String = listOf(currentLocation, city, village, taluka, district)
