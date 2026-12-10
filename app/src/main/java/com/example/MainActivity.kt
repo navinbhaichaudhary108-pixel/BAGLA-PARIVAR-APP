@@ -88,6 +88,7 @@ import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.initializeFirebase
 import com.example.sync.GlobalBaglaSyncService
+import com.example.ui.components.VamshvrukshIcons
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BloodAndBusinessScreen
@@ -106,6 +107,7 @@ import com.example.ui.screens.MemberRegistrationDialog
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.SarthiAiScreen
+import com.example.domain.CloudPhotoEncoder
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.BaglaViewModel
 import com.example.viewmodel.LocalBaglaViewModel
@@ -118,8 +120,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 0: Install non-suppressing crash recorder for on-device diagnostics
+        // STEP 0: Install non-suppressing crash recorder & cross-device cloud photo sync loader
         CrashDiagnostics.install(this)
+        CloudPhotoEncoder.install(this)
 
         // STEP 1: Initialize FirebaseApp for Firestore & Auth (no Firebase App Check)
         val firebaseReady = initializeFirebase(this)
@@ -200,7 +203,7 @@ private enum class MainTab(
     val tag: String
 ) {
     HOME("હોમ", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    TREE("વંશવૃક્ષ", "Tree", Icons.Filled.AccountTree, Icons.Outlined.AccountTree, "nav_tree"),
+    TREE("વંશવૃક્ષ", "Tree", VamshvrukshIcons.TreesFilled, VamshvrukshIcons.TreesOutlined, "nav_tree"),
     SARTHI_AI("Sarthi AI", "Sarthi AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_sarthi_ai"),
     BUSINESS("બિઝનેસ", "Business", Icons.Filled.BusinessCenter, Icons.Outlined.BusinessCenter, "nav_business"),
     PROFILE("પ્રોફાઈલ", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
@@ -405,8 +408,9 @@ private fun LocalBaglaApp(
         onDeleteFamilyProfile = { id -> localViewModel.deleteFamilyProfile(id) },
         onSaveEvent = { ev, done -> localViewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> localViewModel.deleteEvent(id) },
-        onUpdateEventRsvp = { ev, choice -> localViewModel.updateEventRsvp(ev, choice) },
+        onUpdateEventRsvp = { ev, choice, count -> localViewModel.updateEventRsvp(ev, choice, count) },
         onAddGalleryItem = { item, done -> localViewModel.addGalleryPhoto(item, done) },
+        onUpdateGalleryItem = { item -> localViewModel.updateGalleryPhoto(item) },
         onDeleteGalleryItem = { id -> localViewModel.deleteGalleryPhoto(id) },
         onSaveBusiness = { b, done -> localViewModel.saveBusiness(b, done) },
         onRecommendBusiness = { b -> localViewModel.recommendBusiness(b) },
@@ -613,8 +617,9 @@ private fun AuthenticatedBaglaApp(
         onDeleteFamilyProfile = { id -> viewModel.deleteFamilyProfile(id) },
         onSaveEvent = { ev, done -> viewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> viewModel.deleteEvent(id) },
-        onUpdateEventRsvp = { ev, choice -> viewModel.updateEventRsvp(ev, choice) },
+        onUpdateEventRsvp = { ev, choice, count -> viewModel.updateEventRsvp(ev, choice, count) },
         onAddGalleryItem = { item, done -> viewModel.addGalleryPhoto(item, done) },
+        onUpdateGalleryItem = { item -> viewModel.updateGalleryPhoto(item) },
         onDeleteGalleryItem = { id -> viewModel.deleteGalleryPhoto(id) },
         onSaveBusiness = { b, done -> viewModel.saveBusiness(b, done) },
         onRecommendBusiness = { b -> viewModel.recommendBusiness(b) },
@@ -701,8 +706,9 @@ private fun BaglaAppScaffold(
     onDeleteFamilyProfile: (String) -> Unit,
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
     onDeleteEvent: (String) -> Unit,
-    onUpdateEventRsvp: (FamilyEvent, String) -> Unit,
+    onUpdateEventRsvp: (FamilyEvent, String, Int) -> Unit,
     onAddGalleryItem: (GalleryItem, () -> Unit) -> Unit,
+    onUpdateGalleryItem: (GalleryItem) -> Unit = {},
     onDeleteGalleryItem: (String) -> Unit,
     onSaveBusiness: (FamilyBusiness, () -> Unit) -> Unit,
     onRecommendBusiness: (FamilyBusiness) -> Unit,
@@ -747,6 +753,9 @@ private fun BaglaAppScaffold(
     var showEventsOverlay by remember { mutableStateOf(false) }
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
+    var showAddMemberFromHome by remember { mutableStateOf(false) }
+    var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var treeHighlightLabel by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -785,6 +794,7 @@ private fun BaglaAppScaffold(
                     language = language,
                     members = members,
                     initialMemberId = digitalIdMemberId,
+                    onSaveMember = { updated -> onSaveMember(updated) {} },
                     onBack = {
                         showDigitalIdOverlay = false
                         digitalIdMemberId = null
@@ -897,8 +907,14 @@ private fun BaglaAppScaffold(
                     onSaveEvent = onSaveEvent,
                     onDeleteEvent = onDeleteEvent,
                     onAddGalleryItem = onAddGalleryItem,
+                    onUpdateGalleryItem = onUpdateGalleryItem,
                     onDeleteGalleryItem = onDeleteGalleryItem,
                     onUpdateRsvp = onUpdateEventRsvp,
+                    communityRecords = communityRecords,
+                    onSaveCommunityRecord = onSaveCommunityRecord,
+                    onDeleteCommunityRecord = onDeleteCommunityRecord,
+                    currentUserId = userId,
+                    currentUserName = userName,
                     onBack = { showEventsOverlay = false }
                 )
             }
@@ -943,6 +959,9 @@ private fun BaglaAppScaffold(
                     members = members,
                     initialSection = hubSection,
                     sosHistory = communityRecords.filter { it.moduleType == "SOS_ALERT" },
+                    familyProfiles = familyProfiles,
+                    allCommunityRecords = communityRecords,
+                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
                     onSaveSosRecord = onSaveCommunityRecord,
                     onBack = { activeHubSection = null }
                 )
@@ -964,6 +983,7 @@ private fun BaglaAppScaffold(
                     hubType = ecoHub,
                     language = language,
                     records = communityRecords,
+                    members = members,
                     onSaveRecord = onSaveCommunityRecord,
                     onDeleteRecord = onDeleteCommunityRecord,
                     onOpenSarthiAi = { showSarthiAiOverlay = true },
@@ -998,6 +1018,7 @@ private fun BaglaAppScaffold(
                     onDeleteVyavaharEntry = onDeleteVyavaharEntry,
                     onSaveCommunityRecord = onSaveCommunityRecord,
                     onDeleteCommunityRecord = onDeleteCommunityRecord,
+                    currentUserName = userName,
                     onBack = { activePrivateModule = null }
                 )
             }
@@ -1070,7 +1091,15 @@ private fun BaglaAppScaffold(
                     members = members,
                     branches = branches,
                     onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                    relationshipFinderOnly = true
+                    relationshipFinderOnly = true,
+                    currentUserName = userName,
+                    currentUserEmail = userEmail,
+                    onHighlightPathInTree = { pathIds, label ->
+                        treeHighlightedPathIds = pathIds
+                        treeHighlightLabel = label
+                        showRelationshipFinderOverlay = false
+                        selectedTab = MainTab.TREE
+                    }
                 )
             }
         }
@@ -1166,6 +1195,7 @@ private fun BaglaAppScaffold(
                     onNavigateToDirectory = { showDirectoryOverlay = true },
                     onNavigateToTree = { selectedTab = MainTab.TREE },
                     onOpenRelationshipFinder = { showRelationshipFinderOverlay = true },
+                    onAddNewMember = { showAddMemberFromHome = true },
                     onNavigateToBusiness = { selectedTab = MainTab.BUSINESS },
                     onNavigateToAi = { selectedTab = MainTab.SARTHI_AI },
                     onNavigateToEvents = { showEventsOverlay = true },
@@ -1178,7 +1208,16 @@ private fun BaglaAppScaffold(
                     members = members,
                     branches = branches,
                     onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                    onOpenDirectory = { showDirectoryOverlay = true }
+                    onOpenDirectory = { showDirectoryOverlay = true },
+                    currentUserName = userName,
+                    currentUserEmail = userEmail,
+                    onSaveMember = onSaveMember,
+                    externalHighlightedPathIds = treeHighlightedPathIds,
+                    externalHighlightLabel = treeHighlightLabel,
+                    onClearExternalHighlight = {
+                        treeHighlightedPathIds = emptySet()
+                        treeHighlightLabel = null
+                    }
                 )
 
                 MainTab.SARTHI_AI -> SarthiAiScreen(
@@ -1255,5 +1294,18 @@ private fun BaglaAppScaffold(
                 )
             }
         }
+    }
+
+    if (showAddMemberFromHome) {
+        MemberRegistrationDialog(
+            initial = null,
+            allMembers = members,
+            language = language,
+            onDismiss = { showAddMemberFromHome = false },
+            onSave = { newMember ->
+                showAddMemberFromHome = false
+                onSaveMember(newMember) {}
+            }
+        )
     }
 }

@@ -260,6 +260,15 @@ class LocalFamilyStore(context: Context) {
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                val rsvpMap = mutableMapOf<String, String>()
+                val rsvpObj = obj.optJSONObject("rsvpByUser")
+                if (rsvpObj != null) {
+                    val keys = rsvpObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        rsvpMap[k] = rsvpObj.optString(k)
+                    }
+                }
                 add(
                     FamilyEvent(
                         id = obj.optString("id"),
@@ -273,7 +282,8 @@ class LocalFamilyStore(context: Context) {
                         rsvpYes = obj.optLong("rsvpYes", 0L),
                         rsvpNo = obj.optLong("rsvpNo", 0L),
                         rsvpMaybe = obj.optLong("rsvpMaybe", 0L),
-                        myRsvp = obj.optString("myRsvp")
+                        myRsvp = obj.optString("myRsvp"),
+                        rsvpByUser = rsvpMap
                     )
                 )
             }
@@ -297,6 +307,7 @@ class LocalFamilyStore(context: Context) {
                     put("rsvpNo", ev.rsvpNo)
                     put("rsvpMaybe", ev.rsvpMaybe)
                     put("myRsvp", ev.myRsvp)
+                    put("rsvpByUser", JSONObject(ev.rsvpByUser))
                 }
             )
         }

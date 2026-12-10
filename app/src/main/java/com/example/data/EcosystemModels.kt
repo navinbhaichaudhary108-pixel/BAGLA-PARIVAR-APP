@@ -27,7 +27,7 @@ data class FamilyBusiness(
     @DocumentId val id: String = "",
     val businessName: String = "",
     val ownerName: String = "",
-    val category: String = "Shops",
+    val category: String = "કરિયાણા & જનરલ સ્ટોર (Grocery & General Store)",
     val description: String = "",
     val phone: String = "",
     val whatsappNumber: String = "",
@@ -104,12 +104,43 @@ data class VyavaharEntry(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+const val CUSTOM_BUSINESS_CATEGORY_OPTION = "➕ અન્ય (જાતે નવી શ્રેણી લખો)"
+
 val BUSINESS_CATEGORIES = listOf(
-    "Hospitals", "Doctors", "Education", "Coaching", "Agriculture",
-    "Shops", "Construction", "Finance", "Legal Services", "IT",
-    "Women Entrepreneurs", "Home Businesses", "Plumbers",
-    "Electricians", "Drivers", "Mechanics", "Local Craftsmen"
+    "ડોક્ટર (Doctors)",
+    "હોસ્પિટલ (Hospitals)",
+    "મેડિકલ સ્ટોર (Medical & Pharmacy)",
+    "લેબોરેટરી (Pathology Lab)",
+    "આયુર્વેદિક / હોમિયોપેથી (Ayurvedic & Homeopathy)",
+    "ખેતી, બિયારણ & ખાતર (Agriculture & Fertilizers)",
+    "પશુપાલન & ડેરી (Dairy & Livestock)",
+    "ટ્રેક્ટર & ખેતી ઓજારો (Tractors & Farm Tools)",
+    "કરિયાણા & જનરલ સ્ટોર (Grocery & General Store)",
+    "કાપડ & રેડીમેડ (Garments & Fashion)",
+    "સોની / જ્વેલર્સ (Jewellery)",
+    "મોબાઈલ & ઇલેક્ટ્રોનિક્સ (Mobile & Electronics)",
+    "હાર્ડવેર & સેનેટરી (Hardware & Paints)",
+    "ફર્નિચર & ઇન્ટિરિયર (Furniture & Decor)",
+    "બાંધકામ & કોન્ટ્રાક્ટર (Construction & Builders)",
+    "જમીન-મકાન / પ્રોપર્ટી (Real Estate)",
+    "ઇલેક્ટ્રિશિયન & પ્લમ્બર (Electrician & Plumber)",
+    "સુથાર, કડિયા & ફેબ્રિકેશન (Carpenter & Fabrication)",
+    "ગેરેજ & ઓટો પાર્ટ્સ (Auto Garage & Parts)",
+    "ટ્રાન્સપોર્ટ & ટ્રાવેલ્સ (Transport & Travels)",
+    "શિક્ષણ & ટ્યુશન (Education & Coaching)",
+    "વીમા, ફાઇનાન્સ & LIC (Insurance & Finance)",
+    "વકીલ, CA & ટેક્સ (Legal & CA Services)",
+    "સરકારી / પ્રાઇવેટ નોકરી (Job / Service)",
+    "કેટરર્સ & મંડપ ડેકોરેશન (Caterers & Events)",
+    "હોટલ, રેસ્ટોરન્ટ & મીઠાઈ (Food & Restaurant)",
+    "ફોટોગ્રાફી & વિડિયોગ્રાફી (Photography)",
+    "બ્યુટી પાર્લર & સલૂન (Salon & Parlour)",
+    "IT, કમ્પ્યુટર & ઓનલાઈન સેવા (IT & CSC Services)",
+    CUSTOM_BUSINESS_CATEGORY_OPTION
 )
+
+val DEFAULT_SELECTABLE_BUSINESS_CATEGORIES =
+    BUSINESS_CATEGORIES.filter { it != CUSTOM_BUSINESS_CATEGORY_OPTION }
 
 val PRIDE_CATEGORIES = listOf(
     "Government Officers", "Police Officers", "Forest Department Officers",

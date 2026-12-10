@@ -509,17 +509,23 @@ class BaglaViewModel(
         }
     }
 
-    fun updateEventRsvp(event: FamilyEvent, choice: String) {
+    fun updateEventRsvp(event: FamilyEvent, choice: String, guestCount: Int = 1) {
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
-            ecosystemRepository.updateEventRsvpAtomic(currentScope(), event.id, choice)
+            ecosystemRepository.updateEventRsvpAtomic(
+                scope = currentScope(),
+                eventId = event.id,
+                choice = choice,
+                guestCount = guestCount,
+                memberName = currentUserName
+            )
                 .onSuccess {
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "હાજરી (RSVP) લાઇવ અપડેટ થઈ ગઈ."
+                        if (choice == "YES") "હાજરી (${guestCount} સભ્ય) લાઇવ સેવ થઈ." else "હાજરી (RSVP) લાઇવ અપડેટ થઈ ગઈ."
                     } else {
-                        "RSVP synced live."
+                        if (choice == "YES") "RSVP saved for $guestCount guest(s)." else "RSVP synced live."
                     }
                 }
                 .onFailure { handleWriteFailure(it, "Update RSVP") }
@@ -678,6 +684,15 @@ class BaglaViewModel(
                     onSuccess()
                 }
                 .onFailure { handleWriteFailure(it, "Add Photo") }
+        }
+    }
+
+    fun updateGalleryPhoto(item: GalleryItem) {
+        if (rejectReadOnlyIfNeeded()) return
+        viewModelScope.launch {
+            familyRepository.updateGalleryItem(currentScope(), item)
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Update Photo") }
         }
     }
 

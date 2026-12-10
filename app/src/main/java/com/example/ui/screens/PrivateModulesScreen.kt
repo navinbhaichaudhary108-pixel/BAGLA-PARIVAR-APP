@@ -119,8 +119,23 @@ fun PrivateModulesScreen(
     onDeleteVyavaharEntry: (String) -> Unit,
     onSaveCommunityRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteCommunityRecord: (String) -> Unit,
+    currentUserName: String = "",
     onBack: () -> Unit
 ) {
+    if (moduleType == PrivateModuleType.NOTIFICATIONS_BULLETIN) {
+        FamilyBulletinScreen(
+            language = language,
+            members = members,
+            events = events,
+            activityLogs = activityLogs,
+            communityRecords = communityRecords,
+            currentUserName = currentUserName,
+            onSaveCommunityRecord = onSaveCommunityRecord,
+            onDeleteCommunityRecord = onDeleteCommunityRecord,
+            onBack = onBack
+        )
+        return
+    }
     BackHandler { onBack() }
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -438,7 +453,9 @@ fun PrivateModulesScreen(
 
             PrivateModuleType.SEVA_EXCHANGE -> {
                 val sevaItems = communityRecords.filter {
-                    it.moduleType == "SEVA_EXCHANGE" && (selectedFilter == null || it.category == selectedFilter)
+                    it.moduleType == "SEVA_EXCHANGE" &&
+                        !it.category.startsWith("EVENT_SEVA:") &&
+                        (selectedFilter == null || it.category == selectedFilter)
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),

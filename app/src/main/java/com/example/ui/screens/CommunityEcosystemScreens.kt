@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
+import com.example.data.FamilyMember
 import com.example.data.JOB_CATEGORIES
 import com.example.data.PRIDE_CATEGORIES
 import com.example.data.SKILL_CATEGORIES
@@ -109,11 +110,24 @@ fun CommunityEcosystemScreen(
     hubType: EcosystemHubType,
     language: AppLanguage,
     records: List<CommunityRecord>,
+    members: List<FamilyMember> = emptyList(),
     onSaveRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onOpenSarthiAi: () -> Unit = {},
     onBack: () -> Unit
 ) {
+    if (hubType == EcosystemHubType.HERITAGE_BAL_GOKUL) {
+        HeritageAndBalGokulScreen(
+            language = language,
+            records = records,
+            members = members,
+            onSaveRecord = onSaveRecord,
+            onDeleteRecord = onDeleteRecord,
+            onOpenSarthiAi = onOpenSarthiAi,
+            onBack = onBack
+        )
+        return
+    }
     BackHandler { onBack() }
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -149,6 +163,9 @@ fun CommunityEcosystemScreen(
     val filtered = remember(records, activeModuleType, selectedCategory) {
         records.filter { r ->
             r.moduleType == activeModuleType &&
+                !r.category.startsWith("BULLETIN_POST:") &&
+                !r.category.startsWith("EVENT_SEVA:") &&
+                !r.category.startsWith("EVENT_RIDE:") &&
                 (selectedCategory == null || r.category.equals(selectedCategory, ignoreCase = true))
         }
     }

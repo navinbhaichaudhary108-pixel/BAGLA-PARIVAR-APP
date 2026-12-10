@@ -732,16 +732,21 @@ fun ApkPortalAndAdminScreen(
                                         .height(52.dp)
                                         .testTag("download_latest_apk_button"),
                                     shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = RoyalMaroon,
+                                        contentColor = Color.White
+                                    )
                                 ) {
-                                    Icon(Icons.Filled.Download, contentDescription = null)
+                                    Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = if (isGu) {
                                             "સત્તાવાર APK ડાઉનલોડ કરો (v${latestPublished.versionName})"
                                         } else {
                                             "Download Official APK (v${latestPublished.versionName})"
-                                        }
+                                        },
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             } else {
@@ -780,6 +785,11 @@ fun ApkPortalAndAdminScreen(
                         }
                     }
                 }
+            }
+
+            // Direct GitHub Releases APK Downloader Card
+            item {
+                GitHubApkDownloaderCard(isGu = isGu)
             }
 
             // Installation Instructions Card (Gujarati + English)

@@ -65,6 +65,7 @@ import com.example.data.INDIAN_STATES
 import com.example.data.MARITAL_STATUSES
 import com.example.data.MEMBER_GENDERS
 import com.example.domain.FamilyLineageEngine
+import com.example.ui.components.PinCodeAutoFillField
 
 /**
  * Full Family Member Registration & Edit Form.
@@ -224,7 +225,7 @@ fun MemberRegistrationDialog(
         title = {
             Column {
                 Text(
-                    text = if (initial == null) {
+                    text = if (initial?.id.isNullOrBlank()) {
                         if (isGu) "નવો પરિવાર સભ્ય નોંધણી" else "New Family Member Registration"
                     } else {
                         if (isGu) "સભ્ય પ્રોફાઇલ સુધારો" else "Edit Member Profile"
@@ -506,6 +507,37 @@ fun MemberRegistrationDialog(
 
                 // SECTION 3: ADDRESS & LOCATION
                 FormSectionHeader(if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location")
+                PinCodeAutoFillField(
+                    pinCode = pinCode,
+                    onPinCodeChange = { pinCode = it },
+                    language = language,
+                    showNativeVsCurrentToggle = true,
+                    testTagPrefix = "member_pincode",
+                    onAddressAutoFilled = { result ->
+                        if (result.taluka.isNotBlank()) taluka = result.taluka
+                        if (result.district.isNotBlank()) district = result.district
+                        if (result.state.isNotBlank()) state = result.state
+                        country = result.country.ifBlank { "India" }
+                    },
+                    onPostOfficeSelected = { postOffice, fillNativeVillage ->
+                        if (postOffice.taluka.isNotBlank()) taluka = postOffice.taluka
+                        if (postOffice.district.isNotBlank()) district = postOffice.district
+                        if (postOffice.state.isNotBlank()) state = postOffice.state
+                        country = postOffice.country.ifBlank { "India" }
+                        if (fillNativeVillage) {
+                            village = postOffice.name
+                            if (currentLocation.isBlank()) {
+                                currentLocation = postOffice.name
+                            }
+                            if (city.isBlank()) {
+                                city = postOffice.taluka.ifBlank { postOffice.district }
+                            }
+                        } else {
+                            currentLocation = postOffice.name
+                            city = postOffice.name
+                        }
+                    }
+                )
                 OutlinedTextField(
                     value = village,
                     onValueChange = { village = it },
@@ -543,13 +575,6 @@ fun MemberRegistrationDialog(
                     value = country,
                     onValueChange = { country = it },
                     label = { Text(if (isGu) "દેશ (Country)" else "Country") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = pinCode,
-                    onValueChange = { pinCode = it.filter { ch -> ch.isDigit() }.take(8) },
-                    label = { Text(if (isGu) "પિન કોડ (PIN Code)" else "PIN Code") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

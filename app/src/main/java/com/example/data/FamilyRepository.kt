@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.domain.CloudPhotoEncoder
 import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
@@ -224,7 +225,10 @@ class FamilyRepository(
         val safeStatus = if (member.approvalStatus in listOf("APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED")) {
             member.approvalStatus
         } else "APPROVED"
-        val safeGallery = member.galleryUris.map { it.trim().take(500) }.filter { it.isNotEmpty() }.take(30)
+        val safeGallery = member.galleryUris
+            .map { CloudPhotoEncoder.encodeForCloudSync(it, maxDimension = 420, maxChars = CloudPhotoEncoder.MAX_ARRAY_PHOTO_CHARS) }
+            .filter { it.isNotEmpty() }
+            .take(30)
 
         return buildMap {
             put("fullName", safeName)
@@ -272,7 +276,7 @@ class FamilyRepository(
             put("twitterUrl", member.twitterUrl.trim().take(240))
             put("telegramUsername", member.telegramUsername.trim().take(120))
             put("otherSocialLinks", member.otherSocialLinks.trim().take(300))
-            put("profilePhotoUri", member.profilePhotoUri.trim().take(500))
+            put("profilePhotoUri", CloudPhotoEncoder.encodeForCloudSync(member.profilePhotoUri, maxDimension = 420))
             put("galleryUris", safeGallery)
             put("contributions", member.contributions.trim().take(600))
             put("healthNotes", member.healthNotes.trim().take(300))
@@ -465,12 +469,15 @@ class FamilyRepository(
     internal fun buildFamilyProfileFields(profile: FamilyProfile): Map<String, Any> {
         val safeName = profile.familyName.trim().ifBlank { profile.gujaratiFamilyName.trim() }.take(140)
         require(safeName.isNotEmpty()) { "Family name is required" }
-        val safeGallery = profile.galleryUris.map { it.trim().take(500) }.filter { it.isNotEmpty() }.take(30)
+        val safeGallery = profile.galleryUris
+            .map { CloudPhotoEncoder.encodeForCloudSync(it, maxDimension = 420, maxChars = CloudPhotoEncoder.MAX_ARRAY_PHOTO_CHARS) }
+            .filter { it.isNotEmpty() }
+            .take(30)
         return buildMap {
             put("familyName", safeName)
             put("gujaratiFamilyName", profile.gujaratiFamilyName.trim().take(140))
-            put("logoUri", profile.logoUri.trim().take(500))
-            put("coverPhotoUri", profile.coverPhotoUri.trim().take(500))
+            put("logoUri", CloudPhotoEncoder.encodeForCloudSync(profile.logoUri, maxDimension = 360))
+            put("coverPhotoUri", CloudPhotoEncoder.encodeForCloudSync(profile.coverPhotoUri, maxDimension = 640))
             put("introduction", profile.introduction.trim().take(1000))
             put("mainVillage", profile.mainVillage.trim().take(120))
             put("currentLocation", profile.currentLocation.trim().take(140))
@@ -622,13 +629,16 @@ class FamilyRepository(
             put("eventDate", safeDate)
             put("location", event.location.trim().take(140))
             put("description", event.description.trim().take(600))
-            put("attachmentUri", event.attachmentUri.trim().take(500))
+            put("attachmentUri", CloudPhotoEncoder.encodeForCloudSync(event.attachmentUri, maxDimension = 640))
             put("rsvpYes", event.rsvpYes.coerceIn(0L, 100000L))
             put("rsvpNo", event.rsvpNo.coerceIn(0L, 100000L))
             put("rsvpMaybe", event.rsvpMaybe.coerceIn(0L, 100000L))
             put("myRsvp", if (event.myRsvp in listOf("", "YES", "NO", "MAYBE")) event.myRsvp else "")
             if (event.rsvpByUser.isNotEmpty()) {
-                put("rsvpByUser", event.rsvpByUser.filterValues { it in listOf("YES", "NO", "MAYBE") })
+                put(
+                    "rsvpByUser",
+                    event.rsvpByUser.filterValues { com.example.domain.RsvpCodec.isValidEncodedValue(it) }
+                )
             }
             put("updatedAt", FieldValue.serverTimestamp())
         }
@@ -723,7 +733,7 @@ class FamilyRepository(
         val safeTitle = item.title.trim().take(120)
         require(safeTitle.isNotEmpty()) { "Photo title is required" }
         val safeAlbum = item.albumName.trim().ifBlank { "પરિવાર" }.take(80)
-        val safeUri = item.photoUri.trim().take(500)
+        val safeUri = CloudPhotoEncoder.encodeForCloudSync(item.photoUri, maxDimension = 640)
         require(safeUri.isNotEmpty()) { "Photo URI is required" }
         return mapOf(
             "title" to safeTitle,
@@ -742,12 +752,68 @@ class FamilyRepository(
         val path = docRef.path
         return try {
             requireAuthorizedForScope(scope)
-            docRef.set(buildGalleryItemPayload(item)).await()
+            val payload = buildGalleryItemPayload(item)
+            try {
+                docRef.set(payload).await()
+            } catch (e: FirebaseFirestoreException) {
+                val uriStr = payload["photoUri"] as? String ?: ""
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && uriStr.length > 500) {
+                    val fallbackUri = item.photoUri.trim().take(500)
+                    if (fallbackUri.isNotEmpty()) {
+                        docRef.set(payload + ("photoUri" to fallbackUri)).await()
+                    } else throw e
+                } else throw e
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateGalleryItem(scope: FamilyDataScope, item: GalleryItem): Result<Unit> {
+        if (item.id.isBlank()) return addGalleryItem(scope, item)
+        val docRef = scope.rootDoc(db).collection("gallery_items").document(item.id)
+        val path = docRef.path
+        return try {
+            requireAuthorizedForScope(scope)
+            val safeTitle = item.title.trim().take(120)
+            require(safeTitle.isNotEmpty()) { "Photo title is required" }
+            val safeAlbum = item.albumName.trim().ifBlank { "પરિવાર" }.take(80)
+            val safeUri = CloudPhotoEncoder.encodeForCloudSync(item.photoUri, maxDimension = 640)
+            require(safeUri.isNotEmpty()) { "Photo URI is required" }
+            val fields = mapOf<String, Any>(
+                "title" to safeTitle,
+                "albumName" to safeAlbum,
+                "photoUri" to safeUri,
+                "capturedDate" to item.capturedDate.trim().take(20),
+                "notes" to item.notes.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            try {
+                try {
+                    docRef.update(fields).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && safeUri.length > 500) {
+                        val fallbackUri = item.photoUri.trim().take(500)
+                        if (fallbackUri.isNotEmpty()) {
+                            docRef.update(fields + ("photoUri" to fallbackUri)).await()
+                        } else throw e
+                    } else throw e
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(documentPath = path, fields = fields, mergeFields = true)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

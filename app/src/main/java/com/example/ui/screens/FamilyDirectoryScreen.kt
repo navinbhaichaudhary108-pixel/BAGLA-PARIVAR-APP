@@ -58,6 +58,8 @@ import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
+import com.example.ui.components.LocationPinAccentColor
+import com.example.ui.components.LocationPinLabel
 import com.example.ui.theme.RoyalMaroon
 
 private val EIGHT_BLOOD_GROUPS = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
@@ -446,14 +448,22 @@ private fun MemberDirectoryCard(
                         append(member.branchName)
                         append(if (isGu) " • પેઢી ${member.generation}" else " • Gen ${member.generation}")
                         if (age != null) append(if (isGu) " • $age વર્ષ" else " • $age yrs")
-                        val loc = member.primaryLocation()
-                        if (loc.isNotBlank()) append(" • $loc")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val loc = member.primaryLocation()
+                if (loc.isNotBlank()) {
+                    LocationPinLabel(
+                        text = loc,
+                        iconSize = 13.dp,
+                        iconTint = LocationPinAccentColor,
+                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
                 val workLine = listOf(member.profession, member.businessName)
                     .filter { it.isNotBlank() }
                     .joinToString(" • ")

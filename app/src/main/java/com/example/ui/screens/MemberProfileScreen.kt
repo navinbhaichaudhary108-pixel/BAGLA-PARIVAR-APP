@@ -83,6 +83,10 @@ import com.example.data.FamilyMember
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.FamilyLineageEngine
+import com.example.ui.components.LocationPinAccentColor
+import com.example.ui.components.LocationPinOnDarkAccent
+import com.example.ui.components.MapPinIcon
+import com.example.ui.components.formatDeduplicatedVillageLocation
 
 /**
  * Full Dedicated Individual Member Profile Screen.
@@ -148,16 +152,7 @@ fun MemberProfileScreen(
     }
 
     fun openExternalUrl(raw: String) {
-        val cleaned = raw.trim()
-        if (cleaned.isBlank()) return
-        val finalUrl = if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
-            cleaned
-        } else {
-            "https://$cleaned"
-        }
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(finalUrl)))
-        }
+        ContactAndExportHelpers.openExternalWebUrl(context, raw, allowBareDomain = true)
     }
 
     val naText = if (isGu) "ઉપલબ્ધ નથી" else "Not Available"
@@ -271,6 +266,25 @@ fun MemberProfileScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 )
+                            }
+                            val heroLocation = formatDeduplicatedVillageLocation(
+                                mainVillage = member.village,
+                                currentLocation = member.currentLocation.ifBlank { member.city },
+                                isGu = isGu
+                            )
+                            if (heroLocation.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.padding(top = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    MapPinIcon(size = 14.dp, tint = LocationPinOnDarkAccent)
+                                    Text(
+                                        text = heroLocation,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White.copy(alpha = 0.95f)
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             FlowRow(
@@ -481,13 +495,13 @@ fun MemberProfileScreen(
                 title = if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location",
                 icon = Icons.Outlined.Home
             ) {
-                ProfileRow(if (isGu) "મૂળ ગામ" else "Village", member.village.ifBlank { naText })
-                ProfileRow(if (isGu) "શહેર" else "City", member.city.ifBlank { naText })
+                LocationProfileRow(if (isGu) "મૂળ ગામ" else "Village", member.village.ifBlank { naText }, showPin = member.village.isNotBlank())
+                LocationProfileRow(if (isGu) "શહેર" else "City", member.city.ifBlank { naText }, showPin = member.city.isNotBlank())
                 ProfileRow(if (isGu) "તાલુકો" else "Taluka", member.taluka.ifBlank { naText })
                 ProfileRow(if (isGu) "જિલ્લો" else "District", member.district.ifBlank { naText })
                 ProfileRow(if (isGu) "રાજ્ય / દેશ" else "State / Country", listOf(member.state, member.country).filter { it.isNotBlank() }.joinToString(", ").ifBlank { naText })
                 if (member.pinCode.isNotBlank()) ProfileRow(if (isGu) "પિન કોડ" else "PIN Code", member.pinCode)
-                ProfileRow(if (isGu) "હાલનું સ્થળ" else "Current Location", member.currentLocation.ifBlank { naText })
+                LocationProfileRow(if (isGu) "હાલનું સ્થળ" else "Current Location", member.currentLocation.ifBlank { naText }, showPin = member.currentLocation.isNotBlank())
                 ProfileRow(if (isGu) "કાયમી સરનામું" else "Permanent Address", member.permanentAddress.ifBlank { member.address }.ifBlank { naText })
                 if (member.currentAddress.isNotBlank()) {
                     ProfileRow(if (isGu) "હાલનું સરનામું" else "Current Address", member.currentAddress)
@@ -779,5 +793,40 @@ private fun ProfileRow(
             color = highlightColor ?: MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(0.58f)
         )
+    }
+}
+
+@Composable
+private fun LocationProfileRow(
+    label: String,
+    value: String,
+    showPin: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.42f)
+        )
+        Row(
+            modifier = Modifier.weight(0.58f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (showPin) {
+                MapPinIcon(size = 14.dp, tint = LocationPinAccentColor)
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }

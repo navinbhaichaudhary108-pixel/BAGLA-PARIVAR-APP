@@ -50,6 +50,17 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().remove(KEY_GEMINI_API_KEY).apply()
     }
 
+    // --- GITHUB REPOSITORY SLUG (FOR DIRECT GITHUB RELEASES APK DOWNLOAD) ---
+    fun loadGitHubRepo(): String = prefs.getString(KEY_GITHUB_REPO, "").orEmpty().trim()
+    fun saveGitHubRepo(repoInput: String) {
+        val cleaned = repoInput.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_GITHUB_REPO).apply()
+        } else {
+            prefs.edit().putString(KEY_GITHUB_REPO, cleaned).apply()
+        }
+    }
+
     // --- BUSINESSES ---
     fun loadBusinesses(): List<FamilyBusiness> = runCatching {
         val raw = prefs.getString(KEY_BUSINESSES, null) ?: return emptyList()
@@ -265,5 +276,6 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_GEMINI_API_KEY = "sarthi_gemini_api_key"
+        private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
     }
 }

@@ -216,26 +216,30 @@ class LocalBaglaViewModel(
         _statusBanner.value = if (isGu) "પ્રસંગ દૂર કરાયો છે." else "Event removed."
     }
 
-    fun updateEventRsvp(event: FamilyEvent, choice: String) {
+    fun updateEventRsvp(event: FamilyEvent, choice: String, guestCount: Int = 1) {
         if (choice !in listOf("YES", "NO", "MAYBE")) return
-        var yes = event.rsvpYes
-        var no = event.rsvpNo
-        var maybe = event.rsvpMaybe
-        when (event.myRsvp) {
-            "YES" -> yes = (yes - 1).coerceAtLeast(0L)
-            "NO" -> no = (no - 1).coerceAtLeast(0L)
-            "MAYBE" -> maybe = (maybe - 1).coerceAtLeast(0L)
-        }
-        when (choice) {
-            "YES" -> yes += 1
-            "NO" -> no += 1
-            "MAYBE" -> maybe += 1
-        }
-        val updatedEvent = event.copy(rsvpYes = yes, rsvpNo = no, rsvpMaybe = maybe, myRsvp = choice)
+        val updatedMap = event.rsvpByUser.toMutableMap()
+        updatedMap["local_user"] = com.example.domain.RsvpCodec.encodeValue(
+            choice = choice,
+            guestCount = guestCount,
+            displayName = if (_language.value == AppLanguage.GUJARATI) "પરિવાર સભ્ય (તમે)" else "Family Member (You)"
+        )
+        val (yesGuests, maybeCount, noCount) = com.example.domain.RsvpCodec.recomputeTotals(updatedMap)
+        val updatedEvent = event.copy(
+            rsvpYes = yesGuests,
+            rsvpNo = noCount,
+            rsvpMaybe = maybeCount,
+            myRsvp = choice,
+            rsvpByUser = updatedMap
+        )
         val updated = _events.value.map { if (it.id == event.id) updatedEvent else it }
         _events.value = updated
         store.saveEvents(updated)
-        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) "હાજરી (RSVP) અપડેટ થઈ." else "RSVP updated."
+        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+            if (choice == "YES") "હાજરી ($guestCount સભ્ય) અપડેટ થઈ." else "હાજરી (RSVP) અપડેટ થઈ."
+        } else {
+            "RSVP updated."
+        }
     }
 
     fun saveBusiness(business: FamilyBusiness, onComplete: () -> Unit = {}) {
@@ -353,6 +357,12 @@ class LocalBaglaViewModel(
         store.saveGallery(updated)
         _statusBanner.value = if (isGu) "ફોટો ગેલેરીમાં ઉમેરાયો છે." else "Photo added to local gallery."
         onComplete()
+    }
+
+    fun updateGalleryPhoto(item: GalleryItem) {
+        val updated = _gallery.value.map { if (it.id == item.id) item else it }
+        _gallery.value = updated
+        store.saveGallery(updated)
     }
 
     fun deleteGalleryPhoto(itemId: String) {

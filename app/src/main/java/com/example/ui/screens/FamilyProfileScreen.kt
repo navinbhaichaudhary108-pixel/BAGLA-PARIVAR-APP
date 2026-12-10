@@ -70,6 +70,10 @@ import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.ui.components.LocationPinOnDarkAccent
+import com.example.ui.components.MapPinIcon
+import com.example.ui.components.PinCodeAutoFillField
+import com.example.ui.components.formatDeduplicatedVillageLocation
 
 /**
  * Dedicated Complete Family Profile System.
@@ -304,14 +308,24 @@ private fun FamilyProfileCard(
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
-                        if (profile.mainVillage.isNotBlank() || profile.currentLocation.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
+                        val cleanLocation = formatDeduplicatedVillageLocation(
+                            mainVillage = profile.mainVillage,
+                            currentLocation = profile.currentLocation,
+                            isGu = isGu
+                        )
+                        if (cleanLocation.isNotBlank()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                MapPinIcon(
+                                    size = 15.dp,
+                                    tint = LocationPinOnDarkAccent
+                                )
                                 Text(
-                                    text = listOf(profile.mainVillage, profile.currentLocation).filter { it.isNotBlank() }.joinToString(" • "),
+                                    text = cleanLocation,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f)
+                                    color = Color.White.copy(alpha = 0.95f)
                                 )
                             }
                         }
@@ -436,6 +450,7 @@ private fun FamilyProfileEditorDialog(
 
     var gujaratiFamilyName by remember { mutableStateOf(initial?.gujaratiFamilyName.orEmpty()) }
     var familyName by remember { mutableStateOf(initial?.familyName.orEmpty()) }
+    var profilePinCode by remember { mutableStateOf("") }
     var mainVillage by remember { mutableStateOf(initial?.mainVillage.orEmpty()) }
     var currentLocation by remember { mutableStateOf(initial?.currentLocation.orEmpty()) }
     var introduction by remember { mutableStateOf(initial?.introduction.orEmpty()) }
@@ -512,6 +527,36 @@ private fun FamilyProfileEditorDialog(
                     placeholder = { Text("Bagla Parivar - Main Heritage") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
+                )
+                PinCodeAutoFillField(
+                    pinCode = profilePinCode,
+                    onPinCodeChange = { profilePinCode = it },
+                    language = language,
+                    showNativeVsCurrentToggle = true,
+                    testTagPrefix = "family_profile_pincode",
+                    onAddressAutoFilled = { result ->
+                        val summary = listOf(result.taluka, result.district)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString(", ")
+                        if (mainVillage.isBlank() && summary.isNotBlank()) {
+                            mainVillage = summary
+                        }
+                    },
+                    onPostOfficeSelected = { postOffice, fillNative ->
+                        val areaText = listOf(postOffice.name, postOffice.district)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString(", ")
+                        if (fillNative) {
+                            mainVillage = postOffice.name
+                            if (currentLocation.isBlank()) {
+                                currentLocation = areaText
+                            }
+                        } else {
+                            currentLocation = areaText
+                        }
+                    }
                 )
                 OutlinedTextField(
                     value = mainVillage,

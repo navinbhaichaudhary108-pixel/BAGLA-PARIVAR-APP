@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,15 +23,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoAwesome
+import com.example.ui.components.VamshvrukshIcons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -39,9 +41,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Translate
@@ -67,8 +70,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppLanguage
@@ -92,6 +98,8 @@ import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.UpcomingCelebration
 import com.example.ui.components.LiveSyncStatusPill
+import com.example.ui.components.LocationPinAccentColor
+import com.example.ui.components.MapPinIcon
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -127,6 +135,7 @@ fun HomeScreen(
     onNavigateToDirectory: () -> Unit,
     onNavigateToTree: () -> Unit,
     onOpenRelationshipFinder: () -> Unit = {},
+    onAddNewMember: () -> Unit = {},
     onNavigateToBusiness: () -> Unit,
     onNavigateToAi: () -> Unit,
     onNavigateToEvents: () -> Unit,
@@ -355,8 +364,13 @@ fun HomeScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Royal Heritage Welcome Banner with Date, A-/A+ Font Controls, Dark Mode & Language
+        // 1. Finalized Royal Heritage Hero Banner Card
         item {
+            val heroTextShadow = Shadow(
+                color = Color.Black.copy(alpha = 0.78f),
+                offset = Offset(0f, 2f),
+                blurRadius = 6f
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -365,7 +379,7 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(225.dp)
+                        .height(216.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_heritage),
@@ -379,8 +393,9 @@ fun HomeScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        DeepMaroon.copy(alpha = 0.34f),
-                                        DeepMaroon.copy(alpha = 0.84f)
+                                        DeepMaroon.copy(alpha = 0.36f),
+                                        DeepMaroon.copy(alpha = 0.28f),
+                                        DeepMaroon.copy(alpha = 0.86f)
                                     )
                                 )
                             )
@@ -388,9 +403,10 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
+                        // Top Row: Circular Emblem + Title/Greeting on Left, ONLY Theme + Language on Right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -404,22 +420,24 @@ fun HomeScreen(
                                 Image(
                                     painter = painterResource(id = R.drawable.img_bagla_family_emblem),
                                     contentDescription = "બગલા પરિવાર લોગો",
+                                    contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, Color(0xFFFACC15).copy(alpha = 0.85f), CircleShape)
                                 )
                                 Column {
                                     Text(
                                         text = if (isGu) "બગલા પરિવાર" else "Bagla Parivar",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = BrightGold,
+                                        style = MaterialTheme.typography.titleLarge.copy(shadow = heroTextShadow),
+                                        color = Color(0xFFFACC15),
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = if (isGu) "જય શ્રી કૃષ્ણ, $userName" else "Welcome, $userName",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(shadow = heroTextShadow),
                                         color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -431,40 +449,10 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.18f),
-                                    modifier = Modifier
-                                        .clickable { onChangeFontScale((fontScale - 0.1f).coerceAtLeast(0.85f)) }
-                                        .testTag("home_font_minus")
-                                ) {
-                                    Text(
-                                        text = "A-",
-                                        color = BrightGold,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.18f),
-                                    modifier = Modifier
-                                        .clickable { onChangeFontScale((fontScale + 0.1f).coerceAtMost(1.35f)) }
-                                        .testTag("home_font_plus")
-                                ) {
-                                    Text(
-                                        text = "A+",
-                                        color = BrightGold,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                    )
-                                }
-                                Surface(
                                     shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.18f),
+                                    color = Color.White.copy(alpha = 0.20f),
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(36.dp)
                                         .clickable(onClick = onToggleTheme)
                                         .testTag("theme_toggle_button")
                                 ) {
@@ -472,81 +460,85 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                             contentDescription = "Toggle Theme",
-                                            tint = BrightGold,
-                                            modifier = Modifier.size(16.dp)
+                                            tint = Color(0xFFFACC15),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
-                                    color = Color.White.copy(alpha = 0.18f),
+                                    color = Color.White.copy(alpha = 0.20f),
                                     modifier = Modifier
                                         .clickable(onClick = onToggleLanguage)
                                         .testTag("language_toggle_chip")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Translate,
                                             contentDescription = "Switch Language",
-                                            tint = BrightGold,
+                                            tint = Color(0xFFFACC15),
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = if (isGu) "EN" else "ગુજ",
+                                            text = if (isGu) "EN" else "ગુ",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
                             }
                         }
 
-                        // Today's Gujarati + English Date & Mode Chip
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.28f),
-                            shape = RoundedCornerShape(12.dp)
+                        // Bottom Centered 3 Closely Stacked Royal Text Lines
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = todayDateStrip,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                LiveSyncStatusPill(
-                                    syncDiagnostics = syncDiagnostics,
-                                    language = language,
-                                    onClick = onNavigateToProfile
-                                )
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "वसुधैव कुटुम्बकम्",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    shadow = heroTextShadow
+                                ),
+                                color = Color(0xFFFACC15),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = todayDateStrip,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    shadow = heroTextShadow
+                                ),
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 text = if (isGu) {
                                     "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો."
                                 } else {
                                     "One Family – One Identity – One Digital Legacy."
                                 },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} • સારથી AI • બગલા પરિવાર ઇકોસિસ્ટમ",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrightGold.copy(alpha = 0.92f)
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = heroTextShadow
+                                ),
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -622,11 +614,22 @@ fun HomeScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(m.displayName(language), fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                "${m.primaryLocation()} • ${m.bloodGroup} • ${m.profession.ifBlank { m.branchName }}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            val mLoc = m.primaryLocation()
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (mLoc.isNotBlank()) {
+                                                    MapPinIcon(size = 13.dp, tint = LocationPinAccentColor)
+                                                }
+                                                Text(
+                                                    listOf(mLoc, m.bloodGroup, m.profession.ifBlank { m.branchName })
+                                                        .filter { it.isNotBlank() }
+                                                        .joinToString(" • "),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                         Text(
                                             text = if (isGu) "સભ્ય" else "Member",
@@ -907,24 +910,27 @@ fun HomeScreen(
                     )
                     StatTile(
                         modifier = Modifier.weight(1f).height(uniformCardHeight),
-                        icon = Icons.Filled.AccountTree,
+                        icon = VamshvrukshIcons.TreesFilled,
                         value = "${branches.size}",
                         label = if (isGu) "પરિવાર શાખા" else "Branches",
                         onClick = onNavigateToTree
                     )
                 }
 
-                // Row 3: બ્લડ ડોનર & પ્રસંગો
+                // Row 3: સંબંધ શોધક & પ્રસંગો
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    StatTile(
-                        modifier = Modifier.weight(1f).height(uniformCardHeight),
-                        icon = Icons.Filled.Bloodtype,
-                        value = "$bloodDonorCount",
-                        label = if (isGu) "બ્લડ ડોનર" else "Blood Donors",
-                        onClick = { onOpenHub(HubSection.BLOOD_SOS) }
+                    QuickActionStatTile(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(uniformCardHeight)
+                            .testTag("home_relationship_finder_stat_card"),
+                        icon = Icons.AutoMirrored.Filled.CompareArrows,
+                        title = if (isGu) "સંબંધ શોધક" else "Relation Finder",
+                        subtitle = if (isGu) "પરિવાર સંબંધ જાણો" else "Find Relation",
+                        onClick = onOpenRelationshipFinder
                     )
                     StatTile(
                         modifier = Modifier.weight(1f).height(uniformCardHeight),
@@ -985,7 +991,7 @@ fun HomeScreen(
             }
         }
 
-        // 6. Clean 11-Item BAGLA PARIVAR Digital Services Grid
+        // 6. Exact 9-Item BAGLA PARIVAR Digital Services Grid (Clean 3x3 Order)
         item {
             Text(
                 text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
@@ -995,16 +1001,40 @@ fun HomeScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Row 1: પ્રસંગ, બ્લડ ડોનેટ, ડિજિટલ ID
+                // Row 1: 1. ડિજિટલ ID, 2. પ્રસંગ, 3. સૂચના
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_digital_id"),
+                        icon = Icons.Filled.Badge,
+                        label = if (isGu) "ડિજિટલ ID" else "Digital ID",
+                        onClick = onOpenDigitalIdCard
+                    )
+                    EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_events"),
                         icon = Icons.Filled.Event,
                         label = if (isGu) "પ્રસંગ" else "Events",
                         onClick = onNavigateToEvents
+                    )
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_bulletin"),
+                        icon = Icons.Filled.Notifications,
+                        label = if (isGu) "સૂચના" else "Notices",
+                        onClick = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) }
+                    )
+                }
+                // Row 2: 4. પરિવાર પ્રોફાઇલ, 5. બ્લડ ડોનેટ, 6. વારસો & ગોકુળ
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("quick_family_profiles"),
+                        icon = Icons.Filled.Groups,
+                        label = if (isGu) "પરિવાર પ્રોફાઇલ" else "Family Profile",
+                        onClick = onOpenFamilyProfiles
                     )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_blood"),
@@ -1013,138 +1043,58 @@ fun HomeScreen(
                         onClick = { onOpenHub(HubSection.BLOOD_SOS) }
                     )
                     EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_digital_id"),
-                        icon = Icons.Filled.Badge,
-                        label = if (isGu) "ડિજિટલ ID" else "Digital ID",
-                        onClick = onOpenDigitalIdCard
-                    )
-                }
-                // Row 2: વારસો & ગોકુળ, બુલેટિન, પરિવાર પ્રોફાઈલ
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_heritage"),
-                        icon = Icons.Filled.MenuBook,
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
                         label = if (isGu) "વારસો & ગોકુળ" else "Heritage & Kids",
                         onClick = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) }
                     )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_bulletin"),
-                        icon = Icons.Filled.Notifications,
-                        label = if (isGu) "બુલેટિન" else "Bulletin",
-                        onClick = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) }
-                    )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("quick_family_profiles"),
-                        icon = Icons.Filled.Groups,
-                        label = if (isGu) "પરિવાર પ્રોફાઈલ" else "Family Profiles",
-                        onClick = onOpenFamilyProfiles
-                    )
                 }
-                // Row 3: બિઝનેસ, આંકડા & PDF, સેટિંગ્સ & APK
+                // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. નવો સભ્ય ઉમેરો
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("quick_business_hub"),
-                        icon = Icons.Filled.BusinessCenter,
-                        label = if (isGu) "બિઝનેસ" else "Business",
-                        onClick = onNavigateToBusiness
-                    )
-                    EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_analytics"),
                         icon = Icons.Filled.BarChart,
-                        label = if (isGu) "આંકડા & PDF" else "Analytics & PDF",
+                        label = if (isGu) "આંકડા & PDF" else "Stats & PDF",
                         onClick = { onOpenHub(HubSection.ANALYTICS) }
                     )
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("quick_profile_settings"),
-                        icon = Icons.Filled.Lock,
+                        icon = Icons.Filled.Settings,
                         label = if (isGu) "સેટિંગ્સ & APK" else "Settings & APK",
                         onClick = onNavigateToProfile
                     )
+                    EcosystemActionTile(
+                        modifier = Modifier.weight(1f).testTag("eco_add_member"),
+                        icon = Icons.Filled.PersonAdd,
+                        label = if (isGu) "નવો સભ્ય ઉમેરો" else "Add Member",
+                        onClick = onAddNewMember
+                    )
                 }
-                // Row 4: વંશવૃક્ષ, સંબંધ શોધક
+            }
+        }
+
+        // 7. Upcoming Events & Birthdays/Anniversaries (Shown only when items exist — no bottom empty state box)
+        if (events.isNotEmpty() || upcomingCelebrations.isNotEmpty()) {
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_family_tree"),
-                        icon = Icons.Filled.AccountTree,
-                        label = if (isGu) "વંશવૃક્ષ" else "Family Tree",
-                        onClick = onNavigateToTree
+                    Text(
+                        text = if (isGu) "તાજેતરના પ્રસંગો અને જન્મદિવસ" else "Events & Birthdays",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_relationship_finder"),
-                        icon = Icons.Filled.CompareArrows,
-                        label = if (isGu) "સંબંધ શોધક" else "Relation Finder",
-                        onClick = onOpenRelationshipFinder
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
-
-        // 7. Upcoming Events & Birthdays/Anniversaries
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isGu) "તાજેતરના પ્રસંગો અને જન્મદિવસ" else "Events & Birthdays",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                TextButton(onClick = onNavigateToEvents) {
-                    Text(if (isGu) "બધું જુઓ" else "View All")
-                }
-            }
-        }
-
-        if (events.isEmpty() && upcomingCelebrations.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Cake,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Text(
-                            text = if (isGu) {
-                                "હજી સુધી કોઈ પરિવાર સભ્ય કે પ્રસંગ ઉમેરેલ નથી."
-                            } else {
-                                "No family members or events added yet."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = onNavigateToDirectory,
-                            colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
-                        ) {
-                            Text(if (isGu) "+ પ્રથમ પરિવાર સભ્ય ઉમેરો" else "+ Add First Family Member")
-                        }
+                    TextButton(onClick = onNavigateToEvents) {
+                        Text(if (isGu) "બધું જુઓ" else "View All")
                     }
                 }
             }
-        } else {
             items(events.take(3), key = { "ev_${it.id}" }) { event ->
                 Card(
                     modifier = Modifier
@@ -1178,11 +1128,31 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "${event.eventDate}${if (event.location.isNotBlank()) " • ${event.location}" else ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = event.eventDate,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (event.location.isNotBlank()) {
+                                    Text(
+                                        text = "•",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    MapPinIcon(size = 13.dp, tint = LocationPinAccentColor)
+                                    Text(
+                                        text = event.location,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                         if (event.rsvpYes > 0) {
                             Surface(
@@ -1291,6 +1261,62 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionStatTile(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = CircleShape,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

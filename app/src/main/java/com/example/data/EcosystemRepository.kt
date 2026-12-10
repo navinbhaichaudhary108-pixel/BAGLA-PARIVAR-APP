@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.domain.CloudPhotoEncoder
 import com.example.firebase.FirestoreRestFallbackClient
 import com.example.firebase.OperationType
 import com.example.firebase.formatFirestoreError
@@ -100,7 +101,10 @@ class EcosystemRepository(
     internal fun buildBusinessFields(business: FamilyBusiness): Map<String, Any> {
         val safeName = business.businessName.trim().take(160)
         require(safeName.isNotEmpty()) { "Business name is required" }
-        val safeCat = if (business.category in BUSINESS_CATEGORIES) business.category else "Shops"
+        val safeCat = business.category.trim()
+            .takeIf { it.isNotEmpty() && it != CUSTOM_BUSINESS_CATEGORY_OPTION }
+            ?.take(80)
+            ?: DEFAULT_SELECTABLE_BUSINESS_CATEGORIES.first()
         return buildMap {
             put("businessName", safeName)
             put("ownerName", business.ownerName.trim().take(120))
@@ -114,7 +118,7 @@ class EcosystemRepository(
             put("openingHours", business.openingHours.trim().take(120))
             put("website", business.website.trim().take(240))
             put("familyDiscount", business.familyDiscount.trim().take(120))
-            put("logoUri", business.logoUri.trim().take(500))
+            put("logoUri", CloudPhotoEncoder.encodeForCloudSync(business.logoUri, maxDimension = 360))
             put("verified", business.verified)
             put("recommendations", business.recommendations.coerceIn(0L, 100000L))
             put("updatedAt", FieldValue.serverTimestamp())
@@ -243,7 +247,7 @@ class EcosystemRepository(
             put("whatsappNumber", record.whatsappNumber.trim().take(30))
             put("amountOrSeats", record.amountOrSeats.trim().take(80))
             put("upiId", record.upiId.trim().take(120))
-            put("photoUri", record.photoUri.trim().take(500))
+            put("photoUri", CloudPhotoEncoder.encodeForCloudSync(record.photoUri, maxDimension = 640))
             put("status", safeStatus)
             put("verified", record.verified)
             put("consentGiven", record.consentGiven)
@@ -344,7 +348,7 @@ class EcosystemRepository(
             put("bloodGroup", safeBlood)
             put("recordDate", record.recordDate.trim().take(30))
             put("notes", record.notes.trim().take(1200))
-            put("attachmentUri", record.attachmentUri.trim().take(500))
+            put("attachmentUri", CloudPhotoEncoder.encodeForCloudSync(record.attachmentUri, maxDimension = 640))
             put("updatedAt", FieldValue.serverTimestamp())
         }
     }
@@ -464,11 +468,13 @@ class EcosystemRepository(
         }
     }
 
-    // --- 5. ATOMIC MULTI-USER EVENT RSVP TRANSACTION ---
+    // --- 5. ATOMIC MULTI-USER EVENT RSVP TRANSACTION (WITH HEADCOUNT & GUEST LIST) ---
     suspend fun updateEventRsvpAtomic(
         scope: FamilyDataScope,
         eventId: String,
-        choice: String
+        choice: String,
+        guestCount: Int = 1,
+        memberName: String = ""
     ): Result<Unit> {
         val path = "${scope.rootPath()}/events/$eventId"
         return try {
@@ -486,36 +492,22 @@ class EcosystemRepository(
                 val updatedMap = rawMap.entries
                     .mapNotNull { (k, v) ->
                         val str = v as? String
-                        if (str in listOf("YES", "NO", "MAYBE")) k to str else null
+                        if (str != null && com.example.domain.RsvpCodec.isValidEncodedValue(str)) k to str else null
                     }
                     .toMap()
                     .toMutableMap()
 
-                val previousChoice = updatedMap[uid] ?: (snap.getString("myRsvp").orEmpty())
-                var yes = (snap.get("rsvpYes") as? Number)?.toLong() ?: 0L
-                var no = (snap.get("rsvpNo") as? Number)?.toLong() ?: 0L
-                var maybe = (snap.get("rsvpMaybe") as? Number)?.toLong() ?: 0L
+                val safeName = memberName.trim().ifBlank { auth.currentUser?.displayName.orEmpty() }
+                updatedMap[uid] = com.example.domain.RsvpCodec.encodeValue(choice, guestCount, safeName)
 
-                if (previousChoice != choice) {
-                    when (previousChoice) {
-                        "YES" -> yes = (yes - 1L).coerceAtLeast(0L)
-                        "NO" -> no = (no - 1L).coerceAtLeast(0L)
-                        "MAYBE" -> maybe = (maybe - 1L).coerceAtLeast(0L)
-                    }
-                    when (choice) {
-                        "YES" -> yes += 1L
-                        "NO" -> no += 1L
-                        "MAYBE" -> maybe += 1L
-                    }
-                }
-                updatedMap[uid] = choice
+                val (yesGuests, maybeCount, noCount) = com.example.domain.RsvpCodec.recomputeTotals(updatedMap)
 
                 tx.update(
                     docRef,
                     mapOf(
-                        "rsvpYes" to yes,
-                        "rsvpNo" to no,
-                        "rsvpMaybe" to maybe,
+                        "rsvpYes" to yesGuests,
+                        "rsvpNo" to noCount,
+                        "rsvpMaybe" to maybeCount,
                         "myRsvp" to choice,
                         "rsvpByUser" to updatedMap,
                         "updatedAt" to FieldValue.serverTimestamp()

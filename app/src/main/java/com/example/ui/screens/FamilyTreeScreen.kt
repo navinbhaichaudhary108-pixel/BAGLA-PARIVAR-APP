@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,62 +17,71 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
-import com.example.domain.FamilyInsightsHelper
-import com.example.domain.RelationshipFinder
+import com.example.domain.FamilyTreeGraphBuilder
+import com.example.ui.components.ClassicTopDownVisualTreeCanvas
+import com.example.ui.components.CoupleTreeCard
+import com.example.ui.components.DeceasedGoldenBadge
+import com.example.ui.components.FamilyStatsStrip
+import com.example.ui.components.FullScreenTreeModal
+import com.example.ui.components.HorizontalBranchFlowCanvas
+import com.example.ui.components.LineageGlowGold
+import com.example.ui.components.MemberQuickActionBottomSheet
+import com.example.ui.components.RelationshipFinderSection
+import com.example.ui.components.VamshvrukshIcons
+import kotlinx.coroutines.launch
 
 /**
- * Dedicated Vamshvruksh (વંશવૃક્ષ) & Relationship Finder (સંબંધ શોધક) Screen.
- * Supports:
- *  - Mode A: Traditional Vertical Family Tree (Ancestors → Parents → Individual + Spouse → Children)
- *  - Mode B: Interactive Horizontal Family Tree with Zoom In/Out, Expand/Collapse branches, Search & Tap-to-Profile
- *  - Upgraded Relationship Finder with Common Ancestor, Generation Difference, and strict verified-only logic
+ * Rich, elder-friendly interactive Vamshvruksh (વંશવૃક્ષ) & Relationship Finder Screen.
+ * Supports 3 dedicated View Modes:
+ *  - Mode 0: ઊભું (Vertical Generation List with Couple Cards, search & branch filters)
+ *  - Mode 1: આડું (Horizontal Branch Flow with + / - collapse toggles & zoom)
+ *  - Mode 2: ટ્રી ફોર્મેટ (Classic Top-Down Visual Tree with pinch-to-zoom, pan & Full Screen)
+ * Plus Family Stats Strip, "મારી વંશાવળી" Lineage Highlight, Quick-Action Bottom Sheet
+ * (Call, WhatsApp, View Full Profile, + સંતાન ઉમેરો), and Cultural Relationship Finder.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,43 +91,79 @@ fun FamilyTreeScreen(
     branches: List<String>,
     onOpenMemberProfile: (String) -> Unit,
     relationshipFinderOnly: Boolean = false,
-    onOpenDirectory: (() -> Unit)? = null
+    onOpenDirectory: (() -> Unit)? = null,
+    currentUserName: String = "",
+    currentUserEmail: String? = null,
+    onSaveMember: ((FamilyMember, () -> Unit) -> Unit)? = null,
+    externalHighlightedPathIds: Set<String> = emptySet(),
+    externalHighlightLabel: String? = null,
+    onClearExternalHighlight: (() -> Unit)? = null,
+    onHighlightPathInTree: ((Set<String>, String) -> Unit)? = null
 ) {
     val isGu = language == AppLanguage.GUJARATI
-    var treeViewMode by remember { mutableIntStateOf(0) } // 0 = Vertical Tree, 1 = Interactive Horizontal Tree
-    var zoomScale by remember { mutableFloatStateOf(1.0f) }
+    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    // 0 = ઊભું (Vertical), 1 = આડું (Horizontal), 2 = ટ્રી ફોર્મેટ (Classic Top-Down Tree)
+    var treeViewMode by remember { mutableIntStateOf(2) }
     var treeSearchQuery by remember { mutableStateOf("") }
     var selectedBranch by remember { mutableStateOf<String?>(null) }
-    var collapsedNodeIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var collapsedUnitIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isFullScreenTree by remember { mutableStateOf(false) }
 
-    // Relationship Finder state
-    var fromMemberId by remember { mutableStateOf("") }
-    var toMemberId by remember { mutableStateOf("") }
-    var fromExpanded by remember { mutableStateOf(false) }
-    var toExpanded by remember { mutableStateOf(false) }
+    // "મારી વંશાવળી" (Highlight My Lineage) state
+    var highlightMyLineage by remember { mutableStateOf(false) }
+    var lineageTargetMemberId by remember { mutableStateOf<String?>(null) }
+    var showLineageMemberPicker by remember { mutableStateOf(false) }
+
+    // Local relation-path highlight state (when triggered from inside Vamshvruksh tab)
+    var localPathHighlightIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localPathHighlightLabel by remember { mutableStateOf<String?>(null) }
+
+    // Quick-Action Bottom Sheet & "+ સંતાન ઉમેરો" Registration Dialog state
+    var quickActionMember by remember { mutableStateOf<FamilyMember?>(null) }
+    var addChildDraft by remember { mutableStateOf<FamilyMember?>(null) }
 
     val byId = remember(members) { members.associateBy { it.id } }
 
-    LaunchedEffect(members) {
-        if (fromMemberId.isBlank() || !byId.containsKey(fromMemberId)) {
-            fromMemberId = members.firstOrNull()?.id.orEmpty()
-        }
-        if (toMemberId.isBlank() || !byId.containsKey(toMemberId)) {
-            toMemberId = members.firstOrNull { it.id != fromMemberId }?.id ?: fromMemberId
+    // When navigated from Relationship Finder overlay with a connecting path, show Tree Format cleanly
+    LaunchedEffect(externalHighlightedPathIds) {
+        if (externalHighlightedPathIds.isNotEmpty()) {
+            treeViewMode = 2
+            treeSearchQuery = ""
+            selectedBranch = null
+            highlightMyLineage = false
+            localPathHighlightIds = emptySet()
+            localPathHighlightLabel = null
+            listState.animateScrollToItem(0)
         }
     }
 
-    val childrenByParent = remember(members) {
-        val map = mutableMapOf<String, MutableList<FamilyMember>>()
-        members.forEach { child ->
-            if (child.fatherId.isNotBlank()) {
-                map.getOrPut(child.fatherId) { mutableListOf() }.add(child)
-            }
-            if (child.motherId.isNotBlank() && child.motherId != child.fatherId) {
-                map.getOrPut(child.motherId) { mutableListOf() }.add(child)
-            }
+    // Auto-detect default member for "મારી વંશાવળી"
+    val defaultUserMember = remember(members, currentUserEmail, currentUserName) {
+        FamilyTreeGraphBuilder.findDefaultUserMember(
+            members = members,
+            currentUserEmail = currentUserEmail,
+            currentUserName = currentUserName
+        )
+    }
+
+    val activeLineageTarget = remember(lineageTargetMemberId, defaultUserMember, byId) {
+        lineageTargetMemberId?.let { byId[it] } ?: defaultUserMember
+    }
+
+    val activeRelationPathIds = remember(externalHighlightedPathIds, localPathHighlightIds) {
+        if (externalHighlightedPathIds.isNotEmpty()) externalHighlightedPathIds else localPathHighlightIds
+    }
+    val activeRelationPathLabel = externalHighlightLabel ?: localPathHighlightLabel
+
+    val highlightedLineageIds = remember(highlightMyLineage, activeLineageTarget, members, activeRelationPathIds) {
+        when {
+            activeRelationPathIds.isNotEmpty() -> activeRelationPathIds
+            highlightMyLineage && activeLineageTarget != null ->
+                FamilyTreeGraphBuilder.computeAncestralLineageIds(activeLineageTarget.id, members)
+            else -> emptySet()
         }
-        map
     }
 
     val filteredMembers = remember(members, selectedBranch, treeSearchQuery) {
@@ -130,294 +173,345 @@ fun FamilyTreeScreen(
             val queryMatch = q.isEmpty() ||
                 m.fullName.lowercase().contains(q) ||
                 m.gujaratiName.lowercase().contains(q) ||
-                m.branchName.lowercase().contains(q)
+                m.branchName.lowercase().contains(q) ||
+                m.village.lowercase().contains(q) ||
+                m.city.lowercase().contains(q)
             branchMatch && queryMatch
         }
     }
 
-    val generations = remember(filteredMembers) {
-        filteredMembers.groupBy { it.generation }.toSortedMap()
+    val treeGraph = remember(filteredMembers, members) {
+        FamilyTreeGraphBuilder.build(
+            filteredMembers = filteredMembers,
+            allMembers = members
+        )
     }
 
-    // Root nodes for interactive horizontal tree (members without recorded parents in current filtered set)
-    val rootNodes = remember(filteredMembers) {
-        val filteredIds = filteredMembers.map { it.id }.toSet()
-        val roots = filteredMembers.filter { m ->
-            (m.fatherId.isBlank() || !filteredIds.contains(m.fatherId)) &&
-                (m.motherId.isBlank() || !filteredIds.contains(m.motherId))
+    if (relationshipFinderOnly) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                RelationshipFinderSection(
+                    language = language,
+                    members = members,
+                    currentUserName = currentUserName,
+                    currentUserEmail = currentUserEmail,
+                    onOpenMemberProfile = onOpenMemberProfile,
+                    onHighlightPathInTree = onHighlightPathInTree
+                )
+            }
         }
-        roots.ifEmpty { filteredMembers.take(5) }
-    }
-
-    val relationshipResult = remember(members, fromMemberId, toMemberId, language) {
-        if (fromMemberId.isNotBlank() && toMemberId.isNotBlank()) {
-            RelationshipFinder.findRelationship(members, fromMemberId, toMemberId, language)
-        } else null
+        return
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Dedicated Relationship Finder Card — સંબંધ શોધક – Relationship Finder
+        // 1. Header + Directory Shortcut
         item {
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Icon(
+                            imageVector = VamshvrukshIcons.TreesFilled,
+                            contentDescription = if (isGu) "વંશવૃક્ષ" else "Family Tree",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(24.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = if (isGu) "વંશવૃક્ષ" else "Vamshvruksh",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (isGu) "બગલા પરિવારની પેઢીગત વંશાવળી" else "Bagla Parivar Lineage",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (onOpenDirectory != null) {
+                    FilledTonalButton(
+                        onClick = onOpenDirectory,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("tree_open_directory_btn")
+                    ) {
+                        Icon(
+                            Icons.Filled.Groups,
+                            contentDescription = "Member Directory",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "સભ્ય યાદી" else "Directory",
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Family Stats Strip: કુલ પેઢીઓ | કુલ સભ્યો | કુલ શાખાઓ
+        item {
+            FamilyStatsStrip(
+                totalGenerations = treeGraph.totalGenerations,
+                totalMembers = treeGraph.totalMembers,
+                totalBranches = treeGraph.totalBranches,
+                language = language
+            )
+        }
+
+        // 2b. Active Relationship Path Highlight Banner (when jumped from સંબંધ શોધક)
+        if (activeRelationPathIds.isNotEmpty()) {
+            item(key = "active_relation_path_banner") {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = LineageGlowGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.4.dp, LineageGlowGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tree_relation_path_banner")
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = CircleShape,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Filled.CompareArrows,
-                                    contentDescription = "Relationship Finder",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "Highlighted Path",
+                            tint = LineageGlowGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isGu) "સંબંધ માર્ગ હાઈલાઈટ" else "Relationship Path Highlighted",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = LineageGlowGold
+                            )
+                            if (!activeRelationPathLabel.isNullOrBlank()) {
+                                Text(
+                                    text = activeRelationPathLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
-                        Column {
-                            Text(
-                                text = if (isGu) "મારો અને આ સભ્યનો શું સંબંધ થાય?" else "How Are We Related? (સંબંધ શોધક)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = if (isGu) "ચોક્કસ સંબંધ, સામાન્ય પૂર્વજ અને પેઢીનો તફાવત જાણો"
-                                else "Find exact kinship, common ancestor, and generation difference",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (members.size < 2) {
-                        Text(
-                            text = if (isGu) "સંબંધ શોધવા માટે ઓછામાં ઓછા 2 પરિવાર સભ્યો ઉમેરો."
-                            else "Add at least 2 family members in Directory to use Relationship Finder.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        ExposedDropdownMenuBox(
-                            expanded = fromExpanded,
-                            onExpandedChange = { fromExpanded = !fromExpanded }
+                        IconButton(
+                            onClick = {
+                                localPathHighlightIds = emptySet()
+                                localPathHighlightLabel = null
+                                onClearExternalHighlight?.invoke()
+                            },
+                            modifier = Modifier.testTag("clear_relation_highlight_btn")
                         ) {
-                            OutlinedTextField(
-                                value = byId[fromMemberId]?.displayName(language) ?: "",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(if (isGu) "પ્રથમ સભ્ય પસંદ કરો" else "Select First Member") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = fromExpanded) },
-                                modifier = Modifier
-                                    .menuAnchor()
-                                    .fillMaxWidth()
-                                    .testTag("rel_from_picker")
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = if (isGu) "હાઈલાઈટ દૂર કરો" else "Clear highlight"
                             )
-                            ExposedDropdownMenu(
-                                expanded = fromExpanded,
-                                onDismissRequest = { fromExpanded = false }
-                            ) {
-                                members.forEach { m ->
-                                    DropdownMenuItem(
-                                        text = { Text("${m.displayName(language)} (${m.branchName}, પેઢી ${m.generation})") },
-                                        onClick = {
-                                            fromMemberId = m.id
-                                            fromExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        ExposedDropdownMenuBox(
-                            expanded = toExpanded,
-                            onExpandedChange = { toExpanded = !toExpanded }
-                        ) {
-                            OutlinedTextField(
-                                value = byId[toMemberId]?.displayName(language) ?: "",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(if (isGu) "બીજો સભ્ય પસંદ કરો" else "Select Second Member") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = toExpanded) },
-                                modifier = Modifier
-                                    .menuAnchor()
-                                    .fillMaxWidth()
-                                    .testTag("rel_to_picker")
-                            )
-                            ExposedDropdownMenu(
-                                expanded = toExpanded,
-                                onDismissRequest = { toExpanded = false }
-                            ) {
-                                members.forEach { m ->
-                                    DropdownMenuItem(
-                                        text = { Text("${m.displayName(language)} (${m.branchName}, પેઢી ${m.generation})") },
-                                        onClick = {
-                                            toMemberId = m.id
-                                            toExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (relationshipResult != null) {
-                            Surface(
-                                color = if (relationshipResult.connected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Text(
-                                        text = if (isGu) relationshipResult.gujaratiTitle else relationshipResult.englishTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (relationshipResult.connected) {
-                                        Text(
-                                            text = if (isGu) {
-                                                "English: ${relationshipResult.englishTitle}"
-                                            } else {
-                                                "ગુજરાતી: ${relationshipResult.gujaratiTitle}"
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Text(
-                                        text = if (isGu) relationshipResult.gujaratiPath else relationshipResult.englishPath,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (relationshipResult.connected) {
-                                        val ancestor = if (isGu) relationshipResult.commonAncestorGu else relationshipResult.commonAncestorEn
-                                        if (!ancestor.isNullOrBlank()) {
-                                            Text(
-                                                text = if (isGu) "સામાન્ય પૂર્વજ: $ancestor" else "Common Ancestor: $ancestor",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
-                                        Text(
-                                            text = if (isGu) {
-                                                "પેઢીનો તફાવત: ${relationshipResult.generationDifference} પેઢી"
-                                            } else {
-                                                "Generation Difference: ${relationshipResult.generationDifference}"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
             }
         }
 
-        if (!relationshipFinderOnly) {
-            // 2. Vamshvruksh Header + Mode Switcher + Search + Zoom Controls
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+        // 3. Three View Modes Segmented Switcher: ઊભું | આડું | ટ્રી ફોર્મેટ
+        item {
+            val modeLabels = if (isGu) {
+                listOf("ઊભું", "આડું", "ટ્રી ફોર્મેટ")
+            } else {
+                listOf("Vertical", "Horizontal", "Tree Format")
+            }
+            val modeTags = listOf("tree_mode_vertical", "tree_mode_horizontal", "tree_mode_classic")
+
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tree_view_mode_switcher")
+            ) {
+                modeLabels.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = treeViewMode == index,
+                        onClick = { treeViewMode = index },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = modeLabels.size
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag(modeTags[index])
                     ) {
                         Text(
-                            text = if (isGu) "વંશવૃક્ષ (Vamshvruksh)" else "Vamshvruksh (Family Tree)",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
+                            text = label,
+                            fontWeight = if (treeViewMode == index) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (onOpenDirectory != null) {
-                            FilledTonalButton(
-                                onClick = onOpenDirectory,
-                                modifier = Modifier.testTag("tree_open_directory_btn")
-                            ) {
-                                Icon(
-                                    Icons.Filled.Groups,
-                                    contentDescription = "Member Directory",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (isGu) "સભ્ય યાદી" else "Directory",
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
+                }
+            }
+        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+        // 4. "મારી વંશાવળી" (Highlight My Lineage) + Color Coding Legend
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = treeViewMode == 0,
-                        onClick = { treeViewMode = 0 },
-                        label = { Text(if (isGu) "ઊભું વંશવૃક્ષ" else "Vertical Tree") },
-                        modifier = Modifier.testTag("tree_mode_vertical")
+                        selected = highlightMyLineage && activeRelationPathIds.isEmpty(),
+                        onClick = {
+                            if (members.isNotEmpty()) {
+                                localPathHighlightIds = emptySet()
+                                localPathHighlightLabel = null
+                                onClearExternalHighlight?.invoke()
+                                highlightMyLineage = !highlightMyLineage
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = "My Lineage",
+                                tint = if (highlightMyLineage && activeRelationPathIds.isEmpty()) Color.White else LineageGlowGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (isGu) "મારી વંશાવળી" else "My Lineage",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LineageGlowGold,
+                            selectedLabelColor = Color.White,
+                            selectedLeadingIconColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .height(42.dp)
+                            .testTag("my_lineage_highlight_button")
                     )
-                    FilterChip(
-                        selected = treeViewMode == 1,
-                        onClick = { treeViewMode = 1 },
-                        label = { Text(if (isGu) "આડું વંશવૃક્ષ (Zoom)" else "Horizontal Tree") },
-                        modifier = Modifier.testTag("tree_mode_horizontal")
-                    )
-                    if (treeViewMode == 1) {
-                        Spacer(Modifier.weight(1f))
-                        IconButton(
-                            onClick = { zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.75f) },
-                            modifier = Modifier.testTag("tree_zoom_out")
-                        ) {
-                            Icon(Icons.Filled.ZoomOut, contentDescription = "Zoom Out")
-                        }
-                        IconButton(
-                            onClick = { zoomScale = (zoomScale + 0.15f).coerceAtMost(1.45f) },
-                            modifier = Modifier.testTag("tree_zoom_in")
-                        ) {
-                            Icon(Icons.Filled.ZoomIn, contentDescription = "Zoom In")
+
+                    if (highlightMyLineage && activeRelationPathIds.isEmpty() && activeLineageTarget != null) {
+                        Box {
+                            FilterChip(
+                                selected = false,
+                                onClick = { showLineageMemberPicker = true },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.PersonSearch,
+                                        contentDescription = "Choose member",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = activeLineageTarget.displayName(language),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .testTag("lineage_target_picker")
+                            )
+
+                            DropdownMenu(
+                                expanded = showLineageMemberPicker,
+                                onDismissRequest = { showLineageMemberPicker = false }
+                            ) {
+                                members.sortedBy { it.generation }.forEach { m ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "${m.displayName(language)} (${if (isGu) "પેઢી" else "Gen"} ${m.generation})"
+                                            )
+                                        },
+                                        onClick = {
+                                            lineageTargetMemberId = m.id
+                                            highlightMyLineage = true
+                                            showLineageMemberPicker = false
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
+                // Compact elder-friendly color legend
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LegendDot(color = Color(0xFF0E7490), label = if (isGu) "પુરુષ" else "Male")
+                    LegendDot(color = Color(0xFFC2415E), label = if (isGu) "સ્ત્રી" else "Female")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DeceasedGoldenBadge(isGu = isGu)
+                        Text(
+                            text = if (isGu) "પૂર્વજ" else "Late",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Search & Branch Filter Chips
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = treeSearchQuery,
                     onValueChange = { treeSearchQuery = it },
                     placeholder = {
-                        Text(if (isGu) "વંશવૃક્ષમાં સભ્યનું નામ શોધો..." else "Search member inside tree...")
+                        Text(if (isGu) "વંશવૃક્ષમાં સભ્યનું નામ શોધો..." else "Search member in tree...")
                     },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (treeSearchQuery.isNotBlank()) {
+                            IconButton(onClick = { treeSearchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("tree_search_input")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tree_search_input")
                 )
 
                 if (branches.isNotEmpty()) {
@@ -426,7 +520,8 @@ fun FamilyTreeScreen(
                             FilterChip(
                                 selected = selectedBranch == null,
                                 onClick = { selectedBranch = null },
-                                label = { Text(if (isGu) "બધી શાખાઓ" else "All Branches") }
+                                label = { Text(if (isGu) "બધી શાખા" else "All Branches") },
+                                modifier = Modifier.testTag("tree_branch_all")
                             )
                         }
                         items(branches) { branch ->
@@ -441,7 +536,7 @@ fun FamilyTreeScreen(
             }
         }
 
-        // 3. Tree Visualization (Real DB Records Only!)
+        // 6. Active Tree Content (Empty State OR Mode 0 / Mode 1 / Mode 2)
         if (filteredMembers.isEmpty()) {
             item {
                 Card(
@@ -450,351 +545,264 @@ fun FamilyTreeScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Filled.AccountTree,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Text(
-                            text = if (isGu) "વંશવૃક્ષ બનાવવા માટે પરિવાર ડિરેક્ટરીમાં સભ્યો ઉમેરો."
-                            else "Add family members in Directory to build the real Vamshvruksh.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else if (treeViewMode == 0) {
-            // === MODE A: TRADITIONAL VERTICAL FAMILY TREE ===
-            generations.forEach { (gen, genMembers) ->
-                item(key = "gen_header_$gen") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = if (isGu) "પેઢી $gen" else "Generation $gen",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                        Text(
-                            text = "${genMembers.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                items(genMembers, key = { "tree_${it.id}" }) { member ->
-                    val fatherName = byId[member.fatherId]?.displayName(language)
-                    val motherName = byId[member.motherId]?.displayName(language)
-                    val spouseName = byId[member.spouseId]?.displayName(language)
-                    val childrenCount = childrenByParent[member.id]?.size ?: 0
-                    val age = FamilyInsightsHelper.calculateAge(member.birthDate, member.deathDate)
-                    val prefix = if (member.isDeceased) (if (isGu) "સ્વ. " else "Late ") else ""
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(74.dp)
-                                .background(
-                                    if (member.isDeceased) MaterialTheme.colorScheme.outline
-                                    else MaterialTheme.colorScheme.secondary,
-                                    RoundedCornerShape(4.dp)
-                                )
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Card(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onOpenMemberProfile(member.id) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                TreeAvatar(member = member, language = language, sizeDp = 46)
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "$prefix${member.displayName(language)}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (childrenCount > 0) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                                shape = RoundedCornerShape(8.dp)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                ) {
-                                                    Icon(Icons.Filled.Groups, contentDescription = null, modifier = Modifier.size(12.dp))
-                                                    Text(
-                                                        text = if (isGu) "$childrenCount સંતાન" else "$childrenCount",
-                                                        style = MaterialTheme.typography.labelSmall
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = buildString {
-                                            append(member.branchName)
-                                            if (age != null) append(if (isGu) " • $age વર્ષ" else " • $age yrs")
-                                            if (member.isDeceased) append(if (isGu) " • સ્વર્ગસ્થ" else " • Deceased")
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    if (!fatherName.isNullOrBlank() || !motherName.isNullOrBlank()) {
-                                        val parents = listOfNotNull(
-                                            fatherName?.let { if (isGu) "પિતા: $it" else "Father: $it" },
-                                            motherName?.let { if (isGu) "માતા: $it" else "Mother: $it" }
-                                        ).joinToString(" • ")
-                                        Text(
-                                            text = parents,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    if (!spouseName.isNullOrBlank()) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Favorite,
-                                                contentDescription = "Spouse",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                            Text(
-                                                text = if (isGu) "જીવનસાથી: $spouseName" else "Spouse: $spouseName",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // === MODE B: INTERACTIVE HORIZONTAL TREE (ZOOM + EXPAND/COLLAPSE) ===
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rootNodes.forEach { root ->
-                            HorizontalTreeBranchNode(
-                                member = root,
-                                byId = byId,
-                                childrenByParent = childrenByParent,
-                                language = language,
-                                zoomScale = zoomScale,
-                                collapsedNodeIds = collapsedNodeIds,
-                                onToggleCollapse = { id ->
-                                    collapsedNodeIds = if (collapsedNodeIds.contains(id)) {
-                                        collapsedNodeIds - id
-                                    } else {
-                                        collapsedNodeIds + id
-                                    }
-                                },
-                                onOpenMemberProfile = onOpenMemberProfile,
-                                visited = emptySet()
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        }
-    }
-}
-
-@Composable
-private fun HorizontalTreeBranchNode(
-    member: FamilyMember,
-    byId: Map<String, FamilyMember>,
-    childrenByParent: Map<String, List<FamilyMember>>,
-    language: AppLanguage,
-    zoomScale: Float,
-    collapsedNodeIds: Set<String>,
-    onToggleCollapse: (String) -> Unit,
-    onOpenMemberProfile: (String) -> Unit,
-    visited: Set<String>
-) {
-    if (visited.contains(member.id)) return
-    val isGu = language == AppLanguage.GUJARATI
-    val spouse = byId[member.spouseId]
-    val children = childrenByParent[member.id].orEmpty().distinctBy { it.id }
-    val isCollapsed = collapsedNodeIds.contains(member.id)
-    val cardWidth = (188 * zoomScale).dp
-    val prefix = if (member.isDeceased) (if (isGu) "સ્વ. " else "Late ") else ""
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            modifier = Modifier
-                .width(cardWidth)
-                .clickable { onOpenMemberProfile(member.id) },
-            shape = RoundedCornerShape(16.dp),
-            color = if (member.isDeceased) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-            },
-            tonalElevation = 1.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TreeAvatar(member = member, language = language, sizeDp = (34 * zoomScale).toInt().coerceIn(28, 46))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "$prefix${member.displayName(language)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = VamshvrukshIcons.TreesFilled,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = if (isGu) "પેઢી ${member.generation}" else "Gen ${member.generation}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            text = if (isGu) "આ ફિલ્ટરમાં કોઈ સભ્ય મળ્યો નથી." else "No family members found for this filter.",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isGu) "સભ્ય ઉમેરો અથવા અન્ય શાખા પસંદ કરો." else "Add members or clear the branch filter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (children.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onToggleCollapse(member.id) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isCollapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-                                contentDescription = "Toggle Branch"
-                            )
-                        }
-                    }
-                }
-                if (spouse != null) {
-                    Text(
-                        text = "♥ ${spouse.displayName(language)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
-        }
-
-        if (children.isNotEmpty() && !isCollapsed) {
-            Box(
-                modifier = Modifier
-                    .width(20.dp)
-                    .height(2.dp)
-                    .background(MaterialTheme.colorScheme.secondary)
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                children.forEach { child ->
-                    HorizontalTreeBranchNode(
-                        member = child,
-                        byId = byId,
-                        childrenByParent = childrenByParent,
-                        language = language,
-                        zoomScale = zoomScale,
-                        collapsedNodeIds = collapsedNodeIds,
-                        onToggleCollapse = onToggleCollapse,
-                        onOpenMemberProfile = onOpenMemberProfile,
-                        visited = visited + member.id
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TreeAvatar(
-    member: FamilyMember,
-    language: AppLanguage,
-    sizeDp: Int
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = CircleShape,
-        modifier = Modifier.size(sizeDp.dp)
-    ) {
-        if (member.profilePhotoUri.isNotBlank()) {
-            AsyncImage(
-                model = member.profilePhotoUri,
-                contentDescription = member.displayName(language),
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                contentScale = ContentScale.Crop
-            )
         } else {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = member.displayName(language).take(1).uppercase(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+            when (treeViewMode) {
+                0 -> {
+                    // === MODE 0: ઊભું (Vertical Generation List with Couple Cards) ===
+                    treeGraph.generationGroups.forEach { (gen, coupleUnits) ->
+                        item(key = "gen_header_$gen") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = if (isGu) "પેઢી $gen" else "Gen $gen",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                                Text(
+                                    text = generationTitle(gen, isGu),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val memberCountInGen = coupleUnits.sumOf { if (it.spouse != null) 2 else 1 }
+                                Text(
+                                    text = if (isGu) "$memberCountInGen સભ્ય" else "$memberCountInGen",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        items(coupleUnits, key = { "vert_${gen}_${it.id}" }) { unit ->
+                            CoupleTreeCard(
+                                unit = unit,
+                                language = language,
+                                highlightedLineageIds = highlightedLineageIds,
+                                onMemberClick = { tapped -> quickActionMember = tapped },
+                                fillFullWidth = true,
+                                compactTreeNode = false
+                            )
+                        }
+                    }
+                }
+
+                1 -> {
+                    // === MODE 1: આડું (Horizontal Branch Flow with + / - Collapse Toggles) ===
+                    item(key = "horizontal_branch_flow") {
+                        HorizontalBranchFlowCanvas(
+                            roots = treeGraph.roots,
+                            language = language,
+                            highlightedLineageIds = highlightedLineageIds,
+                            collapsedUnitIds = collapsedUnitIds,
+                            onToggleCollapse = { unitId ->
+                                collapsedUnitIds = if (unitId in collapsedUnitIds) {
+                                    collapsedUnitIds - unitId
+                                } else {
+                                    collapsedUnitIds + unitId
+                                }
+                            },
+                            onMemberClick = { tapped -> quickActionMember = tapped },
+                            isFullScreen = false,
+                            onToggleFullScreen = { isFullScreenTree = true }
+                        )
+                    }
+                }
+
+                else -> {
+                    // === MODE 2: ટ્રી ફોર્મેટ (Classic Top-Down Visual Tree with Pinch-Zoom & Pan) ===
+                    item(key = "classic_top_down_tree") {
+                        ClassicTopDownVisualTreeCanvas(
+                            roots = treeGraph.roots,
+                            language = language,
+                            highlightedLineageIds = highlightedLineageIds,
+                            onMemberClick = { tapped -> quickActionMember = tapped },
+                            isFullScreen = false,
+                            onToggleFullScreen = { isFullScreenTree = true }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. Rich Gujarati Relationship Finder Section cleanly below the tree
+        item(key = "relationship_finder_section") {
+            Spacer(Modifier.height(4.dp))
+            RelationshipFinderSection(
+                language = language,
+                members = members,
+                currentUserName = currentUserName,
+                currentUserEmail = currentUserEmail,
+                onOpenMemberProfile = onOpenMemberProfile,
+                onHighlightPathInTree = { pathIds, label ->
+                    onClearExternalHighlight?.invoke()
+                    localPathHighlightIds = pathIds
+                    localPathHighlightLabel = label
+                    highlightMyLineage = false
+                    treeSearchQuery = ""
+                    selectedBranch = null
+                    treeViewMode = 2
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(0)
+                    }
+                }
+            )
+        }
+    }
+
+    // Full-Screen Interactive Modal for Horizontal or Top-Down Tree Mode
+    if (isFullScreenTree && filteredMembers.isNotEmpty()) {
+        val modalTitle = when (treeViewMode) {
+            1 -> if (isGu) "આડું વંશવૃક્ષ (ફુલ સ્ક્રીન)" else "Horizontal Tree (Full Screen)"
+            else -> if (isGu) "વંશવૃક્ષ ટ્રી ફોર્મેટ (ફુલ સ્ક્રીન)" else "Visual Family Tree (Full Screen)"
+        }
+        FullScreenTreeModal(
+            title = modalTitle,
+            language = language,
+            onDismiss = { isFullScreenTree = false }
+        ) {
+            if (treeViewMode == 1) {
+                HorizontalBranchFlowCanvas(
+                    roots = treeGraph.roots,
+                    language = language,
+                    highlightedLineageIds = highlightedLineageIds,
+                    collapsedUnitIds = collapsedUnitIds,
+                    onToggleCollapse = { unitId ->
+                        collapsedUnitIds = if (unitId in collapsedUnitIds) {
+                            collapsedUnitIds - unitId
+                        } else {
+                            collapsedUnitIds + unitId
+                        }
+                    },
+                    onMemberClick = { tapped -> quickActionMember = tapped },
+                    isFullScreen = true,
+                    onToggleFullScreen = { isFullScreenTree = false }
+                )
+            } else {
+                ClassicTopDownVisualTreeCanvas(
+                    roots = treeGraph.roots,
+                    language = language,
+                    highlightedLineageIds = highlightedLineageIds,
+                    onMemberClick = { tapped -> quickActionMember = tapped },
+                    isFullScreen = true,
+                    onToggleFullScreen = { isFullScreenTree = false }
                 )
             }
         }
+    }
+
+    // Interactive Quick-Action Bottom Sheet when tapping any member card
+    quickActionMember?.let { selectedMember ->
+        MemberQuickActionBottomSheet(
+            member = selectedMember,
+            allMembers = members,
+            language = language,
+            isLineageHighlighted = highlightMyLineage && activeLineageTarget?.id == selectedMember.id,
+            onDismiss = { quickActionMember = null },
+            onViewFullProfile = { memberId ->
+                isFullScreenTree = false
+                onOpenMemberProfile(memberId)
+            },
+            onAddChild = { parent ->
+                isFullScreenTree = false
+                addChildDraft = FamilyTreeGraphBuilder.createChildDraftForParent(parent, members)
+            },
+            onHighlightLineage = { member ->
+                localPathHighlightIds = emptySet()
+                localPathHighlightLabel = null
+                onClearExternalHighlight?.invoke()
+                lineageTargetMemberId = member.id
+                highlightMyLineage = true
+            }
+        )
+    }
+
+    // "+ સંતાન ઉમેરો" (Add Child) Registration Dialog with parent pre-selected
+    addChildDraft?.let { childDraft ->
+        if (onSaveMember != null) {
+            MemberRegistrationDialog(
+                initial = childDraft,
+                allMembers = members,
+                language = language,
+                onDismiss = { addChildDraft = null },
+                onSave = { savedChild ->
+                    addChildDraft = null
+                    onSaveMember(savedChild) {}
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun generationTitle(gen: Int, isGu: Boolean): String = if (isGu) {
+    when (gen) {
+        1 -> "મૂળ પૂર્વજ (પ્રથમ પેઢી)"
+        2 -> "બીજી પેઢી"
+        3 -> "ત્રીજી પેઢી"
+        4 -> "ચોથી પેઢી"
+        5 -> "પાંચમી પેઢી"
+        else -> "પેઢી $gen"
+    }
+} else {
+    when (gen) {
+        1 -> "Root Ancestors (Gen 1)"
+        else -> "Generation $gen"
     }
 }

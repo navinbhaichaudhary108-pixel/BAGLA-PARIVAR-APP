@@ -57,22 +57,29 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
+import com.example.ui.components.FamilyCensusAndBookTab
+import com.example.ui.components.LocationPinAccentColor
+import com.example.ui.components.MapPinIcon
 import com.example.ui.theme.HeritageTeal
 import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.SaffronGold
@@ -93,6 +100,9 @@ fun BloodAndBusinessScreen(
     members: List<FamilyMember>,
     initialSection: HubSection,
     sosHistory: List<CommunityRecord> = emptyList(),
+    familyProfiles: List<FamilyProfile> = emptyList(),
+    allCommunityRecords: List<CommunityRecord> = emptyList(),
+    onOpenMember: (String) -> Unit = {},
     onSaveSosRecord: (CommunityRecord, () -> Unit) -> Unit = { _, done -> done() },
     onBack: () -> Unit
 ) {
@@ -153,37 +163,34 @@ fun BloodAndBusinessScreen(
             }
         )
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        // Balanced 3-Column Navigation Grid (No right-edge clipping)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item {
-                FilterChip(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    leadingIcon = { Icon(Icons.Filled.Bloodtype, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = { Text(if (isGu) "બ્લડ ડોનર (4×2)" else "Blood Donors (4×2)") },
-                    modifier = Modifier.testTag("hub_tab_blood")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    leadingIcon = { Icon(Icons.Filled.Emergency, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = { Text(if (isGu) "4-પ્રકાર SOS" else "4-Type SOS") },
-                    modifier = Modifier.testTag("hub_tab_sos")
-                )
-            }
-            item {
-                FilterChip(
-                    selected = activeTab == 2,
-                    onClick = { activeTab = 2 },
-                    leadingIcon = { Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = { Text(if (isGu) "આંકડા & PDF બુક" else "Analytics & PDF") },
-                    modifier = Modifier.testTag("hub_tab_analytics")
-                )
-            }
+            HubGridTabButton(
+                selected = activeTab == 0,
+                icon = Icons.Filled.Bloodtype,
+                label = if (isGu) "બ્લડ ડોનર" else "Blood Donor",
+                onClick = { activeTab = 0 },
+                modifier = Modifier.weight(1f).testTag("hub_tab_blood")
+            )
+            HubGridTabButton(
+                selected = activeTab == 1,
+                icon = Icons.Filled.Emergency,
+                label = if (isGu) "SOS ઈમરજન્સી" else "SOS Center",
+                onClick = { activeTab = 1 },
+                modifier = Modifier.weight(1f).testTag("hub_tab_sos")
+            )
+            HubGridTabButton(
+                selected = activeTab == 2,
+                icon = Icons.Filled.BarChart,
+                label = if (isGu) "આંકડા & બુક" else "Stats & Book",
+                onClick = { activeTab = 2 },
+                modifier = Modifier.weight(1f).testTag("hub_tab_analytics")
+            )
         }
 
         when (activeTab) {
@@ -523,116 +530,13 @@ fun BloodAndBusinessScreen(
             }
 
             else -> {
-                // VISUAL FAMILY ANALYTICS & PDF / CSV FAMILY BOOK EXPORT
-                val branchStats = remember(members) {
-                    members.groupBy { it.branchName.ifBlank { "મુખ્ય શાખા" } }
-                        .mapValues { it.value.size }
-                        .entries.sortedByDescending { it.value }
-                }
-                val cityStats = remember(members) {
-                    members.filter { it.primaryLocation().isNotBlank() }
-                        .groupBy { it.primaryLocation().trim() }
-                        .mapValues { it.value.size }
-                        .entries.sortedByDescending { it.value }
-                        .take(6)
-                }
-                val genStats = remember(members) {
-                    members.groupBy { if (isGu) "પેઢી ${it.generation}" else "Generation ${it.generation}" }
-                        .mapValues { it.value.size }
-                        .entries.sortedBy { it.key }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    val res = ContactAndExportHelpers.exportFamilyDirectoryPdf(
-                                        context = context,
-                                        members = members,
-                                        title = if (isGu) "બગલા પરિવાર ડિરેક્ટરી" else "Bagla Parivar Directory",
-                                        language = language
-                                    )
-                                    exportStatus = if (res.isSuccess) {
-                                        if (isGu) "PDF પરિવાર બુક તૈયાર થઈ ગઈ!" else "Family Book PDF exported!"
-                                    } else {
-                                        if (isGu) "PDF બનાવવામાં ભૂલ આવી." else "PDF export failed."
-                                    }
-                                },
-                                enabled = members.isNotEmpty(),
-                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("export_family_pdf_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
-                            ) {
-                                Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(if (isGu) "સંપૂર્ણ પરિવાર બુક (PDF) ડાઉનલોડ / શેર" else "Export Family Directory Book (PDF)")
-                            }
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val csv = ContactAndExportHelpers.buildFamilyDirectoryCsv(members)
-                                        ContactAndExportHelpers.shareText(context, csv, "Bagla Parivar CSV")
-                                        exportStatus = if (isGu) "Excel / CSV ફાઇલ શેર કરવા તૈયાર છે." else "Excel / CSV ready to share."
-                                    },
-                                    enabled = members.isNotEmpty(),
-                                    modifier = Modifier.weight(1f).testTag("export_family_csv_button")
-                                ) {
-                                    Icon(Icons.Filled.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Excel / CSV")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val report = FamilyInsightsHelper.buildDirectoryExportReport(members, language)
-                                        ContactAndExportHelpers.shareText(context, report, "Bagla Parivar Report")
-                                    },
-                                    enabled = members.isNotEmpty(),
-                                    modifier = Modifier.weight(1f).testTag("export_family_report_button")
-                                ) {
-                                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isGu) "ટેક્સ્ટ રિપોર્ટ" else "Text Report")
-                                }
-                            }
-                            if (exportStatus != null) {
-                                Text(exportStatus!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-
-                    item {
-                        DistributionBarCard(
-                            title = if (isGu) "શાખા પ્રમાણે સભ્યો" else "Members by Branch",
-                            entries = branchStats.map { it.key to it.value },
-                            barColor = RoyalMaroon,
-                            emptyText = if (isGu) "હજી કોઈ ડેટા નથી." else "No branch data yet."
-                        )
-                    }
-
-                    item {
-                        DistributionBarCard(
-                            title = if (isGu) "પેઢી પ્રમાણે વંશાવળી" else "Members by Generation",
-                            entries = genStats.map { it.key to it.value },
-                            barColor = SaffronGold,
-                            emptyText = if (isGu) "હજી કોઈ ડેટા નથી." else "No generation data yet."
-                        )
-                    }
-
-                    item {
-                        DistributionBarCard(
-                            title = if (isGu) "શહેર / ગામ પ્રમાણે પરિવાર" else "Members by City / Village",
-                            entries = cityStats.map { it.key to it.value },
-                            barColor = HeritageTeal,
-                            emptyText = if (isGu) "સભ્યોના શહેરની વિગત ઉમેરો." else "Add cities to member profiles to view breakdown."
-                        )
-                    }
-                }
+                FamilyCensusAndBookTab(
+                    language = language,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    communityRecords = allCommunityRecords.ifEmpty { sosHistory },
+                    onOpenMember = onOpenMember
+                )
             }
         }
     }
@@ -757,15 +661,24 @@ private fun DonorCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(member.displayName(language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = listOf(member.primaryLocation(), member.profession, member.branchName)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val donorLoc = member.primaryLocation()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (donorLoc.isNotBlank()) {
+                        MapPinIcon(size = 13.dp, tint = LocationPinAccentColor)
+                    }
+                    Text(
+                        text = listOf(donorLoc, member.profession, member.branchName)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (member.lastDonatedDate.isNotBlank()) {
                     Text(
                         text = if (isGu) "છેલ્લું રક્તદાન: ${member.lastDonatedDate}" else "Last donated: ${member.lastDonatedDate}",
@@ -799,53 +712,49 @@ private fun DonorCard(
 }
 
 @Composable
-private fun DistributionBarCard(
-    title: String,
-    entries: List<Pair<String, Int>>,
-    barColor: Color,
-    emptyText: String
+private fun HubGridTabButton(
+    selected: Boolean,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val maxVal = (entries.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val containerColor = if (selected) RoyalMaroon else MaterialTheme.colorScheme.surface
+    val contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+    val borderColor = if (selected) RoyalMaroon else MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = if (selected) 2.dp else 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (entries.isEmpty()) {
-                Text(emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                entries.forEach { (label, count) ->
-                    val fraction = count.toFloat() / maxVal.toFloat()
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(label, style = MaterialTheme.typography.bodySmall)
-                            Text("$count", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                        ) {
-                            val corner = CornerRadius(size.height / 2f, size.height / 2f)
-                            drawRoundRect(color = trackColor, size = size, cornerRadius = corner)
-                            drawRoundRect(
-                                color = barColor,
-                                size = Size(width = (size.width * fraction).coerceAtLeast(size.height), height = size.height),
-                                cornerRadius = corner
-                            )
-                        }
-                    }
-                }
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = contentColor,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
