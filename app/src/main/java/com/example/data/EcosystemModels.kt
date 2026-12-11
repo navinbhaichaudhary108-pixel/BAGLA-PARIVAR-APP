@@ -7,17 +7,22 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 enum class FestivalTheme(val guLabel: String, val enLabel: String) {
-    CLASSIC("રોયલ મરૂન (ક્લાસિક)", "Royal Maroon (Classic)"),
-    DIWALI("દિવાળી ઉત્સવ (સુવર્ણ)", "Diwali Festival (Gold)"),
-    NAVRATRI("નવરાત્રી ઉત્સવ (કેસરી)", "Navratri Festival (Saffron)"),
-    UTTARAYAN("ઉત્તરાયણ (આકાશી)", "Uttarayan (Heritage Teal)");
+    CLASSIC("રામ થીમ", "Ram Theme"),
+    DIWALI("કૃષ્ણ થીમ", "Krishna Theme"),
+    NAVRATRI("શિવ થીમ", "Shiv Theme"),
+    UTTARAYAN("પ્રકૃતિ થીમ", "Prakriti Theme");
 
     fun label(language: AppLanguage): String =
         if (language == AppLanguage.GUJARATI) guLabel else enLabel
 
     companion object {
-        fun fromRaw(raw: String?): FestivalTheme =
-            entries.firstOrNull { it.name == raw } ?: CLASSIC
+        fun fromRaw(raw: String?): FestivalTheme = when (raw?.trim()?.uppercase()) {
+            "CLASSIC", "RAM" -> CLASSIC
+            "DIWALI", "KRISHNA" -> DIWALI
+            "NAVRATRI", "SHIV" -> NAVRATRI
+            "UTTARAYAN", "PRAKRITI" -> UTTARAYAN
+            else -> CLASSIC
+        }
     }
 }
 

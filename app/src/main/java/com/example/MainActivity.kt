@@ -111,6 +111,7 @@ import com.example.ui.screens.AppCreatorScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.SarthiAiScreen
+import com.example.ui.screens.SettingsAndApkOverlayScreen
 import com.example.domain.CloudPhotoEncoder
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.BaglaViewModel
@@ -758,6 +759,7 @@ private fun BaglaAppScaffold(
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
+    var showSettingsApkOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
     var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var treeHighlightLabel by remember { mutableStateOf<String?>(null) }
@@ -780,6 +782,7 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay ||
         showRelationshipFinderOverlay ||
         showAppCreatorOverlay ||
+        showSettingsApkOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
         activePrivateModule != null
@@ -862,6 +865,21 @@ private fun BaglaAppScaffold(
             members = members,
             familyProfiles = familyProfiles,
             onBack = { showAppCreatorOverlay = false }
+        )
+        return
+    }
+
+    // 2c. Dedicated Settings & GitHub APK Updater Overlay (from Home "સેટિંગ્સ & APK" tile)
+    if (showSettingsApkOverlay) {
+        SettingsAndApkOverlayScreen(
+            language = language,
+            updateResult = updateResult,
+            onRecheckUpdates = onRecheckUpdates,
+            onOpenProfileSettings = {
+                showSettingsApkOverlay = false
+                selectedTab = MainTab.PROFILE
+            },
+            onBack = { showSettingsApkOverlay = false }
         )
         return
     }
@@ -1155,16 +1173,21 @@ private fun BaglaAppScaffold(
                 NavigationBar {
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
-                        val itemColors = if (tab == MainTab.SARTHI_AI) {
-                            NavigationBarItemDefaults.colors(
+                        val vanshvrukshActiveGreen = Color(0xFF15803D)
+                        val itemColors = when (tab) {
+                            MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = Color.White,
                                 selectedTextColor = sarthiGreen,
                                 indicatorColor = sarthiGreen,
                                 unselectedIconColor = sarthiGreen,
                                 unselectedTextColor = sarthiGreen
                             )
-                        } else {
-                            NavigationBarItemDefaults.colors()
+                            MainTab.TREE -> NavigationBarItemDefaults.colors(
+                                selectedIconColor = vanshvrukshActiveGreen,
+                                selectedTextColor = vanshvrukshActiveGreen,
+                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.16f)
+                            )
+                            else -> NavigationBarItemDefaults.colors()
                         }
                         NavigationBarItem(
                             selected = isSelected,
@@ -1240,7 +1263,7 @@ private fun BaglaAppScaffold(
                     onNavigateToBusiness = { selectedTab = MainTab.BUSINESS },
                     onNavigateToAi = { selectedTab = MainTab.SARTHI_AI },
                     onNavigateToEvents = { showEventsOverlay = true },
-                    onNavigateToProfile = { selectedTab = MainTab.PROFILE },
+                    onNavigateToProfile = { showSettingsApkOverlay = true },
                     onOpenAppCreator = { showAppCreatorOverlay = true },
                     syncDiagnostics = syncDiagnostics
                 )
@@ -1319,6 +1342,8 @@ private fun BaglaAppScaffold(
                     onRecordBuild = onRecordBuild,
                     onApproveMember = onApproveMember,
                     onSignOut = onSignOut,
+                    onSaveMember = onSaveMember,
+                    onOpenAppCreator = { showAppCreatorOverlay = true },
                     isLocalMode = isLocalMode,
                     darkTheme = darkTheme,
                     onToggleTheme = onToggleTheme,
@@ -1330,8 +1355,8 @@ private fun BaglaAppScaffold(
                     onToggleLowDataMode = onToggleLowDataMode,
                     morningReminders = morningReminders,
                     onToggleMorningReminders = onToggleMorningReminders,
-                    onOpenDigitalIdCard = {
-                        digitalIdMemberId = members.firstOrNull()?.id
+                    onOpenDigitalIdCard = { targetMemberId ->
+                        digitalIdMemberId = targetMemberId ?: members.firstOrNull()?.id
                         showDigitalIdOverlay = true
                     },
                     onOpenHealthVault = { activePrivateModule = PrivateModuleType.HEALTH_VAULT },

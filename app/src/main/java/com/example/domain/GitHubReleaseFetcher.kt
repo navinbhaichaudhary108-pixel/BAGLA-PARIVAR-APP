@@ -18,11 +18,18 @@ data class GitHubApkReleaseInfo(
     val releaseNotes: String,
     val publishedAt: String,
     val htmlUrl: String
-)
+) {
+    val hasDirectApk: Boolean
+        get() = apkDownloadUrl.isNotBlank() && GitHubReleaseFetcher.isTrustedGitHubDownloadUrl(apkDownloadUrl)
+}
 
 sealed class GitHubReleaseLookupResult {
     data class Success(val release: GitHubApkReleaseInfo) : GitHubReleaseLookupResult()
-    data class Error(val gujaratiMessage: String, val englishMessage: String) : GitHubReleaseLookupResult()
+    data class Error(
+        val gujaratiMessage: String,
+        val englishMessage: String,
+        val fallbackReleasesUrl: String = ""
+    ) : GitHubReleaseLookupResult()
 }
 
 /**
@@ -90,13 +97,56 @@ object GitHubReleaseFetcher {
         }.getOrDefault(false)
     }
 
+    /**
+     * Compares semantic version prefixes (e.g. `v1.4.0-build-9` vs `1.3.0`) to indicate
+     * whether the remote GitHub release tag is newer than the installed app version.
+     */
+    fun isNewerReleaseTag(remoteTag: String, installedVersionName: String): Boolean {
+        val remoteParts = extractNumericVersionParts(remoteTag)
+        val installedParts = extractNumericVersionParts(installedVersionName)
+        if (remoteParts.isEmpty() || installedParts.isEmpty()) return false
+        val maxLen = maxOf(remoteParts.size, installedParts.size)
+        for (i in 0 until maxLen) {
+            val r = remoteParts.getOrElse(i) { 0 }
+            val c = installedParts.getOrElse(i) { 0 }
+            if (r != c) return r > c
+        }
+        return false
+    }
+
+    private fun extractNumericVersionParts(raw: String): List<Int> {
+        val match = Regex("""(\d+(?:\.\d+){0,3})""").find(raw) ?: return emptyList()
+        return match.groupValues[1].split('.').mapNotNull { it.toIntOrNull() }
+    }
+
+    /**
+     * Strips markdown punctuation from GitHub release notes for clean Gujarati/English reading.
+     */
+    fun formatReleaseNotesForDisplay(rawNotes: String): String {
+        if (rawNotes.isBlank()) return ""
+        return rawNotes
+            .lineSequence()
+            .map { line ->
+                line.trim()
+                    .replace(Regex("^#{1,6}\\s*"), "")
+                    .replace(Regex("^[-*]\\s+"), "• ")
+                    .replace("**", "")
+                    .replace("`", "")
+                    .trim()
+            }
+            .filter { it.isNotBlank() && !it.startsWith("Signing SHA", ignoreCase = true) && !it.startsWith("• Signing SHA", ignoreCase = true) && !it.startsWith("• APK SHA-256", ignoreCase = true) }
+            .take(6)
+            .joinToString("\n")
+    }
+
     suspend fun fetchLatestApkRelease(rawRepoInput: String): GitHubReleaseLookupResult = withContext(Dispatchers.IO) {
         val slug = parseOwnerRepo(rawRepoInput)
             ?: return@withContext GitHubReleaseLookupResult.Error(
-                gujaratiMessage = "કૃપા કરીને સાચું GitHub રેપો નામ લખો (દા.ત. username/bagla-parivar અથવા https://github.com/username/repo).",
-                englishMessage = "Please enter a valid GitHub repository (e.g. username/bagla-parivar or https://github.com/username/repo)."
+                gujaratiMessage = "કૃપા કરીને સાચું GitHub રેપો નામ લખો (દા.ત. owner/repo અથવા https://github.com/owner/repo).",
+                englishMessage = "Please enter a valid GitHub repository (e.g. owner/repo or https://github.com/owner/repo)."
             )
 
+        val fallbackUrl = "https://github.com/$slug/releases"
         val apiUrl = "https://api.github.com/repos/$slug/releases/latest"
         val request = Request.Builder()
             .url(apiUrl)
@@ -109,26 +159,29 @@ object GitHubReleaseFetcher {
             client.newCall(request).execute().use { response ->
                 when (response.code) {
                     404 -> return@withContext GitHubReleaseLookupResult.Error(
-                        gujaratiMessage = "GitHub પર '$slug' માટે કોઈ પબ્લિશ્ડ રિલીઝ મળી નથી. પહેલા GitHub Actions બિલ્ડ પૂર્ણ થવા દો અને રેપો Public હોવાની ખાતરી કરો.",
-                        englishMessage = "No published GitHub Release found for '$slug'. Wait for GitHub Actions to finish and ensure the repository is public."
+                        gujaratiMessage = "GitHub પર '$slug' માટે હજી કોઈ પબ્લિશ્ડ રિલીઝ મળી નથી. GitHub Repo URL તપાસો અથવા નીચેથી Releases પેજ ખોલો.",
+                        englishMessage = "No published GitHub Release found for '$slug' yet. Check the GitHub Repo URL or open the Releases page below.",
+                        fallbackReleasesUrl = fallbackUrl
                     )
                     403 -> return@withContext GitHubReleaseLookupResult.Error(
                         gujaratiMessage = "GitHub API લિમિટ પૂરી થઈ છે. થોડી વાર પછી ફરી પ્રયાસ કરો અથવા સીધું GitHub Releases પેજ ખોલો.",
-                        englishMessage = "GitHub API rate limit reached. Try again shortly or open the GitHub Releases page directly."
+                        englishMessage = "GitHub API rate limit reached. Try again shortly or open the GitHub Releases page directly.",
+                        fallbackReleasesUrl = fallbackUrl
                     )
                     !in 200..299 -> return@withContext GitHubReleaseLookupResult.Error(
                         gujaratiMessage = "GitHub સાથે જોડાઈ શકાયું નથી (HTTP ${response.code}).",
-                        englishMessage = "Could not connect to GitHub (HTTP ${response.code})."
+                        englishMessage = "Could not connect to GitHub (HTTP ${response.code}).",
+                        fallbackReleasesUrl = fallbackUrl
                     )
                 }
 
                 val bodyStr = response.body?.string().orEmpty()
                 val json = JSONObject(bodyStr)
-                val tagName = json.optString("tag_name").trim()
-                val releaseName = json.optString("name").ifBlank { tagName }
-                val releaseNotes = json.optString("body").trim()
+                val tagName = json.optString("tag_name").trim().ifBlank { "latest" }
+                val releaseName = json.optString("name").trim().ifBlank { tagName }
+                val releaseNotes = formatReleaseNotesForDisplay(json.optString("body"))
                 val publishedAt = json.optString("published_at").take(10)
-                val htmlUrl = json.optString("html_url").ifBlank { "https://github.com/$slug/releases/latest" }
+                val htmlUrl = json.optString("html_url").trim().ifBlank { "https://github.com/$slug/releases/latest" }
                 val assets = json.optJSONArray("assets")
 
                 var chosenName = ""
@@ -149,13 +202,6 @@ object GitHubReleaseFetcher {
                             }
                         }
                     }
-                }
-
-                if (chosenUrl.isBlank()) {
-                    return@withContext GitHubReleaseLookupResult.Error(
-                        gujaratiMessage = "લેટેસ્ટ GitHub રિલીઝ ($tagName) માં કોઈ .apk ફાઇલ જોડાયેલી નથી.",
-                        englishMessage = "No .apk asset was attached to the latest GitHub release ($tagName)."
-                    )
                 }
 
                 val sizeMb = if (chosenBytes > 0L) {
@@ -180,8 +226,9 @@ object GitHubReleaseFetcher {
             }
         }.getOrElse {
             GitHubReleaseLookupResult.Error(
-                gujaratiMessage = "ઇન્ટરનેટ અથવા GitHub કનેક્શનમાં સમસ્યા આવી. કૃપા કરીને ફરી પ્રયાસ કરો.",
-                englishMessage = "Network error while contacting GitHub. Please check your connection and retry."
+                gujaratiMessage = "ઇન્ટરનેટ અથવા GitHub કનેક્શનમાં સમસ્યા આવી. કૃપા કરીને નેટવર્ક તપાસીને ફરી પ્રયાસ કરો.",
+                englishMessage = "Network error while contacting GitHub. Please check your connection and retry.",
+                fallbackReleasesUrl = fallbackUrl
             )
         }
     }

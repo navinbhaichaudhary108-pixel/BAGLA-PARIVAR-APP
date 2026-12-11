@@ -5,14 +5,15 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,10 +74,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -153,9 +152,6 @@ fun HomeScreen(
     var showUpdateDialog by remember { mutableStateOf(false) }
     var activeWishTarget by remember { mutableStateOf<UpcomingCelebration?>(null) }
     var universalQuery by remember { mutableStateOf("") }
-
-    val todayDatePair = remember { ContactAndExportHelpers.formatTodayGujaratiAndEnglish() }
-    val todayDateStrip = if (isGu) todayDatePair.first else todayDatePair.second
 
     val bloodDonorCount = remember(members) {
         members.count { !it.isDeceased && it.bloodGroup != "UNKNOWN" && it.bloodGroup.isNotBlank() }
@@ -371,198 +367,87 @@ fun HomeScreen(
     ) {
         // 1. Royal Heritage Hero Banner Card
         item {
-            val heroTextShadow = Shadow(
-                color = Color.Black.copy(alpha = 0.85f),
-                offset = Offset(0f, 2.5f),
-                blurRadius = 7f
-            )
-            val metallicGoldBrush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFFF9E29C),
-                    Color(0xFFE5B95C),
-                    Color(0xFFD4AF37)
-                )
-            )
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(2.dp, RoyalMaroon),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_hero_banner_card"),
+                shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(228.dp)
+                        .aspectRatio(1440f / 799f)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_hero_heritage),
-                        contentDescription = "બગલા પરિવાર",
+                        painter = painterResource(id = R.drawable.img_home_hero_banner),
+                        contentDescription = if (isGu) "બગલા પરિવાર હોમ બેનર" else "Bagla Parivar Home Banner",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.FillBounds
                     )
-                    // Subtle top & bottom gradient scrims keeping the banyan village center bright
-                    Box(
+
+                    // Interactive Dark Mode & Language pills aligned cleanly over top-right artwork controls
+                    val pillHeight = (maxHeight * 0.118f).coerceAtLeast(26.dp)
+                    val topOffset = maxHeight * 0.112f
+                    val endOffset = maxWidth * 0.040f
+                    val pillGap = (maxWidth * 0.015f).coerceAtLeast(5.dp)
+
+                    Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Black.copy(alpha = 0.52f),
-                                    0.34f to Color.Black.copy(alpha = 0.14f),
-                                    0.56f to Color.Black.copy(alpha = 0.22f),
-                                    0.82f to Color.Black.copy(alpha = 0.68f),
-                                    1.0f to Color.Black.copy(alpha = 0.84f)
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .align(Alignment.TopEnd)
+                            .padding(top = topOffset, end = endOffset),
+                        horizontalArrangement = Arrangement.spacedBy(pillGap),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Top Row: Circular Logo + Metallic-Gold Title & Crisp White Greeting on Left, Theme + EN on Right
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF1D1710).copy(alpha = 0.94f),
+                            border = BorderStroke(1.2.dp, Color(0xFFD8B767)),
+                            modifier = Modifier
+                                .size(pillHeight)
+                                .clickable(onClick = onToggleTheme)
+                                .testTag("theme_toggle_button")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                    contentDescription = "બગલા પરિવાર લોગો",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .border(1.8.dp, Color(0xFFE5B95C), CircleShape)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                    contentDescription = if (isGu) "થીમ બદલો" else "Toggle Theme",
+                                    tint = Color(0xFFF3CF6B),
+                                    modifier = Modifier.size((pillHeight * 0.54f).coerceAtLeast(14.dp))
                                 )
-                                Column {
-                                    Text(
-                                        text = if (isGu) "બગલા પરિવાર" else "Bagla Parivar",
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            brush = metallicGoldBrush,
-                                            shadow = heroTextShadow
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (isGu) "જય શ્રી કૃષ્ણ, $userName" else "Jay Shree Krishna, $userName",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            shadow = heroTextShadow
-                                        ),
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.Black.copy(alpha = 0.34f),
-                                    border = BorderStroke(1.dp, Color(0xFFE5B95C).copy(alpha = 0.65f)),
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clickable(onClick = onToggleTheme)
-                                        .testTag("theme_toggle_button")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                            contentDescription = "Toggle Theme",
-                                            tint = Color(0xFFF4C430),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = Color.Black.copy(alpha = 0.34f),
-                                    border = BorderStroke(1.dp, Color(0xFFE5B95C).copy(alpha = 0.65f)),
-                                    modifier = Modifier
-                                        .clickable(onClick = onToggleLanguage)
-                                        .testTag("language_toggle_chip")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Translate,
-                                            contentDescription = "Switch Language",
-                                            tint = Color(0xFFF4C430),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = if (isGu) "EN" else "ગુ",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
                             }
                         }
 
-                        // Bottom Centered 3 Crisp Royal Text Lines over subtle dark scrim
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF1D1710).copy(alpha = 0.94f),
+                            border = BorderStroke(1.2.dp, Color(0xFFD8B767)),
+                            modifier = Modifier
+                                .height(pillHeight)
+                                .clickable(onClick = onToggleLanguage)
+                                .testTag("language_toggle_chip")
                         ) {
-                            Text(
-                                text = "वसुधैव कुटुम्बकम्",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    shadow = heroTextShadow
-                                ),
-                                color = Color(0xFFF4C430),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = todayDateStrip,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = heroTextShadow
-                                ),
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isGu) {
-                                    "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો."
-                                } else {
-                                    "One Family – One Identity – One Digital Legacy."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    shadow = heroTextShadow
-                                ),
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Translate,
+                                    contentDescription = if (isGu) "ભાષા બદલો" else "Switch Language",
+                                    tint = Color(0xFFF3CF6B),
+                                    modifier = Modifier.size((pillHeight * 0.48f).coerceAtLeast(12.dp))
+                                )
+                                Text(
+                                    text = if (isGu) "EN" else "ગુ",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

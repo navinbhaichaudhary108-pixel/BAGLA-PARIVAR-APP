@@ -1,12 +1,16 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,93 +22,97 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Publish
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.ActivityLog
 import com.example.data.AppBuild
 import com.example.data.AppLanguage
 import com.example.data.AppRelease
-import com.example.data.FamilyMember
-import com.example.data.UpdateCheckResult
-import com.example.ui.theme.RoyalMaroon
-import java.text.SimpleDateFormat
-import java.util.Locale
-
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import com.example.ai.GeminiApiKeyResolver
-import com.example.ai.GeminiApiKeySource
 import com.example.data.FamilyAccessMember
+import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import com.example.data.FestivalTheme
 import com.example.data.ForceSyncResult
-import com.example.data.LocalEcosystemStore
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
-import com.example.ui.components.SharedFamilySyncCard
+import com.example.data.UpdateCheckResult
+import com.example.data.UserRole
+import com.example.domain.CloudPhotoEncoder
+import com.example.domain.FamilyTreeGraphBuilder
+import com.example.domain.MemberIdGenerator
+import com.example.ui.theme.BrightGold
+import com.example.ui.theme.themePreviewColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Redesigned Executive Profile & Settings Screen ("પ્રોફાઈલ") for BAGLA PARIVAR.
+ * - Clean Royal Top Profile Card with circular photo + camera badge, Personalized Member ID,
+ *   Role badge, single-line truncated email/phone, Edit My Profile, My Digital ID & Notifications.
+ * - Single reassuring family data status pill + Refresh button (zero raw API keys or sync email clutter).
+ * - Elder-friendly Font Size (A- / મૂળ / A+), 2x2 renamed Theme selector (રામ, કૃષ્ણ, શિવ, પ્રકૃતિ),
+ *   Dark Mode, Low-Data Mode & Morning Reminders.
+ * - Collapsible "⚙️ એડવાન્સ અને બેકઅપ સેટિંગ્સ" accordion (GitHub APK Updater, Backup & Admin controls).
+ * - Clean "સહાય અને એકાઉન્ટ" footer with App Creator link & full-width Logout button.
+ */
 @Composable
 fun ApkPortalAndAdminScreen(
     language: AppLanguage,
@@ -112,14 +120,14 @@ fun ApkPortalAndAdminScreen(
     userName: String,
     userEmail: String?,
     isAdmin: Boolean,
-    userRole: com.example.data.UserRole,
+    userRole: UserRole,
     publishedReleases: List<AppRelease>,
     adminReleases: List<AppRelease>,
     adminBuilds: List<AppBuild>,
     members: List<FamilyMember>,
-    familyProfiles: List<com.example.data.FamilyProfile>,
+    familyProfiles: List<FamilyProfile>,
     branches: List<String>,
-    activityLogs: List<com.example.data.ActivityLog>,
+    activityLogs: List<ActivityLog>,
     updateResult: UpdateCheckResult,
     onToggleLanguage: () -> Unit,
     onRecheckUpdates: () -> Unit,
@@ -131,6 +139,8 @@ fun ApkPortalAndAdminScreen(
     onRecordBuild: (AppBuild, () -> Unit) -> Unit,
     onApproveMember: (String, String) -> Unit,
     onSignOut: () -> Unit,
+    onSaveMember: (FamilyMember, () -> Unit) -> Unit = { _, done -> done() },
+    onOpenAppCreator: () -> Unit = {},
     isLocalMode: Boolean = false,
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
@@ -142,7 +152,7 @@ fun ApkPortalAndAdminScreen(
     onToggleLowDataMode: (Boolean) -> Unit = {},
     morningReminders: Boolean = true,
     onToggleMorningReminders: (Boolean) -> Unit = {},
-    onOpenDigitalIdCard: () -> Unit = {},
+    onOpenDigitalIdCard: (String?) -> Unit = {},
     onOpenHealthVault: () -> Unit = {},
     onOpenVyavaharDiary: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
@@ -151,66 +161,110 @@ fun ApkPortalAndAdminScreen(
     ),
     familyAccessMembers: List<FamilyAccessMember> = emptyList(),
     isMigrationRunning: Boolean = false,
-    onUpdateFamilyMemberRole: (String, com.example.data.UserRole, String) -> Unit = { _, _, _ -> },
+    onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
     onTriggerGlobalSyncCheck: () -> Unit = {},
     forceSyncResult: ForceSyncResult? = null,
     onDismissForceSyncResult: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isGu = language == AppLanguage.GUJARATI
-    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
-    // 0 = Profile & Settings, 1 = Admin / Dashboard & Backup, 2 = APK Updates Portal
-    var activeSection by remember { mutableStateOf(0) }
-    var showRegisterReleaseDialog by remember { mutableStateOf(false) }
-    var showRecordBuildDialog by remember { mutableStateOf(false) }
-    var releasePendingDelete by remember { mutableStateOf<AppRelease?>(null) }
-    var downloadStatusMessage by remember { mutableStateOf<String?>(null) }
-
-    val latestPublished = updateResult.latestRelease
-    val nextVersionCode = remember(adminReleases) {
-        (adminReleases.maxOfOrNull { it.versionCode } ?: BuildConfig.VERSION_CODE.toLong()) + 1L
+    val myMember = remember(members, userEmail, userName) {
+        FamilyTreeGraphBuilder.findLoggedInUserMember(
+            members = members,
+            currentUserEmail = userEmail.orEmpty(),
+            currentUserName = userName
+        )
+    }
+    val myMemberCode = remember(myMember, members) {
+        myMember?.let { MemberIdGenerator.resolveDisplayCode(it, members) }
     }
 
-    fun startVerifiedApkDownload(release: AppRelease) {
-        val safeUrl = release.apkUrl.trim()
-        if (!safeUrl.startsWith("https://")) {
-            downloadStatusMessage = if (isGu) {
-                "અમાન્ય APK લિંક: માત્ર સુરક્ષિત HTTPS લિંક જ માન્ય છે."
-            } else {
-                "Invalid APK link: only secure HTTPS download URLs are allowed."
-            }
-            return
-        }
-        val queuedViaManager = runCatching {
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? android.app.DownloadManager
-                ?: return@runCatching false
-            val request = android.app.DownloadManager.Request(Uri.parse(safeUrl))
-                .setTitle("Bagla Parivar v${release.versionName}")
-                .setDescription(if (isGu) "સત્તાવાર APK ડાઉનલોડ થઈ રહી છે..." else "Downloading official APK...")
-                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setMimeType("application/vnd.android.package-archive")
-            dm.enqueue(request)
-            true
-        }.getOrDefault(false)
+    var showEditMyProfileDialog by remember { mutableStateOf(false) }
+    var showAdvancedAccordion by remember { mutableStateOf(false) }
+    var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+    var isUploadingAvatar by remember { mutableStateOf(false) }
 
-        if (queuedViaManager) {
-            downloadStatusMessage = if (isGu) {
-                "v${release.versionName} APK ડાઉનલોડ શરૂ થઈ ગયું છે — નોટિફિકેશન બારમાં પ્રગતિ જુઓ."
-            } else {
-                "Downloading v${release.versionName} APK — check your notification bar for progress."
-            }
-        } else {
-            val openedBrowser = runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-                true
-            }.getOrDefault(false)
-            downloadStatusMessage = if (openedBrowser) {
-                if (isGu) "બ્રાઉઝરમાં APK ડાઉનલોડ ખોલવામાં આવ્યું છે." else "Opened APK download in browser."
-            } else {
-                if (isGu) "APK ડાઉનલોડ શરૂ થઈ શક્યું નથી. કૃપા કરીને ઇન્ટરનેટ અથવા લિંક તપાસો." else "Could not start APK download. Please check internet or link."
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val targetMember = myMember
+        if (uri != null && targetMember != null) {
+            isUploadingAvatar = true
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    CloudPhotoEncoder.encodeForCloudSync(uri.toString())
+                }
+                if (encoded.isNotBlank()) {
+                    onSaveMember(targetMember.copy(profilePhotoUri = encoded)) {
+                        isUploadingAvatar = false
+                    }
+                } else {
+                    isUploadingAvatar = false
+                }
             }
         }
+    }
+
+    val displayFullName = myMember?.displayName(language)?.takeIf { it.isNotBlank() } ?: userName
+    val contactLine = remember(userEmail, myMember, isLocalMode, isGu) {
+        val memberPhone = myMember?.phone?.trim().orEmpty()
+        when {
+            !userEmail.isNullOrBlank() -> userEmail.trim()
+            memberPhone.isNotBlank() -> memberPhone
+            isLocalMode -> if (isGu) "લોકલ મોડ • ફોન સ્ટોરેજ" else "Local Mode • On-Device"
+            else -> "Google Account"
+        }
+    }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val safeGreen = Color(0xFF1E7E34)
+
+    // Friendly non-technical confirmation dialog after manual refresh (for non-admin users)
+    if (forceSyncResult != null && !showAdvancedAccordion) {
+        AlertDialog(
+            onDismissRequest = onDismissForceSyncResult,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = if (forceSyncResult.success) safeGreen else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = if (forceSyncResult.success) {
+                        if (isGu) "ડેટા અપડેટ પૂર્ણ" else "Data Up to Date"
+                    } else {
+                        if (isGu) "નેટવર્ક તપાસો" else "Check Connection"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (forceSyncResult.success) {
+                        if (isGu) {
+                            "તમારો પરિવાર ડેટા સુરક્ષિત અને તાજેતરનો છે (${forceSyncResult.totalCloudMembers} સભ્યો)."
+                        } else {
+                            "Your family data is safe and up to date (${forceSyncResult.totalCloudMembers} members)."
+                        }
+                    } else {
+                        if (isGu) "હાલમાં ઇન્ટરનેટ કનેક્શન ધીમું છે. થોડી વાર પછી ફરી પ્રયાસ કરો."
+                        else "Connection seems slow right now. Please try refreshing again shortly."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismissForceSyncResult,
+                    modifier = Modifier.testTag("profile_sync_ok_btn")
+                ) {
+                    Text(if (isGu) "બરાબર" else "OK")
+                }
+            }
+        )
     }
 
     LazyColumn(
@@ -218,904 +272,861 @@ fun ApkPortalAndAdminScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Account & App Identity Strip
+        // 1. CLEAN & ROYAL TOP PROFILE CARD
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_top_card"),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.2.dp, primaryColor.copy(alpha = 0.25f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Royal Top Accent Header Strip
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        primaryColor,
+                                        primaryColor.copy(alpha = 0.82f)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                contentDescription = "Bagla Parivar Emblem",
+                            // Circular Profile Photo + Camera Edit Badge
+                            Box(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                            )
-                            Column {
-                                Text(userName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = if (isLocalMode) {
-                                        if (isGu) "લોકલ મોડ (Gmail વગર — ફોન સ્ટોરેજ)" else "Local Mode (No Gmail — On-Device)"
-                                    } else {
-                                        userEmail ?: "Google Account"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${if (isGu) "ભૂમિકા" else "Role"}: ${userRole.label(language)} • v${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        Row {
-                            IconButton(onClick = onToggleTheme) {
-                                Icon(
-                                    imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                    contentDescription = "Toggle Theme"
-                                )
-                            }
-                            IconButton(onClick = onToggleLanguage) {
-                                Icon(Icons.Filled.Translate, contentDescription = "Switch Language")
-                            }
-                            IconButton(
-                                onClick = onSignOut,
-                                modifier = Modifier.testTag("sign_out_button")
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = if (isLocalMode) "Sign in with Google" else "Sign Out",
-                                    tint = if (isLocalMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-
-                    if (isLocalMode) {
-                        Button(
-                            onClick = onSignOut,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("local_mode_sign_in_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RoyalMaroon,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text(
-                                if (isGu) "Google વડે લોગિન અને ક્લાઉડ સિંક કરો"
-                                else "Sign in with Google for Cloud Sync"
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = activeSection == 0,
-                            onClick = { activeSection = 0 },
-                            leadingIcon = { Icon(Icons.Filled.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isGu) "પ્રોફાઇલ & સેટિંગ્સ" else "Profile & Settings") },
-                            modifier = Modifier.testTag("profile_settings_tab_chip")
-                        )
-                        FilterChip(
-                            selected = activeSection == 1,
-                            onClick = { activeSection = 1 },
-                            leadingIcon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = {
-                                Text(
-                                    if (isAdmin) {
-                                        if (isGu) "એડમિન & મંજૂરી" else "Admin & Approvals"
-                                    } else {
-                                        if (isGu) "ડેશબોર્ડ & બેકઅપ" else "Dashboard & Backup"
+                                    .size(72.dp)
+                                    .clickable {
+                                        if (myMember != null) {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        } else {
+                                            showEditMyProfileDialog = true
+                                        }
                                     }
-                                )
-                            },
-                            modifier = Modifier.testTag("admin_center_tab_chip")
-                        )
-                        FilterChip(
-                            selected = activeSection == 2,
-                            onClick = { activeSection = 2 },
-                            leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            label = { Text(if (isGu) "APK અપડેટ્સ" else "APK Updates") },
-                            modifier = Modifier.testTag("portal_tab_chip")
-                        )
-                    }
-                }
-            }
-        }
-
-        if (activeSection == 0) {
-            // === SARTHI AI DIRECT GEMINI API KEY SETTINGS (LOCAL STORAGE FALLBACK) ===
-            item {
-                GeminiApiKeySettingsCard(language = language)
-            }
-
-            // === GLOBAL REAL-TIME SYNC CENTER ===
-            item {
-                SharedFamilySyncCard(
-                    language = language,
-                    isLocalMode = isLocalMode,
-                    isAdmin = isAdmin,
-                    currentUserId = userId,
-                    syncDiagnostics = syncDiagnostics,
-                    familyAccessMembers = familyAccessMembers,
-                    isMigrationRunning = isMigrationRunning,
-                    onUpdateMemberRole = onUpdateFamilyMemberRole,
-                    onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
-                    forceSyncResult = forceSyncResult,
-                    onDismissForceSyncResult = onDismissForceSyncResult
-                )
-            }
-
-            // === PROFILE SHORTCUTS: DIGITAL ID + PRIVATE VAULTS ===
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = if (isGu) "મારી સેવાઓ અને ડિજિટલ આઇડી" else "My Digital ID & Bulletin",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onOpenDigitalIdCard,
-                                modifier = Modifier.weight(1f).testTag("profile_digital_id_btn"),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
+                                    .testTag("profile_avatar_edit_btn"),
+                                contentAlignment = Alignment.BottomEnd
                             ) {
-                                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isGu) "ડિજિટલ ID" else "Digital ID")
-                            }
-                            OutlinedButton(
-                                onClick = onOpenNotifications,
-                                modifier = Modifier.weight(1f).testTag("profile_notifications_btn")
-                            ) {
-                                Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isGu) "સૂચનાઓ" else "Bulletin")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // === ELDER-FRIENDLY ACCESSIBILITY & FONT SIZE ===
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Filled.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = if (isGu) "વડીલ-મૈત્રીપૂર્ણ ફોન્ટ અને દેખાવ" else "Elder-Friendly Font & Appearance",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = if (isGu) "અક્ષરનું કદ (Font Size)" else "Font Size",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = "${(fontScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = { onChangeFontScale((fontScale - 0.1f).coerceAtLeast(0.85f)) },
-                                    modifier = Modifier.testTag("font_decrease_btn")
-                                ) {
-                                    Text("A-", fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(
-                                    onClick = { onChangeFontScale(1.0f) },
-                                    modifier = Modifier.testTag("font_reset_btn")
-                                ) {
-                                    Text(if (isGu) "મૂળ" else "100%")
-                                }
-                                Button(
-                                    onClick = { onChangeFontScale((fontScale + 0.1f).coerceAtMost(1.35f)) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
-                                    modifier = Modifier.testTag("font_increase_btn")
-                                ) {
-                                    Text("A+", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        HorizontalDivider()
-
-                        // Festival Themes
-                        Text(
-                            text = if (isGu) "ઉત્સવ થીમ (Festival Theme)" else "Festival Theme",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FestivalTheme.entries.forEach { theme ->
-                                FilterChip(
-                                    selected = festivalTheme == theme,
-                                    onClick = { onSelectFestivalTheme(theme) },
-                                    label = { Text(theme.label(language)) },
-                                    modifier = Modifier.testTag("festival_theme_${theme.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        HorizontalDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isGu) "ડાર્ક મોડ (Dark Mode)" else "Dark Mode",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = if (isGu) "રાત્રે આંખોને આરામ આપે છે" else "Comfortable viewing in low light",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() })
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isGu) "લો-ડેટા મોડ (ગામડા માટે)" else "Low-Data Mode (Rural Networks)",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = if (isGu) "ધીમા નેટવર્કમાં ઓછો મોબાઇલ ડેટા વાપરે છે" else "Reduces data usage on slower connections",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = lowDataMode, onCheckedChange = onToggleLowDataMode)
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isGu) "સવારના શુભેચ્છા રિમાઇન્ડર" else "Morning Celebration Reminders",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = if (isGu) "જન્મદિવસ, લગ્ન વર્ષગાંઠ અને પ્રસંગોની યાદ" else "Reminders for birthdays, anniversaries & events",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(checked = morningReminders, onCheckedChange = onToggleMorningReminders)
-                        }
-                    }
-                }
-            }
-        } else if (activeSection == 2) {
-            // === FAMILY MEMBER APK DOWNLOAD PORTAL ===
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.Verified,
-                                contentDescription = "Official App",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column {
-                                Text(
-                                    text = if (isGu) "બગલા પરિવાર એપ ડાઉનલોડ કરો" else "Bagla Parivar – Download Application",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Package: ${BuildConfig.APPLICATION_ID}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = if (isGu) "તમારા ફોનમાં ઇન્સ્ટોલ વર્ઝન" else "Installed Version",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = onRecheckUpdates,
-                                    modifier = Modifier.testTag("check_updates_button")
-                                ) {
-                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isGu) "અપડેટ તપાસો" else "Check Update")
-                                }
-                            }
-                        }
-
-                        if (latestPublished == null) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (isGu) {
-                                        "હજી સુધી એડમિન દ્વારા કોઈ પબ્લિશ્ડ APK રિલીઝ જાહેર કરવામાં આવેલ નથી. એડમિન 'APK મેનેજમેન્ટ સેન્ટર' માંથી નવી HTTPS રિલીઝ પબ્લિશ કરી શકે છે."
-                                    } else {
-                                        "No admin-approved published APK release is available yet. An authorized admin can publish a verified release from the APK Management Center."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
-                        } else {
-                            HorizontalDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = if (isGu) "લેટેસ્ટ સત્તાવાર વર્ઝન" else "Latest Approved Version",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "v${latestPublished.versionName} (Code ${latestPublished.versionCode})",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = if (isGu) "APK સાઇઝ" else "APK Size",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "${latestPublished.apkSizeMb} MB",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                }
-                            }
-
-                            val pubDate = latestPublished.publishedAt?.toDate() ?: latestPublished.createdAt?.toDate()
-                            if (pubDate != null) {
-                                Text(
-                                    text = if (isGu) "રિલીઝ તારીખ: ${dateFormatter.format(pubDate)}"
-                                    else "Release Date: ${dateFormatter.format(pubDate)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            if (latestPublished.releaseNotes.isNotBlank()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = if (isGu) "નવું શું છે (What's New):" else "What's New:",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    Text(
-                                        text = latestPublished.releaseNotes,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                            }
-
-                            if (latestPublished.sha256Checksum.isNotBlank()) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    shape = CircleShape,
+                                    color = Color(0xFFFFF8EC),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .border(2.5.dp, BrightGold, CircleShape)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("SHA-256 Integrity Checksum", style = MaterialTheme.typography.labelSmall)
-                                            Text(
-                                                text = latestPublished.sha256Checksum,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                maxLines = 1
+                                    val photoUri = myMember?.profilePhotoUri?.trim().orEmpty()
+                                    if (isUploadingAvatar) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(26.dp),
+                                                strokeWidth = 2.5.dp,
+                                                color = primaryColor
                                             )
                                         }
-                                        IconButton(onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("SHA-256", latestPublished.sha256Checksum))
-                                        }) {
-                                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy SHA-256")
-                                        }
+                                    } else if (photoUri.isNotBlank()) {
+                                        AsyncImage(
+                                            model = photoUri,
+                                            contentDescription = displayFullName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                        )
+                                    } else {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                            contentDescription = displayFullName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(3.dp)
+                                                .clip(CircleShape)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BrightGold,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .border(2.dp, primaryColor, CircleShape)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CameraAlt,
+                                            contentDescription = if (isGu) "ફોટો બદલો" else "Change Photo",
+                                            tint = Color(0xFF2B1800),
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
                             }
 
-                            val hasValidHttpsApk = latestPublished.apkUrl.trim().startsWith("https://")
-                            if (hasValidHttpsApk) {
-                                Button(
-                                    onClick = { startVerifiedApkDownload(latestPublished) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp)
-                                        .testTag("download_latest_apk_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = RoyalMaroon,
-                                        contentColor = Color.White
-                                    )
-                                ) {
-                                    Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (isGu) {
-                                            "સત્તાવાર APK ડાઉનલોડ કરો (v${latestPublished.versionName})"
-                                        } else {
-                                            "Download Official APK (v${latestPublished.versionName})"
-                                        },
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            } else {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = if (isGu) {
-                                            "આ વર્ઝન માટે માન્ય HTTPS APK લિંક હજી ઉપલબ્ધ નથી."
-                                        } else {
-                                            "A valid HTTPS APK download link is not available for this release yet."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-
-                            downloadStatusMessage?.let { status ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = status,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Direct GitHub Releases APK Downloader Card
-            item {
-                GitHubApkDownloaderCard(isGu = isGu)
-            }
-
-            // Installation Instructions Card (Gujarati + English)
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                            Text(
-                                text = if (isGu) "સુરક્ષિત ઇન્સ્ટોલેશન માર્ગદર્શિકા" else "Safe Installation Guide",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                        Text(
-                            text = if (isGu) {
-                                "૧. ઉપરના 'સત્તાવાર APK ડાઉનલોડ કરો' બટન પર ક્લિક કરો.\n" +
-                                    "૨. ડાઉનલોડ પૂર્ણ થયા પછી APK ફાઇલ ઓપન કરો.\n" +
-                                    "૩. Android દ્વારા મંજૂરી માંગે ત્યારે 'Install' પર ક્લિક કરો.\n" +
-                                    "૪. જૂનું વર્ઝન અનઇન્સ્ટોલ કર્યા વિના સીધું અપડેટ થશે અને પરિવારનો બધો ડેટા સુરક્ષિત રહેશે."
-                            } else {
-                                "1. Tap 'Download Official APK' above to download over HTTPS.\n" +
-                                    "2. Open the downloaded APK file from notifications or Downloads.\n" +
-                                    "3. Approve installation via Android's official Package Installer.\n" +
-                                    "4. Updating keeps your existing account and family records intact."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            // === ADMINISTRATOR PROFILE, LIVE KPI DASHBOARD & BACKUP ===
-            item {
-                AdminProfileAndDashboardSection(
-                    adminName = userName,
-                    adminEmail = userEmail,
-                    adminId = userId,
-                    role = userRole,
-                    members = members,
-                    familyProfiles = familyProfiles,
-                    branches = branches,
-                    activityLogs = activityLogs,
-                    language = language,
-                    onOpenFamilyProfiles = onOpenFamilyProfiles,
-                    onApproveMember = onApproveMember,
-                    onExportJsonBackup = onExportJsonBackup
-                )
-            }
-
-            if (isAdmin) {
-                // === ADMIN APK MANAGEMENT CENTER ===
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isGu) "APK મેનેજમેન્ટ સેન્ટર (એડમિન)" else "APK Management Center (Admin)",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                label = if (isGu) "ઇન્સ્ટોલ્ડ વર્ઝન" else "Current App",
-                                value = "v${BuildConfig.VERSION_NAME}"
-                            )
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                label = if (isGu) "લેટેસ્ટ પબ્લિશ્ડ" else "Published",
-                                value = latestPublished?.let { "v${it.versionName}" } ?: "—"
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                label = if (isGu) "કુલ રિલીઝ" else "Total Releases",
-                                value = "${adminReleases.size}"
-                            )
-                            AdminMetricCard(
-                                modifier = Modifier.weight(1f),
-                                label = if (isGu) "બિલ્ડ હિસ્ટ્રી" else "Build Runs",
-                                value = "${adminBuilds.size}"
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { showRegisterReleaseDialog = true },
-                                modifier = Modifier.weight(1f).testTag("admin_register_release_button"),
-                                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon)
-                            ) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isGu) "નવું રિલીઝ" else "New Release")
-                            }
-                            OutlinedButton(
-                                onClick = { showRecordBuildDialog = true },
-                                modifier = Modifier.weight(1f).testTag("admin_record_build_button")
-                            ) {
-                                Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isGu) "બિલ્ડ લોગ" else "Record Build")
-                            }
-                        }
-                    }
-                }
-
-                // CI/CD Pipeline Info Card
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = if (isGu) "GitHub Actions ઓટોમેટેડ APK પાઇપલાઇન" else "GitHub Actions Automated APK Pipeline",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Text(
-                                text = if (isGu) {
-                                    "GitHub માં GOOGLE_SERVICES_JSON અને DEBUG_KEYSTORE_BASE64 Secrets ઉમેરવાથી SARTHI AI, Google Sign-In અને સીધું APK અપડેટ બરાબર કામ કરશે."
-                                } else {
-                                    "Add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 secrets in GitHub for full SARTHI AI, Google Sign-In, and in-place APK updates."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                    }
-                }
-
-                // Releases Management List
-                item {
-                    Text(
-                        text = if (isGu) "વર્ઝન અને રિલીઝ મેનેજમેન્ટ (${adminReleases.size})" else "Version & Release Management (${adminReleases.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-
-                if (adminReleases.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Text(
-                                text = if (isGu) "હજી કોઈ રિલીઝ નોંધાયેલ નથી. 'નવું રિલીઝ' પર ક્લિક કરીને પ્રથમ વર્ઝન ઉમેરો."
-                                else "No releases registered yet. Tap 'New Release' to publish your first APK metadata.",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(adminReleases, key = { "rel_${it.id}" }) { rel ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
+                            // Name, Member ID, Role & Single-line Truncated Email/Phone
                             Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text(
-                                            text = "v${rel.versionName} (Code ${rel.versionCode}) • ${rel.buildType}",
-                                            style = MaterialTheme.typography.titleSmall
-                                        )
-                                        Text(
-                                            text = "Status: ${rel.releaseStatus}${if (rel.latestRelease) " • LATEST" else ""} • Min: ${rel.minimumSupportedVersionCode}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    IconButton(onClick = { releasePendingDelete = rel }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Delete Release", tint = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                                if (rel.releaseNotes.isNotBlank()) {
-                                    Text(rel.releaseNotes, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (rel.releaseStatus != "PUBLISHED") {
-                                        TextButton(onClick = {
-                                            onUpdateReleaseStatus(rel.id, "PUBLISHED", true, rel.minimumSupportedVersionCode)
-                                        }) {
-                                            Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(if (isGu) "પબ્લિશ" else "Publish")
+                                    Text(
+                                        text = displayFullName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    // Compact Theme & Language quick toggles (NO corner logout icon)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        IconButton(
+                                            onClick = onToggleTheme,
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                                contentDescription = "Toggle Dark Mode",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = onToggleLanguage,
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Translate,
+                                                contentDescription = "Switch Language",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     }
-                                    if (rel.releaseStatus != "ARCHIVED") {
-                                        TextButton(onClick = {
-                                            onUpdateReleaseStatus(rel.id, "ARCHIVED", false, rel.minimumSupportedVersionCode)
-                                        }) {
-                                            Icon(Icons.Filled.Archive, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(if (isGu) "આર્કાઇવ" else "Archive")
+                                }
+
+                                // Single-line truncated email/phone
+                                Text(
+                                    text = contactLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                // Personalized Member ID + Role Badge row
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    if (!myMemberCode.isNullOrBlank()) {
+                                        Surface(
+                                            color = BrightGold,
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.testTag("profile_member_id_badge")
+                                        ) {
+                                            Text(
+                                                text = myMemberCode,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF2B1800),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
                                         }
                                     }
-                                    if (rel.apkUrl.trim().startsWith("https://")) {
-                                        TextButton(onClick = { startVerifiedApkDownload(rel) }) {
-                                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("APK")
+                                    Surface(
+                                        color = Color.White.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                        modifier = Modifier.testTag("profile_role_badge")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Verified,
+                                                contentDescription = null,
+                                                tint = BrightGold,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = userRole.label(language),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Build History & Logs
-                item {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Two Clean Equal-Width Action Buttons + Notifications Shortcut
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Filled.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            text = if (isGu) "બિલ્ડ હિસ્ટ્રી અને લોગ્સ (${adminBuilds.size})" else "Build History & Logs (${adminBuilds.size})",
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showEditMyProfileDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("profile_edit_my_profile_btn"),
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isGu) "પ્રોફાઈલ સુધારો" else "Edit Profile",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Button(
+                                onClick = { onOpenDigitalIdCard(myMember?.id ?: members.firstOrNull()?.id) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("profile_digital_id_btn"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = primaryColor,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Icon(Icons.Filled.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isGu) "મારું ડિજિટલ ID" else "My Digital ID",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Clear Notifications Shortcut Strip
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenNotifications)
+                                .testTag("profile_notifications_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Notifications,
+                                        contentDescription = null,
+                                        tint = primaryColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (isGu) "સૂચનાઓ અને પરિવાર બુલેટિન" else "Notifications & Family Bulletin",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isGu) "નવી જાહેરાતો, જન્મદિવસ અને પ્રસંગોની યાદી" else "Announcements, birthdays & family alerts",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
+            }
+        }
 
-                items(adminBuilds.take(10), key = { "bld_${it.id}" }) { build ->
-                    Card(
+        // 2. SINGLE REASSURING FAMILY DATA STATUS PILL + COMPACT REFRESH
+        item {
+            val statusLabel = when {
+                isMigrationRunning || syncDiagnostics.status == SyncStatus.SYNCING ->
+                    if (isGu) "પરિવાર ડેટા અપડેટ થઈ રહ્યો છે..." else "Updating family data..."
+                isLocalMode ->
+                    if (isGu) "🟢 પરિવાર ડેટા ફોનમાં સુરક્ષિત છે" else "🟢 Family data is safely stored on device"
+                else ->
+                    if (isGu) "🟢 પરિવાર ડેટા સુરક્ષિત અને અપડેટ છે" else "🟢 Family data is safe & up to date"
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_safe_sync_pill"),
+                shape = RoundedCornerShape(16.dp),
+                color = if (darkTheme) Color(0xFF142A1B) else Color(0xFFEAF7EE),
+                border = BorderStroke(1.dp, safeGreen.copy(alpha = 0.35f))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (darkTheme) Color(0xFFA5E6B8) else Color(0xFF145A28),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = onTriggerGlobalSyncCheck,
+                            enabled = !isMigrationRunning && !isLocalMode,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("profile_refresh_sync_btn")
+                        ) {
+                            if (isMigrationRunning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = if (isGu) "રિફ્રેશ" else "Refresh",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isGu) "રિફ્રેશ" else "Refresh",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (isLocalMode) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("local_mode_sign_in_button"),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
-                                text = "v${build.versionName} (Code ${build.versionCode}) • ${build.buildType} • ${build.buildStatus}",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = build.logSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (isGu) "Google વડે લોગિન કરી ક્લાઉડ સિંક ચાલુ કરો"
+                                else "Sign in with Google for Cloud Sync"
                             )
                         }
                     }
                 }
             }
         }
+
+        // 3. ENHANCED "વડીલ-મૈત્રીપૂર્ણ ફોન્ટ અને દેખાવ" & RENAMED 2x2 THEMES ("થીમ")
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.TextFields, contentDescription = null, tint = primaryColor)
+                        Text(
+                            text = if (isGu) "વડીલ-મૈત્રીપૂર્ણ ફોન્ટ અને દેખાવ" else "Elder-Friendly Font & Appearance",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Font Size Controls (A- / મૂળ / A+)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = if (isGu) "અક્ષરનું કદ (Font Size)" else "Font Size",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${(fontScale * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = primaryColor
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { onChangeFontScale((fontScale - 0.1f).coerceAtLeast(0.85f)) },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier.testTag("font_decrease_btn")
+                            ) {
+                                Text("A-", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { onChangeFontScale(1.0f) },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier.testTag("font_reset_btn")
+                            ) {
+                                Text(if (isGu) "મૂળ" else "100%")
+                            }
+                            Button(
+                                onClick = { onChangeFontScale((fontScale + 0.1f).coerceAtMost(1.35f)) },
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                modifier = Modifier.testTag("font_increase_btn")
+                            ) {
+                                Text("A+", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Renamed Theme Section ("થીમ") — Clean 2x2 Grid with Color Preview Dots
+                    Text(
+                        text = if (isGu) "થીમ" else "Theme",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    val themeRows = remember { FestivalTheme.entries.chunked(2) }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        themeRows.forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { theme ->
+                                    val isSelected = festivalTheme == theme
+                                    val (dotPrimary, dotAccent) = themePreviewColors(theme)
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp)
+                                            .clickable { onSelectFestivalTheme(theme) }
+                                            .testTag("festival_theme_${theme.name.lowercase()}"),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isSelected) {
+                                            dotPrimary.copy(alpha = 0.14f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (isSelected) 2.dp else 1.dp,
+                                            color = if (isSelected) dotPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            // Dual-tone Color Preview Dot
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(dotPrimary, dotAccent)
+                                                        )
+                                                    )
+                                                    .border(1.5.dp, Color.White, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Check,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = theme.label(language),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) dotPrimary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Switches: Dark Mode, Low-Data Mode, Morning Wishes Reminder
+                    ProfileSettingSwitchRow(
+                        title = if (isGu) "ડાર્ક મોડ (Dark Mode)" else "Dark Mode",
+                        subtitle = if (isGu) "રાત્રે આંખોને આરામ આપે છે" else "Comfortable viewing in low light",
+                        checked = darkTheme,
+                        onCheckedChange = { onToggleTheme() },
+                        testTag = "switch_dark_mode"
+                    )
+
+                    ProfileSettingSwitchRow(
+                        title = if (isGu) "લો-ડેટા મોડ (ગામડા માટે)" else "Low-Data Mode (Rural Networks)",
+                        subtitle = if (isGu) "ધીમા નેટવર્કમાં ઓછો મોબાઇલ ડેટા વાપરે છે" else "Reduces data usage on slower connections",
+                        checked = lowDataMode,
+                        onCheckedChange = onToggleLowDataMode,
+                        testTag = "switch_low_data_mode"
+                    )
+
+                    ProfileSettingSwitchRow(
+                        title = if (isGu) "સવારના શુભેચ્છા રિમાઇન્ડર" else "Morning Wishes Reminder",
+                        subtitle = if (isGu) "જન્મદિવસ, લગ્ન વર્ષગાંઠ અને પ્રસંગોની યાદ" else "Reminders for birthdays, anniversaries & events",
+                        checked = morningReminders,
+                        onCheckedChange = onToggleMorningReminders,
+                        testTag = "switch_morning_reminders"
+                    )
+                }
+            }
+        }
+
+        // 4. COLLAPSIBLE "⚙️ એડવાન્સ અને બેકઅપ સેટિંગ્સ" ACCORDION
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("advanced_settings_accordion"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAdvancedAccordion = !showAdvancedAccordion }
+                            .padding(16.dp)
+                            .testTag("advanced_settings_accordion_header"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = null,
+                                tint = primaryColor
+                            )
+                            Column {
+                                Text(
+                                    text = if (isGu) "⚙️ એડવાન્સ અને બેકઅપ સેટિંગ્સ" else "⚙️ Advanced & Backup Settings",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isGu) {
+                                        if (isAdmin) "GitHub APK અપડેટ, JSON બેકઅપ અને એડમિન કંટ્રોલ્સ"
+                                        else "GitHub APK અપડેટ અને ડેટા બેકઅપ"
+                                    } else {
+                                        if (isAdmin) "GitHub APK updater, JSON backup & admin tools"
+                                        else "GitHub APK updater & family data backup"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (showAdvancedAccordion) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (showAdvancedAccordion) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAdvancedAccordion) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
+                        ) {
+                            HorizontalDivider(modifier = Modifier.padding(bottom = 12.dp))
+                            ProfileAdvancedSettingsContent(
+                                language = language,
+                                userId = userId,
+                                userName = userName,
+                                userEmail = userEmail,
+                                isAdmin = isAdmin,
+                                isLocalMode = isLocalMode,
+                                userRole = userRole,
+                                members = members,
+                                familyProfiles = familyProfiles,
+                                branches = branches,
+                                activityLogs = activityLogs,
+                                adminReleases = adminReleases,
+                                adminBuilds = adminBuilds,
+                                updateResult = updateResult,
+                                syncDiagnostics = syncDiagnostics,
+                                familyAccessMembers = familyAccessMembers,
+                                isMigrationRunning = isMigrationRunning,
+                                onRecheckUpdates = onRecheckUpdates,
+                                onOpenFamilyProfiles = onOpenFamilyProfiles,
+                                onExportJsonBackup = onExportJsonBackup,
+                                onCreateRelease = onCreateRelease,
+                                onUpdateReleaseStatus = onUpdateReleaseStatus,
+                                onDeleteRelease = onDeleteRelease,
+                                onRecordBuild = onRecordBuild,
+                                onApproveMember = onApproveMember,
+                                onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
+                                onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
+                                forceSyncResult = forceSyncResult,
+                                onDismissForceSyncResult = onDismissForceSyncResult
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. CLEAR ACCOUNT & SUPPORT FOOTER ("સહાય અને એકાઉન્ટ")
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_help_account_footer"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isGu) "સહાય અને એકાઉન્ટ" else "Help & Account",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    // Direct Link to App Creator & Help (Navin K. Chaudhary)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenAppCreator)
+                            .testTag("profile_app_creator_link")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    color = primaryColor.copy(alpha = 0.14f),
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = primaryColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = if (isGu) "એપ નિર્માતા અને સહાય" else "App Creator & Help",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (isGu) "Navin K. Chaudhary • મદદ અને સૂચન માટે સંપર્ક"
+                                        else "Navin K. Chaudhary • Contact for help & feedback",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Full-Width Clearly Labeled Logout Button
+                    Button(
+                        onClick = {
+                            if (isLocalMode) {
+                                onSignOut()
+                            } else {
+                                showLogoutConfirmDialog = true
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("sign_out_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isLocalMode) primaryColor else MaterialTheme.colorScheme.errorContainer,
+                            contentColor = if (isLocalMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isLocalMode) {
+                                if (isGu) "Google એકાઉન્ટ વડે લૉગિન કરો" else "Sign In with Google Account"
+                            } else {
+                                if (isGu) "🚪 એકાઉન્ટ લૉગઆઉટ કરો" else "🚪 Logout Account"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Text(
+                        text = if (isGu) "બગલા પરિવાર એપ v${BuildConfig.VERSION_NAME} • વસુધૈવ કુટુંબકમ્"
+                        else "Bagla Parivar App v${BuildConfig.VERSION_NAME} • Vasudhaiva Kutumbakam",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
+                }
+            }
+        }
     }
 
-    if (showRegisterReleaseDialog) {
-        RegisterReleaseDialog(
+    // Edit My Profile Dialog
+    if (showEditMyProfileDialog) {
+        val draftInitial = myMember ?: FamilyMember(
+            fullName = userName,
+            gujaratiName = userName,
+            email = userEmail.orEmpty()
+        )
+        MemberRegistrationDialog(
+            initial = draftInitial,
+            allMembers = members,
             language = language,
-            nextVersionCode = nextVersionCode,
-            onDismiss = { showRegisterReleaseDialog = false },
-            onCreate = { rel ->
-                onCreateRelease(rel) { showRegisterReleaseDialog = false }
+            onDismiss = { showEditMyProfileDialog = false },
+            onSave = { updated ->
+                showEditMyProfileDialog = false
+                onSaveMember(updated) {}
             }
         )
     }
 
-    if (showRecordBuildDialog) {
-        RecordBuildDialog(
-            language = language,
-            onDismiss = { showRecordBuildDialog = false },
-            onRecord = { b ->
-                onRecordBuild(b) { showRecordBuildDialog = false }
-            }
-        )
-    }
-
-    releasePendingDelete?.let { rel ->
+    // Elder-friendly Logout Confirmation Dialog
+    if (showLogoutConfirmDialog) {
         AlertDialog(
-            onDismissRequest = { releasePendingDelete = null },
-            title = { Text(if (isGu) "રિલીઝ કાઢી નાખવી છે?" else "Delete APK Release?") },
+            onDismissRequest = { showLogoutConfirmDialog = false },
+            title = {
+                Text(
+                    text = if (isGu) "એકાઉન્ટ લૉગઆઉટ કરવું છે?" else "Logout of Account?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
                 Text(
-                    if (isGu) "શું તમે ખરેખર v${rel.versionName} રિલીઝ કાઢી નાખવા માંગો છો?"
-                    else "Are you sure you want to permanently delete release v${rel.versionName}?"
+                    if (isGu) "તમારો બધો પરિવાર ડેટા ક્લાઉડમાં સુરક્ષિત રહેશે. તમે ગમે ત્યારે ફરી Google વડે લૉગિન કરી શકશો."
+                    else "All your family records remain safely stored in the cloud. You can sign back in with Google anytime."
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteRelease(rel.id)
-                        releasePendingDelete = null
+                        showLogoutConfirmDialog = false
+                        onSignOut()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_logout_btn")
                 ) {
-                    Text(if (isGu) "કાઢી નાખો" else "Delete")
+                    Text(if (isGu) "લૉગઆઉટ કરો" else "Logout")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { releasePendingDelete = null }) {
+                TextButton(onClick = { showLogoutConfirmDialog = false }) {
                     Text(if (isGu) "રદ કરો" else "Cancel")
                 }
             }
@@ -1124,233 +1135,32 @@ fun ApkPortalAndAdminScreen(
 }
 
 @Composable
-private fun AdminMetricCard(
-    modifier: Modifier = Modifier,
-    label: String,
-    value: String
+private fun ProfileSettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun GeminiApiKeySettingsCard(
-    language: AppLanguage
-) {
-    val context = LocalContext.current
-    val isGu = language == AppLanguage.GUJARATI
-    val store = remember(context) { LocalEcosystemStore(context) }
-
-    var savedKey by remember { mutableStateOf(store.loadGeminiApiKey()) }
-    var inputKey by remember { mutableStateOf(savedKey) }
-    var showKey by remember { mutableStateOf(false) }
-    var feedbackMessage by remember { mutableStateOf<String?>(null) }
-
-    val activeSource = remember(savedKey) {
-        when {
-            GeminiApiKeyResolver.isUsableKey(savedKey) -> GeminiApiKeySource.IN_APP_SETTINGS
-            GeminiApiKeyResolver.getBuildConfigKey().isNotEmpty() -> GeminiApiKeySource.BUILD_CONFIG_SECRET
-            else -> GeminiApiKeySource.NOT_CONFIGURED
-        }
-    }
-
-    val sarthiGreen = Color(0xFF1B873F)
-    val statusColor = when (activeSource) {
-        GeminiApiKeySource.IN_APP_SETTINGS, GeminiApiKeySource.BUILD_CONFIG_SECRET -> sarthiGreen
-        GeminiApiKeySource.NOT_CONFIGURED -> MaterialTheme.colorScheme.error
-    }
-    val statusText = when (activeSource) {
-        GeminiApiKeySource.IN_APP_SETTINGS -> if (isGu) {
-            "એક્ટિવ • ફોન સ્ટોરેજ (એપ સેટિંગ્સ કી)"
-        } else {
-            "Active • Saved in App Settings"
-        }
-        GeminiApiKeySource.BUILD_CONFIG_SECRET -> if (isGu) {
-            "એક્ટિવ • APK બિલ્ડ સિક્રેટમાંથી ઓટોમેટિક"
-        } else {
-            "Active • Auto-loaded from APK Build Secret"
-        }
-        GeminiApiKeySource.NOT_CONFIGURED -> if (isGu) {
-            "API Key સેટ નથી — નીચે પેસ્ટ કરી સેવ કરો"
-        } else {
-            "API Key Not Set — Paste and save below"
-        }
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_settings_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = "Sarthi AI",
-                    tint = sarthiGreen,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isGu) "Sarthi AI • Gemini API Key સેટિંગ" else "Sarthi AI • Gemini API Key",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isGu) {
-                            "ડાયરેક્ટ Gemini (gemini-3.5-flash-lite) — App Check વગર"
-                        } else {
-                            "Direct Gemini API (gemini-3.5-flash-lite) — No App Check"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Surface(
-                color = statusColor.copy(alpha = 0.12f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (activeSource == GeminiApiKeySource.NOT_CONFIGURED) {
-                            Icons.Filled.Key
-                        } else {
-                            Icons.Filled.CheckCircle
-                        },
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = statusColor
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = inputKey,
-                onValueChange = {
-                    inputKey = it
-                    feedbackMessage = null
-                },
-                label = { Text(if (isGu) "Gemini API Key પેસ્ટ કરો (AIza...)" else "Paste Gemini API Key (AIza...)") },
-                placeholder = { Text("AIzaSy...") },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(
-                        onClick = { showKey = !showKey },
-                        modifier = Modifier.testTag("toggle_gemini_key_visibility")
-                    ) {
-                        Icon(
-                            imageVector = if (showKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (showKey) "Hide API key" else "Show API key"
-                        )
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("gemini_api_key_input")
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        val cleaned = inputKey.trim()
-                        if (cleaned.isEmpty()) {
-                            feedbackMessage = if (isGu) {
-                                "કૃપા કરીને માન્ય Gemini API Key પેસ્ટ કરો."
-                            } else {
-                                "Please paste a valid Gemini API Key."
-                            }
-                        } else {
-                            store.saveGeminiApiKey(cleaned)
-                            savedKey = cleaned
-                            inputKey = cleaned
-                            feedbackMessage = if (isGu) {
-                                "Gemini API Key ફોનમાં સુરક્ષિત સેવ થઈ ગઈ! હવે Sarthi AI તરત કામ કરશે."
-                            } else {
-                                "Gemini API Key saved locally! Sarthi AI is ready to use immediately."
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f).testTag("save_gemini_api_key_btn"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = sarthiGreen,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(if (isGu) "API Key સેવ કરો" else "Save API Key")
-                }
-
-                if (savedKey.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = {
-                            store.clearGeminiApiKey()
-                            savedKey = ""
-                            inputKey = ""
-                            feedbackMessage = if (isGu) {
-                                "સેવ કરેલ કી હટાવી દેવામાં આવી છે."
-                            } else {
-                                "Saved local key cleared."
-                            }
-                        },
-                        modifier = Modifier.testTag("clear_gemini_api_key_btn"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (isGu) "હટાવો" else "Clear")
-                    }
-                }
-            }
-
-            if (!feedbackMessage.isNullOrBlank()) {
-                Text(
-                    text = feedbackMessage!!,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = sarthiGreen,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
-                text = if (isGu) {
-                    "આ કી ફક્ત તમારા ફોનમાં સુરક્ષિત સંગ્રહિત રહે છે અને APK બિલ્ડ કી ન હોય તો ફોલબેક તરીકે તરત કામ કરે છે."
-                } else {
-                    "Stored locally on your device as an instant fallback or override if the APK build does not embed GEMINI_API_KEY."
-                },
-                style = MaterialTheme.typography.labelSmall,
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-

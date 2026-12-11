@@ -7,7 +7,11 @@ import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,28 +24,29 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -49,10 +54,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,14 +73,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyBusiness
@@ -85,10 +102,8 @@ import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.SarthiTextSanitizer
 import com.example.ui.components.SarthiBusinessResultCard
-import com.example.ui.components.SarthiCategorizedQuickActionGrid
 import com.example.ui.components.SarthiDraftShareBar
 import com.example.ui.components.SarthiMemberResultCard
-import com.example.ui.components.SarthiRoyalWelcomeAndDailyCard
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -96,11 +111,60 @@ import com.example.viewmodel.AiChatMessage
 import com.example.viewmodel.SarthiAiViewModel
 import java.util.Locale
 
+private val SarthiCreamCanvasLight = Color(0xFFFAF6EE)
+private val SarthiEmeraldGreen = Color(0xFF15803D)
+private val SarthiVibrantGreen = Color(0xFF1B873F)
+private val SarthiRichGold = Color(0xFFD4AF37)
+private val SarthiWarmGold = Color(0xFFF0C654)
+private val SarthiChipBorderLight = Color(0xFFE6DEC9)
+
+private data class SarthiQuickChip(
+    val labelGu: String,
+    val promptGu: String,
+    val labelEn: String,
+    val promptEn: String
+)
+
+private val SARTHI_QUICK_ASK_CHIPS = listOf(
+    SarthiQuickChip(
+        labelGu = "🎙️ અમદાવાદમાં કોણ રહે છે?",
+        promptGu = "અમદાવાદમાં કોણ રહે છે?",
+        labelEn = "🎙️ Who lives in Ahmedabad?",
+        promptEn = "Who lives in Ahmedabad?"
+    ),
+    SarthiQuickChip(
+        labelGu = "👨‍⚕️ પરિવારના ડૉક્ટર/CA કોણ?",
+        promptGu = "પરિવારના ડૉક્ટર/CA કોણ?",
+        labelEn = "👨‍⚕️ Doctors & CAs in family?",
+        promptEn = "Who are the doctors or CAs in our family?"
+    ),
+    SarthiQuickChip(
+        labelGu = "🌳 વંશવૃક્ષ શોધો",
+        promptGu = "વંશવૃક્ષ શોધો",
+        labelEn = "🌳 Explore Family Tree",
+        promptEn = "Explore Family Tree"
+    ),
+    SarthiQuickChip(
+        labelGu = "💼 બિઝનેસ ડિરેક્ટરી",
+        promptGu = "બિઝનેસ ડિરેક્ટરી",
+        labelEn = "💼 Business Directory",
+        promptEn = "Show family business directory"
+    ),
+    SarthiQuickChip(
+        labelGu = "🎉 આગામી સ્નેહમિલન",
+        promptGu = "આગામી સ્નેહમિલન",
+        labelEn = "🎉 Upcoming Sneh Milan",
+        promptEn = "Tell me about upcoming family events"
+    )
+)
+
 /**
- * SARTHI AI (સારથિ AI) — Executive-grade, culturally rooted family companion
- * for BAGLA PARIVAR with clean symbol-free Gujarati rendering, Auto-Speak TTS toggle,
- * 2x2 categorized quick prompts, interactive Member/Business cards with Tree Teleport,
- * Copy & WhatsApp Draft Bar, and smart follow-up chips.
+ * Ultra-clean, minimal conversational Sarthi AI (સારથિ AI) screen for BAGLA PARIVAR:
+ * - Clean header with circular Bagla Parivar logo, "સારથિ AI", "બગલા પરિવારનો ડિજિટલ સહાયક",
+ *   and top-right Microphone + New Chat icons.
+ * - Spacious warm-cream centered hero with green-to-gold 4-point sparkle emblem and greeting.
+ * - Single-line horizontal scrollable quick-ask chips directly above the pill input bar.
+ * - Rounded pill input bar ("ગુજરાતીમાં બોલો અથવા પૂછો...") with sparkle, mic, and send actions.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,15 +183,19 @@ fun SarthiAiScreen(
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val uiState by aiViewModel.uiState.collectAsStateWithLifecycle()
+
     var input by rememberSaveable { mutableStateOf("") }
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     var speakingMsgId by remember { mutableStateOf<String?>(null) }
-    var autoSpeakEnabled by rememberSaveable { mutableStateOf(false) }
-    var lastAutoSpokenId by remember { mutableStateOf<String?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
     val listState = rememberLazyListState()
+
+    val canvasBg = if (isDark) MaterialTheme.colorScheme.background else SarthiCreamCanvasLight
+    val surfacePillBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
+    val subtleBorderColor = if (isDark) MaterialTheme.colorScheme.outlineVariant else SarthiChipBorderLight
 
     // Collapse parent bottom navigation bar while chat input is focused or mobile keyboard is open
     LaunchedEffect(isInputFocused, isImeVisible) {
@@ -186,6 +254,7 @@ fun SarthiAiScreen(
     fun sendQuery(queryText: String) {
         val trimmed = queryText.trim()
         if (trimmed.isEmpty()) return
+        voiceNotice = null
         stopSpeaking()
         aiViewModel.sendMessage(
             userText = trimmed,
@@ -196,15 +265,6 @@ fun SarthiAiScreen(
             businesses = businesses,
             communityRecords = communityRecords
         )
-    }
-
-    // Auto-speak newly received AI replies whenever Auto-Speak toggle is enabled
-    LaunchedEffect(uiState.messages.lastOrNull()?.id, autoSpeakEnabled, ttsReady) {
-        val latest = uiState.messages.lastOrNull()
-        if (autoSpeakEnabled && ttsReady && latest != null && !latest.fromUser && latest.id != lastAutoSpokenId) {
-            lastAutoSpokenId = latest.id
-            speakMessage(latest)
-        }
     }
 
     // Gujarati Voice Recognition Launcher (zero runtime permission needed)
@@ -244,24 +304,30 @@ fun SarthiAiScreen(
         }
     }
 
-    // Auto-scroll to latest message when new messages arrive OR when mobile keyboard opens
+    val isEmptyConversation = uiState.messages.isEmpty() &&
+        uiState.streamingText.isBlank() &&
+        !uiState.busy &&
+        uiState.errorMessage == null
+
+    // Auto-scroll to latest message when conversation grows or keyboard opens
     LaunchedEffect(uiState.messages.size, uiState.streamingText.length, isImeVisible, isInputFocused) {
-        val total = uiState.messages.size + if (uiState.streamingText.isNotBlank()) 1 else 0
+        val total = uiState.messages.size + if (uiState.streamingText.isNotBlank() || uiState.busy) 1 else 0
         if (total > 0) {
-            listState.animateScrollToItem(total)
+            listState.animateScrollToItem((total - 1).coerceAtLeast(0))
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(canvasBg)
             .imePadding()
     ) {
-        // 1. Clean Executive Header (NO technical counters; dignified subtitle + Auto-Speak & Clear)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp
+        // 1. Clean Minimal Header (Circular Bagla Parivar Logo, "સારથિ AI", Subtitle, Mic & New Chat)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(canvasBg)
         ) {
             Row(
                 modifier = Modifier
@@ -269,83 +335,75 @@ fun SarthiAiScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = RoyalMaroon,
-                    shape = CircleShape,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Sarthi AI",
-                            tint = BrightGold,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                    contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(1.2.dp, SarthiRichGold.copy(alpha = 0.75f), CircleShape)
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (isGu) "સારથિ AI" else "Sarthi AI",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         fontWeight = FontWeight.ExtraBold,
-                        color = RoyalMaroon
+                        color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isGu) "બગલા પરિવારનો ડિજિટલ માર્ગદર્શક" else "Digital Guide of Bagla Parivar",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (isGu) "બગલા પરિવારનો ડિજિટલ સહાયક" else "Digital Assistant of Bagla Parivar",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Compact Icon 1: Auto-Speak Response Toggle (સ્પીકર ચાલુ/બંધ)
-                Surface(
-                    shape = CircleShape,
-                    color = if (autoSpeakEnabled) RoyalMaroon.copy(alpha = 0.14f) else Color.Transparent
+                // Clean Top-Right Microphone Icon
+                IconButton(
+                    onClick = { launchVoiceInput() },
+                    enabled = !uiState.busy,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .testTag("sarthi_header_mic_button")
                 ) {
-                    IconButton(
-                        onClick = {
-                            if (speakingMsgId != null) {
-                                stopSpeaking()
-                            }
-                            autoSpeakEnabled = !autoSpeakEnabled
-                            voiceNotice = if (autoSpeakEnabled) {
-                                if (isGu) "🔊 ઓટો-સ્પીકર ચાલુ છે — જવાબ આપમેળે સંભળાશે."
-                                else "🔊 Auto-Speak ON — responses will be read aloud."
-                            } else {
-                                if (isGu) "🔇 ઓટો-સ્પીકર બંધ છે." else "🔇 Auto-Speak OFF."
-                            }
-                        },
-                        modifier = Modifier.testTag("sarthi_ai_auto_speak_toggle")
-                    ) {
-                        Icon(
-                            imageVector = if (autoSpeakEnabled) {
-                                Icons.AutoMirrored.Filled.VolumeUp
-                            } else {
-                                Icons.AutoMirrored.Filled.VolumeOff
-                            },
-                            contentDescription = if (isGu) "સ્પીકર ચાલુ/બંધ" else "Toggle Auto-Speak",
-                            tint = if (autoSpeakEnabled) RoyalMaroon else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = if (isGu) "વોઇસ ઇનપુટ" else "Voice Input",
+                        tint = if (isDark) Color(0xFFE5DFD5) else Color(0xFF4A3D36),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
 
-                // Compact Icon 2: New Chat / Clear
+                // Clean Top-Right New Chat Icon
                 IconButton(
                     onClick = {
                         stopSpeaking()
                         voiceNotice = null
+                        input = ""
                         aiViewModel.clearChat()
                     },
-                    modifier = Modifier.testTag("sarthi_ai_clear_button")
+                    modifier = Modifier
+                        .size(42.dp)
+                        .testTag("sarthi_ai_clear_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteSweep,
-                        contentDescription = if (isGu) "નવી ચેટ / સાફ કરો" else "New Chat / Clear",
-                        tint = RoyalMaroon
+                        imageVector = Icons.Outlined.EditNote,
+                        contentDescription = if (isGu) "નવી ચેટ" else "New Chat",
+                        tint = if (isDark) Color(0xFFE5DFD5) else Color(0xFF4A3D36),
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
+            HorizontalDivider(
+                thickness = 0.8.dp,
+                color = subtleBorderColor.copy(alpha = 0.7f)
+            )
         }
 
         if (voiceNotice != null) {
@@ -362,147 +420,179 @@ fun SarthiAiScreen(
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (uiState.messages.isEmpty() && uiState.streamingText.isBlank()) {
-                item {
-                    SarthiRoyalWelcomeAndDailyCard(
-                        members = members,
-                        language = language,
-                        onSendPrompt = { sendQuery(it) }
+        // 2. Spacious Middle Area: Minimal Centered Hero when empty, or Clean Chat Thread
+        if (isEmptyConversation) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp)
+                    .testTag("sarthi_minimal_hero"),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    // Green-to-Gold Gradient 4-Point AI Sparkle Emblem
+                    SarthiFourPointSparkle(
+                        size = 64.dp,
+                        showSoftHalo = true
                     )
-                }
-                item {
-                    SarthiCategorizedQuickActionGrid(
-                        language = language,
-                        onSelectPrompt = { sendQuery(it) }
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = if (isGu) "જય શ્રી કૃષ્ણ! હું સારથિ AI છું" else "Jay Shree Krishna! I am Sarthi AI",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 30.sp
+                        ),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isDark) Color(0xFFF5EFE6) else Color(0xFF2B1B17),
+                        textAlign = TextAlign.Center
                     )
-                }
-            }
-
-            items(uiState.messages, key = { it.id }) { msg ->
-                SarthiChatBubble(
-                    msg = msg,
-                    isGu = isGu,
-                    language = language,
-                    isSpeaking = speakingMsgId == msg.id,
-                    onSpeak = { speakMessage(msg) },
-                    onStopSpeak = { stopSpeaking() },
-                    onShare = {
-                        val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
-                        ContactAndExportHelpers.shareText(context, "સારથિ AI", clean)
-                    },
-                    onOpenMember = onOpenMember,
-                    onOpenInTree = onOpenInTree,
-                    onFollowUpClick = { chipText ->
-                        val isTreeChip = chipText.contains("વંશવૃક્ષમાં") || chipText.contains("Family Tree")
-                        if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
-                            onOpenInTree(msg.matchedMembers.first())
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (isGu) {
+                            "પરિવારના દરેક સભ્ય માટે, દરેક ક્ષેત્રમાં મદદરૂપ..."
                         } else {
-                            sendQuery(chipText)
-                        }
-                    }
-                )
+                            "Helpful for every family member, in every walk of life..."
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
-
-            if (uiState.busy) {
-                item {
-                    val cleanStream = SarthiTextSanitizer.sanitizeForDisplay(uiState.streamingText)
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.45f))
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = RoyalMaroon
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (isGu) "સારથિ AI જવાબ તૈયાર કરી રહ્યું છે..." else "Sarthi AI is preparing your answer...",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = RoyalMaroon,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(uiState.messages, key = { it.id }) { msg ->
+                    SarthiChatBubble(
+                        msg = msg,
+                        isGu = isGu,
+                        language = language,
+                        isSpeaking = speakingMsgId == msg.id,
+                        onSpeak = { speakMessage(msg) },
+                        onStopSpeak = { stopSpeaking() },
+                        onShare = {
+                            val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
+                            ContactAndExportHelpers.shareText(context, "સારથિ AI", clean)
+                        },
+                        onOpenMember = onOpenMember,
+                        onOpenInTree = onOpenInTree,
+                        onFollowUpClick = { chipText ->
+                            val isTreeChip = chipText.contains("વંશવૃક્ષમાં") || chipText.contains("Family Tree")
+                            if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
+                                onOpenInTree(msg.matchedMembers.first())
+                            } else {
+                                sendQuery(chipText)
                             }
-                            if (cleanStream.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = cleanStream,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp)
-                                )
+                        }
+                    )
+                }
+
+                if (uiState.busy) {
+                    item(key = "streaming_reply") {
+                        val cleanStream = SarthiTextSanitizer.sanitizeForDisplay(uiState.streamingText)
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = surfacePillBg),
+                            border = BorderStroke(1.dp, subtleBorderColor)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = SarthiVibrantGreen
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isGu) "સારથિ AI જવાબ તૈયાર કરી રહ્યું છે..." else "Sarthi AI is preparing your answer...",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = SarthiEmeraldGreen,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (cleanStream.isNotBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = cleanStream,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (uiState.errorMessage != null) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (uiState.errorMessage != null) {
+                    item(key = "error_card") {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                         ) {
-                            Text(
-                                text = uiState.errorMessage!!,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (uiState.needsApiKeySetup) {
-                                    Button(
-                                        onClick = onOpenSettings,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = RoyalMaroon,
-                                            contentColor = Color.White
-                                        ),
-                                        modifier = Modifier.testTag("sarthi_ai_open_settings_button")
-                                    ) {
-                                        Text(
-                                            if (isGu) "સેટિંગ્સમાં API Key ઉમેરો" else "Open Settings",
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                                if (uiState.lastUserPrompt != null) {
-                                    Button(
-                                        onClick = {
-                                            aiViewModel.retryLastMessage(
-                                                members = members,
-                                                events = events,
-                                                language = language,
-                                                familyProfiles = familyProfiles,
-                                                businesses = businesses,
-                                                communityRecords = communityRecords
+                                Text(
+                                    text = uiState.errorMessage!!,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (uiState.needsApiKeySetup) {
+                                        Button(
+                                            onClick = onOpenSettings,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = RoyalMaroon,
+                                                contentColor = Color.White
+                                            ),
+                                            modifier = Modifier.testTag("sarthi_ai_open_settings_button")
+                                        ) {
+                                            Text(
+                                                if (isGu) "સેટિંગ્સમાં API Key ઉમેરો" else "Open Settings",
+                                                color = Color.White
                                             )
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.error,
-                                            contentColor = MaterialTheme.colorScheme.onError
-                                        ),
-                                        modifier = Modifier.testTag("sarthi_ai_retry_button")
-                                    ) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (isGu) "ફરી પ્રયાસ કરો" else "Retry")
+                                        }
+                                    }
+                                    if (uiState.lastUserPrompt != null) {
+                                        Button(
+                                            onClick = {
+                                                aiViewModel.retryLastMessage(
+                                                    members = members,
+                                                    events = events,
+                                                    language = language,
+                                                    familyProfiles = familyProfiles,
+                                                    businesses = businesses,
+                                                    communityRecords = communityRecords
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.onError
+                                            ),
+                                            modifier = Modifier.testTag("sarthi_ai_retry_button")
+                                        ) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (isGu) "ફરી પ્રયાસ કરો" else "Retry")
+                                        }
                                     }
                                 }
                             }
@@ -512,79 +602,227 @@ fun SarthiAiScreen(
             }
         }
 
-        // Input Composer with Gujarati Voice Search Mic + Send
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp) {
-            Row(
+        // 3. Single-Line Horizontal Scrollable Quick-Ask Chips directly above the input bar
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .testTag("sarthi_quick_ask_row"),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items(SARTHI_QUICK_ASK_CHIPS, key = { it.promptGu }) { chip ->
+                Surface(
+                    onClick = {
+                        if (!uiState.busy) {
+                            sendQuery(if (isGu) chip.promptGu else chip.promptEn)
+                        }
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                    color = surfacePillBg,
+                    border = BorderStroke(1.dp, subtleBorderColor),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isGu) chip.labelGu else chip.labelEn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Rounded Pill Bottom Input Bar right above the untouched bottom navigation bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+        ) {
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = 54.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = surfacePillBg,
+                border = BorderStroke(1.dp, subtleBorderColor),
+                shadowElevation = 3.dp
             ) {
-                IconButton(
-                    onClick = { launchVoiceInput() },
-                    enabled = !uiState.busy,
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .testTag("sarthi_ai_mic_button")
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = if (isGu) "ગુજરાતી વોઇસ સર્ચ" else "Gujarati Voice Search",
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    // Green-to-Gold 4-point Sparkle leading icon
+                    SarthiFourPointSparkle(
+                        size = 22.dp,
+                        showSoftHalo = false
                     )
-                }
-                Spacer(Modifier.width(8.dp))
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { focusState ->
-                            isInputFocused = focusState.isFocused
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (input.isEmpty()) {
+                            Text(
+                                text = if (isGu) "ગુજરાતીમાં બોલો અથવા પૂછો..." else "Speak or ask in Gujarati...",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .testTag("sarthi_ai_input"),
-                    placeholder = {
-                        Text(if (isGu) "ગુજરાતીમાં બોલો અથવા લખો..." else "Speak or type to Sarthi AI...")
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
-                            val toSend = input.trim()
-                            if (!uiState.busy && toSend.isNotEmpty()) {
-                                input = ""
-                                sendQuery(toSend)
+                        BasicTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            textStyle = TextStyle(
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Normal
+                            ),
+                            cursorBrush = SolidColor(SarthiVibrantGreen),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    val toSend = input.trim()
+                                    if (!uiState.busy && toSend.isNotEmpty()) {
+                                        input = ""
+                                        sendQuery(toSend)
+                                    }
+                                }
+                            ),
+                            maxLines = 3,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { focusState ->
+                                    isInputFocused = focusState.isFocused
+                                }
+                                .testTag("sarthi_ai_input")
+                        )
+                    }
+
+                    // Microphone Icon inside the pill bar
+                    IconButton(
+                        onClick = { launchVoiceInput() },
+                        enabled = !uiState.busy,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("sarthi_ai_mic_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = if (isGu) "ગુજરાતી વોઇસ સર્ચ" else "Gujarati Voice Search",
+                            tint = if (isDark) Color(0xFFD6CFC4) else Color(0xFF5A4C43),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.width(2.dp))
+
+                    // Send Button inside the pill bar
+                    val canSend = !uiState.busy && input.isNotBlank()
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (canSend) SarthiVibrantGreen
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                            )
+                            .clickable(enabled = canSend) {
+                                val toSend = input.trim()
+                                if (toSend.isNotEmpty()) {
+                                    input = ""
+                                    sendQuery(toSend)
+                                }
                             }
-                        }
-                    ),
-                    maxLines = 3,
-                    shape = RoundedCornerShape(16.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        val toSend = input.trim()
-                        if (toSend.isNotEmpty()) {
-                            input = ""
-                            sendQuery(toSend)
-                        }
-                    },
-                    enabled = !uiState.busy && input.isNotBlank(),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (!uiState.busy && input.isNotBlank()) RoyalMaroon else MaterialTheme.colorScheme.surfaceVariant)
-                        .testTag("sarthi_ai_send_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send to Sarthi AI",
-                        tint = if (!uiState.busy && input.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                            .testTag("sarthi_ai_send_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send to Sarthi AI",
+                            tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * Custom crisp Green-to-Gold gradient 4-point AI sparkle emblem.
+ */
+@Composable
+private fun SarthiFourPointSparkle(
+    size: Dp,
+    showSoftHalo: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+
+        if (showSoftHalo) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        SarthiWarmGold.copy(alpha = 0.22f),
+                        SarthiEmeraldGreen.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, cy),
+                    radius = w * 0.56f
+                ),
+                radius = w * 0.56f,
+                center = Offset(cx, cy)
+            )
+        }
+
+        val r = minOf(w, h) * if (showSoftHalo) 0.44f else 0.47f
+        val innerCurve = r * 0.16f
+
+        val sparklePath = Path().apply {
+            moveTo(cx, cy - r)
+            quadraticTo(cx + innerCurve, cy - innerCurve, cx + r, cy)
+            quadraticTo(cx + innerCurve, cy + innerCurve, cx, cy + r)
+            quadraticTo(cx - innerCurve, cy + innerCurve, cx - r, cy)
+            quadraticTo(cx - innerCurve, cy - innerCurve, cx, cy - r)
+            close()
+        }
+
+        val gradientBrush = Brush.linearGradient(
+            colors = listOf(
+                SarthiEmeraldGreen,
+                Color(0xFF289652),
+                SarthiRichGold,
+                SarthiWarmGold
+            ),
+            start = Offset(cx - r, cy - r),
+            end = Offset(cx + r, cy + r)
+        )
+
+        drawPath(path = sparklePath, brush = gradientBrush)
     }
 }
 
@@ -602,7 +840,6 @@ private fun SarthiChatBubble(
     onOpenInTree: (FamilyMember) -> Unit,
     onFollowUpClick: (String) -> Unit
 ) {
-    // Guaranteed frontend symbol-free sanitizer
     val displayText = remember(msg.text, msg.fromUser) {
         if (msg.fromUser) msg.text else SarthiTextSanitizer.sanitizeForDisplay(msg.text)
     }
@@ -634,7 +871,7 @@ private fun SarthiChatBubble(
                             if (isGu) "સારથિ AI" else "Sarthi AI"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (msg.fromUser) BrightGold else RoyalMaroon,
+                        color = if (msg.fromUser) BrightGold else SarthiEmeraldGreen,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
@@ -663,7 +900,7 @@ private fun SarthiChatBubble(
                                     imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
                                     contentDescription = "Listen",
                                     modifier = Modifier.size(16.dp),
-                                    tint = RoyalMaroon
+                                    tint = SarthiEmeraldGreen
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
@@ -673,7 +910,7 @@ private fun SarthiChatBubble(
                                         if (isGu) "સાંભળો" else "Listen"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = RoyalMaroon
+                                    color = SarthiEmeraldGreen
                                 )
                             }
                             TextButton(
@@ -698,7 +935,7 @@ private fun SarthiChatBubble(
             }
         }
 
-        // Rich Interactive Member / Donor Cards with Call, WhatsApp & Family Tree Teleport
+        // Interactive Member / Donor Cards with Call, WhatsApp & Family Tree Teleport
         if (!msg.fromUser && msg.matchedMembers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Column(

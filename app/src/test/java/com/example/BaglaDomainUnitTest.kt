@@ -760,6 +760,44 @@ class BaglaDomainUnitTest {
         val qr = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(existingWithId)
         assertTrue(qr.contains("ID: B-1508-NK-001"))
     }
+
+    @Test
+    fun renamedThemesAndGitHubReleaseHelpers_workCorrectly() {
+        assertEquals("રામ થીમ", com.example.data.FestivalTheme.CLASSIC.label(AppLanguage.GUJARATI))
+        assertEquals("કૃષ્ણ થીમ", com.example.data.FestivalTheme.DIWALI.label(AppLanguage.GUJARATI))
+        assertEquals("શિવ થીમ", com.example.data.FestivalTheme.NAVRATRI.label(AppLanguage.GUJARATI))
+        assertEquals("પ્રકૃતિ થીમ", com.example.data.FestivalTheme.UTTARAYAN.label(AppLanguage.GUJARATI))
+
+        assertEquals(com.example.data.FestivalTheme.CLASSIC, com.example.data.FestivalTheme.fromRaw("RAM"))
+        assertEquals(com.example.data.FestivalTheme.DIWALI, com.example.data.FestivalTheme.fromRaw("DIWALI"))
+        assertEquals(com.example.data.FestivalTheme.NAVRATRI, com.example.data.FestivalTheme.fromRaw("SHIV"))
+        assertEquals(com.example.data.FestivalTheme.UTTARAYAN, com.example.data.FestivalTheme.fromRaw("PRAKRITI"))
+
+        assertTrue(com.example.domain.GitHubReleaseFetcher.isNewerReleaseTag("v1.4.0-build-9", "1.3.0"))
+        assertFalse(com.example.domain.GitHubReleaseFetcher.isNewerReleaseTag("v1.3.0-build-5", "1.3.0"))
+        assertFalse(com.example.domain.GitHubReleaseFetcher.isNewerReleaseTag("v1.2.9", "1.3.0"))
+
+        val cleanedNotes = com.example.domain.GitHubReleaseFetcher.formatReleaseNotesForDisplay(
+            "## **બગલા પરિવાર v1.4.0**\n- **નવું ફીચર:** `GitHub APK`\n- Signing SHA-1: ABC123"
+        )
+        assertFalse(cleanedNotes.contains("**"))
+        assertFalse(cleanedNotes.contains("`"))
+        assertFalse(cleanedNotes.contains("Signing SHA-1"))
+        assertTrue(cleanedNotes.contains("• નવું ફીચર: GitHub APK"))
+
+        val noApkInfo = com.example.domain.GitHubApkReleaseInfo(
+            repoSlug = "baglaparivar/android",
+            tagName = "v1.4.0",
+            releaseName = "v1.4.0",
+            apkFileName = "",
+            apkDownloadUrl = "",
+            apkSizeMb = 0.0,
+            releaseNotes = "",
+            publishedAt = "2026-12-10",
+            htmlUrl = "https://github.com/baglaparivar/android/releases/tag/v1.4.0"
+        )
+        assertFalse(noApkInfo.hasDirectApk)
+    }
 }
 
 

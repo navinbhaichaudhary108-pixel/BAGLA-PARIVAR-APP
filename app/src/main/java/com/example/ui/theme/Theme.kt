@@ -52,49 +52,95 @@ private val BaglaLightColorScheme = lightColorScheme(
     outline = WarmOutline
 )
 
+// 2. કૃષ્ણ થીમ — Royal Golden & Peacock/Divine Palette
 private val DiwaliLightColorScheme = BaglaLightColorScheme.copy(
     primary = DiwaliAmber,
+    onPrimary = Color.White,
     primaryContainer = WarmGoldContainer,
     onPrimaryContainer = OnWarmGoldContainer,
-    secondary = RoyalMaroon,
-    secondaryContainer = SoftMaroonContainer,
-    onSecondaryContainer = OnSoftMaroonContainer
+    secondary = KrishnaPeacock,
+    onSecondary = Color.White,
+    secondaryContainer = KrishnaPeacockContainer,
+    onSecondaryContainer = Color(0xFF062C38),
+    tertiary = KrishnaPeacock,
+    tertiaryContainer = KrishnaPeacockContainer
 )
 
 private val DiwaliDarkColorScheme = BaglaDarkColorScheme.copy(
     primary = BrightGold,
     onPrimary = Color(0xFF3B2400),
     primaryContainer = DiwaliDeepGold,
-    onPrimaryContainer = WarmGoldContainer
+    onPrimaryContainer = WarmGoldContainer,
+    secondary = KrishnaDarkPeacock,
+    onSecondary = Color(0xFF003544),
+    secondaryContainer = Color(0xFF0B4659),
+    onSecondaryContainer = KrishnaPeacockContainer
 )
 
+// 3. શિવ થીમ — Sacred Saffron/Rudraksha & Serene Palette
 private val NavratriLightColorScheme = BaglaLightColorScheme.copy(
     primary = NavratriSaffron,
-    primaryContainer = Color(0xFFFFDBD2),
-    onPrimaryContainer = Color(0xFF3D0A00),
-    secondary = SaffronGold
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDDD1),
+    onPrimaryContainer = Color(0xFF3B1100),
+    secondary = ShivSereneSlate,
+    onSecondary = Color.White,
+    secondaryContainer = ShivSereneContainer,
+    onSecondaryContainer = Color(0xFF172636),
+    tertiary = ShivSereneSlate,
+    tertiaryContainer = ShivSereneContainer
 )
 
 private val NavratriDarkColorScheme = BaglaDarkColorScheme.copy(
-    primary = Color(0xFFFFB5A0),
-    onPrimary = Color(0xFF561200),
+    primary = Color(0xFFFFB599),
+    onPrimary = Color(0xFF541800),
     primaryContainer = NavratriDeepCrimson,
-    onPrimaryContainer = Color(0xFFFFDBD2)
+    onPrimaryContainer = Color(0xFFFFDDD1),
+    secondary = ShivDarkSlate,
+    onSecondary = Color(0xFF17293B),
+    secondaryContainer = Color(0xFF2B3E52),
+    onSecondaryContainer = ShivSereneContainer
 )
 
+// 4. પ્રકૃતિ થીમ — Natural Earthy Green & Sky/Organic Palette
 private val UttarayanLightColorScheme = BaglaLightColorScheme.copy(
     primary = UttarayanTeal,
-    primaryContainer = HeritageTealContainer,
-    onPrimaryContainer = Color(0xFF00201D),
-    secondary = SaffronGold
+    onPrimary = Color.White,
+    primaryContainer = PrakritiLeafContainer,
+    onPrimaryContainer = Color(0xFF062916),
+    secondary = PrakritiSkyAccent,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD2EEF5),
+    onSecondaryContainer = Color(0xFF082E38),
+    tertiary = PrakritiSkyAccent,
+    background = PrakritiOrganicBg,
+    surface = PrakritiOrganicSurface,
+    surfaceVariant = Color(0xFFE3EFE5)
 )
 
 private val UttarayanDarkColorScheme = BaglaDarkColorScheme.copy(
-    primary = Color(0xFF7FD9CE),
-    onPrimary = Color(0xFF003731),
+    primary = PrakritiDarkLeaf,
+    onPrimary = Color(0xFF00391D),
     primaryContainer = UttarayanDeepTeal,
-    onPrimaryContainer = HeritageTealContainer
+    onPrimaryContainer = PrakritiLeafContainer,
+    secondary = Color(0xFF83D2E5),
+    onSecondary = Color(0xFF003642),
+    secondaryContainer = Color(0xFF114B59),
+    onSecondaryContainer = Color(0xFFD2EEF5),
+    background = Color(0xFF0F1912),
+    surface = Color(0xFF17241B),
+    surfaceVariant = Color(0xFF223327)
 )
+
+/**
+ * Primary & secondary swatch colors displayed on the 2x2 Theme selector pills.
+ */
+fun themePreviewColors(theme: FestivalTheme): Pair<Color, Color> = when (theme) {
+    FestivalTheme.CLASSIC -> RoyalMaroon to SaffronGold
+    FestivalTheme.DIWALI -> DiwaliAmber to KrishnaPeacock
+    FestivalTheme.NAVRATRI -> NavratriSaffron to ShivSereneSlate
+    FestivalTheme.UTTARAYAN -> UttarayanTeal to PrakritiSkyAccent
+}
 
 @Composable
 fun BaglaParivarTheme(

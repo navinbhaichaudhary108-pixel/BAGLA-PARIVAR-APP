@@ -51,7 +51,12 @@ class LocalEcosystemStore(context: Context) {
     }
 
     // --- GITHUB REPOSITORY SLUG (FOR DIRECT GITHUB RELEASES APK DOWNLOAD) ---
-    fun loadGitHubRepo(): String = prefs.getString(KEY_GITHUB_REPO, "").orEmpty().trim()
+    fun loadGitHubRepo(): String =
+        prefs.getString(KEY_GITHUB_REPO, DEFAULT_GITHUB_REPO)
+            .orEmpty()
+            .trim()
+            .ifBlank { DEFAULT_GITHUB_REPO }
+
     fun saveGitHubRepo(repoInput: String) {
         val cleaned = repoInput.trim()
         if (cleaned.isEmpty()) {
@@ -285,5 +290,6 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_GEMINI_API_KEY = "sarthi_gemini_api_key"
         private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
+        const val DEFAULT_GITHUB_REPO = "baglaparivar/android"
     }
 }

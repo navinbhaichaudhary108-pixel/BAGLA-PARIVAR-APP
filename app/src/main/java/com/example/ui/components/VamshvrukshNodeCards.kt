@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,9 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,13 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -41,6 +44,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -48,10 +52,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,128 +72,62 @@ import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.RelationshipFinder
 import com.example.domain.TreeCoupleUnit
+import java.util.Calendar
 
-// Elder-friendly color palette for Vamshvruksh gender & lineage coding
-private val MaleBorderLight = Color(0xFF0E7490)       // Royal Teal / Blue
-private val MaleBgLight = Color(0xFFF0F9FF)
-private val MaleBorderDark = Color(0xFF38BDF8)
-private val MaleBgDark = Color(0xFF0F2937)
+// Strict uniform geometry for every Vanshvruksh member card across all generations
+val TREE_NODE_WIDTH = 132.dp
+val TREE_NODE_HEIGHT = 126.dp
+val TREE_NODE_BORDER_WIDTH = 1.25.dp
+val TREE_COUPLE_CONNECTOR_WIDTH = 18.dp
 
-// Female Member Card Palette — Natural Theme (Option 3)
-private val FemaleBorderLight = FemaleNaturalBorderLight
-private val FemaleBgLight = FemaleNaturalBgLight
-private val FemaleBorderDark = FemaleNaturalBorderDark
-private val FemaleBgDark = FemaleNaturalBgDark
+// Clean, uniform Vanshvruksh color tokens (subtle blue for Male, warm cream-peach for Female)
+val TreeMaleBorderLight = Color(0xFF4A90B8)
+val TreeMaleBgLight = Color(0xFFF3F8FD)
+val TreeMaleBorderDark = Color(0xFF60A5FA)
+val TreeMaleBgDark = Color(0xFF132635)
+
+val TreeFemaleBorderLight = Color(0xFFD49B6A)
+val TreeFemaleBgLight = Color(0xFFFDF3E7)
+val TreeFemaleBorderDark = Color(0xFFE5B88A)
+val TreeFemaleBgDark = Color(0xFF2F2318)
+
+val TreeConnectorBlackLight = Color(0xFF18181B)
+val TreeConnectorBlackDark = Color(0xFFD4D4D8)
 
 private val DeceasedGoldBg = Color(0xFFFDE68A)
 private val DeceasedGoldBorder = Color(0xFFD4AF37)
 private val DeceasedGoldText = Color(0xFF451A03)
 
-val LineageGlowGold = Color(0xFFD97706)
-val LineageGlowEmerald = Color(0xFF059669)
+val LineageGlowGold = Color(0xFFB45309)
+val LineageGlowEmerald = Color(0xFF15803D)
 private val LineageBgLight = Color(0xFFFFFBEB)
 private val LineageBgDark = Color(0xFF2D2109)
 
 /**
- * Compact live family counter strip at the top of Vamshvruksh:
- * કુલ પેઢીઓ | કુલ સભ્યો | કુલ શાખાઓ
+ * Converts ASCII digits to Gujarati numerals when Gujarati mode is active.
  */
-@Composable
-fun FamilyStatsStrip(
-    totalGenerations: Int,
-    totalMembers: Int,
-    totalBranches: Int,
-    language: AppLanguage,
-    modifier: Modifier = Modifier
-) {
-    val isGu = language == AppLanguage.GUJARATI
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("family_stats_strip"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        StatCounterPill(
-            modifier = Modifier.weight(1f),
-            icon = Icons.Filled.Layers,
-            value = totalGenerations.toString(),
-            label = if (isGu) "કુલ પેઢીઓ" else "Generations",
-            accent = MaterialTheme.colorScheme.primary
-        )
-        StatCounterPill(
-            modifier = Modifier.weight(1f),
-            icon = Icons.Filled.Groups,
-            value = totalMembers.toString(),
-            label = if (isGu) "કુલ સભ્યો" else "Members",
-            accent = Color(0xFF0E7490)
-        )
-        StatCounterPill(
-            modifier = Modifier.weight(1f),
-            icon = VamshvrukshIcons.TreesFilled,
-            value = totalBranches.toString(),
-            label = if (isGu) "કુલ શાખાઓ" else "Branches",
-            accent = Color(0xFF15803D)
-        )
-    }
-}
+fun toGujaratiDigits(value: Int): String = toGujaratiDigits(value.toString())
 
-@Composable
-private fun StatCounterPill(
-    modifier: Modifier,
-    icon: ImageVector,
-    value: String,
-    label: String,
-    accent: Color
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+fun toGujaratiDigits(text: String): String {
+    val guDigits = charArrayOf('૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯')
+    val sb = StringBuilder(text.length)
+    for (ch in text) {
+        if (ch in '0'..'9') {
+            sb.append(guDigits[ch - '0'])
+        } else {
+            sb.append(ch)
         }
     }
+    return sb.toString()
 }
 
 /**
- * Couple or Single Member Card used across all 3 Vamshvruksh view modes.
- * Pairs husband & wife side-by-side with a subtle heart/ring connector so children
- * branch cleanly beneath the couple. Never truncates names with "...".
+ * Couple or Single Member node rendered with strict geometric uniformity across all view modes.
+ * In visual tree modes (compactTreeNode = true), couples have NO outer container padding so
+ * every married card and every single/leaf card has the EXACT SAME 132dp x 126dp box dimensions
+ * and aligns flush across every generation row.
  */
 @Composable
 fun CoupleTreeCard(
@@ -204,85 +142,45 @@ fun CoupleTreeCard(
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isCoupleHighlighted = unit.containsAny(highlightedLineageIds)
-
-    val containerBorderColor = when {
+    val lineColor = when {
         isCoupleHighlighted -> LineageGlowGold
-        unit.spouse != null -> MaterialTheme.colorScheme.outlineVariant
-        else -> Color.Transparent
-    }
-    val containerBg = when {
-        isCoupleHighlighted -> if (isDark) LineageBgDark else LineageBgLight
-        unit.spouse != null -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f)
-        else -> Color.Transparent
+        isDark -> TreeConnectorBlackDark
+        else -> TreeConnectorBlackLight
     }
 
     if (unit.spouse != null) {
-        Surface(
+        Row(
             modifier = modifier
                 .then(if (fillFullWidth) Modifier.fillMaxWidth() else Modifier)
                 .testTag("couple_card_${unit.id}"),
-            shape = RoundedCornerShape(18.dp),
-            color = containerBg,
-            border = BorderStroke(
-                width = if (isCoupleHighlighted) 2.2.dp else 1.dp,
-                color = containerBorderColor
-            ),
-            shadowElevation = if (isCoupleHighlighted) 6.dp else 2.dp
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
-            Row(
+            MemberNodeTile(
+                member = unit.primary,
+                language = language,
+                isHighlighted = unit.primary.id in highlightedLineageIds,
+                compact = compactTreeNode,
+                onClick = { onMemberClick(unit.primary) },
+                modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
+            )
+
+            // Crisp thin black horizontal spouse connector matching card border stroke width
+            Box(
                 modifier = Modifier
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                MemberNodeTile(
-                    member = unit.primary,
-                    language = language,
-                    isHighlighted = unit.primary.id in highlightedLineageIds,
-                    compact = compactTreeNode,
-                    onClick = { onMemberClick(unit.primary) },
-                    isCurrentUser = currentUserMemberId != null && unit.primary.id == currentUserMemberId,
-                    modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
-                )
+                    .width(if (compactTreeNode) TREE_COUPLE_CONNECTOR_WIDTH else 16.dp)
+                    .height(TREE_NODE_BORDER_WIDTH)
+                    .background(lineColor)
+            )
 
-                // Subtle Heart/Ring Connector between Husband & Wife
-                Box(
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    HorizontalDivider(
-                        modifier = Modifier.width(18.dp),
-                        thickness = 2.dp,
-                        color = if (isCoupleHighlighted) LineageGlowGold else Color(0xFFD4AF37).copy(alpha = 0.7f)
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isCoupleHighlighted) LineageGlowGold else Color(0xFFFFF1F2),
-                        border = BorderStroke(1.2.dp, if (isCoupleHighlighted) Color.White else Color(0xFFE11D48)),
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Favorite,
-                                contentDescription = "Spouse link",
-                                tint = if (isCoupleHighlighted) Color.White else Color(0xFFE11D48),
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                }
-
-                MemberNodeTile(
-                    member = unit.spouse,
-                    language = language,
-                    isHighlighted = unit.spouse.id in highlightedLineageIds,
-                    compact = compactTreeNode,
-                    onClick = { onMemberClick(unit.spouse) },
-                    isCurrentUser = currentUserMemberId != null && unit.spouse.id == currentUserMemberId,
-                    modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
-                )
-            }
+            MemberNodeTile(
+                member = unit.spouse,
+                language = language,
+                isHighlighted = unit.spouse.id in highlightedLineageIds,
+                compact = compactTreeNode,
+                onClick = { onMemberClick(unit.spouse) },
+                modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
+            )
         }
     } else {
         MemberNodeTile(
@@ -291,19 +189,17 @@ fun CoupleTreeCard(
             isHighlighted = unit.primary.id in highlightedLineageIds,
             compact = compactTreeNode,
             onClick = { onMemberClick(unit.primary) },
-            isCurrentUser = currentUserMemberId != null && unit.primary.id == currentUserMemberId,
             modifier = modifier.then(if (fillFullWidth) Modifier.fillMaxWidth() else Modifier)
         )
     }
 }
 
 /**
- * Individual Member Node tile with:
- * - Royal Teal/Blue border for Male, Warm Natural Beige-Gold (#F6E9D4) & Earthy Gold/Ochre for Female
- * - Prominent glowing Royal Golden Border (#D4AF37, 2.5dp) + "તમે" (You) pill badge for the logged-in user
- * - Automatic "સ્વ. " name prefix + traditional Indian floral garland border frame for deceased members
- * - Glowing Gold/Emerald highlight when part of highlighted ancestral lineage
- * - Full multi-line name wrapping (NEVER cut off with "...")
+ * Clean, strictly uniform Member Node Card:
+ * - Fixed identical dimensions (132dp x 126dp in tree views; fixed 130dp height in vertical list)
+ * - Subtle blue border & soft blue fill for Male; warm cream-peach border & fill for Female
+ * - Zero heavy gold glow, zero outer ring, zero "તમે" badge
+ * - Respectful "સ્વ. " prefix + clean non-intrusive corner [સ્વ.] tag for deceased ancestors
  */
 @Composable
 fun MemberNodeTile(
@@ -312,8 +208,7 @@ fun MemberNodeTile(
     isHighlighted: Boolean,
     compact: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isCurrentUser: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val isGu = language == AppLanguage.GUJARATI
@@ -321,166 +216,109 @@ fun MemberNodeTile(
     val isDeceased = member.isDeceased
 
     val avatarAccentColor = when {
-        isCurrentUser -> RoyalUserGold
         isHighlighted -> LineageGlowGold
-        isMale -> if (isDark) MaleBorderDark else MaleBorderLight
-        else -> if (isDark) FemaleBorderDark else FemaleBorderLight
+        isMale -> if (isDark) TreeMaleBorderDark else TreeMaleBorderLight
+        else -> if (isDark) TreeFemaleBorderDark else TreeFemaleBorderLight
     }
     val cardBorderColor = when {
-        isCurrentUser -> RoyalUserGold
         isHighlighted -> LineageGlowGold
-        isDeceased -> DeceasedGoldBorder
-        isMale -> if (isDark) MaleBorderDark else MaleBorderLight
-        else -> if (isDark) FemaleBorderDark else FemaleBorderLight
+        isMale -> if (isDark) TreeMaleBorderDark else TreeMaleBorderLight
+        else -> if (isDark) TreeFemaleBorderDark else TreeFemaleBorderLight
     }
     val bgColor = when {
-        isHighlighted && !isCurrentUser -> if (isDark) LineageBgDark else LineageBgLight
-        isMale -> if (isDark) MaleBgDark else MaleBgLight
-        else -> if (isDark) FemaleBgDark else FemaleBgLight
+        isHighlighted -> if (isDark) LineageBgDark else LineageBgLight
+        isMale -> if (isDark) TreeMaleBgDark else TreeMaleBgLight
+        else -> if (isDark) TreeFemaleBgDark else TreeFemaleBgLight
     }
 
-    val cardShape = RoundedCornerShape(14.dp)
-    val minCardWidth = if (compact) 122.dp else 136.dp
-    val maxCardWidth = if (compact) 148.dp else 226.dp
-
-    val cardBorder = when {
-        isCurrentUser -> BorderStroke(width = 2.5.dp, brush = royalGoldenBorderBrush())
-        isHighlighted -> BorderStroke(width = 2.2.dp, color = cardBorderColor)
-        isDeceased -> BorderStroke(width = 1.2.dp, color = DeceasedGoldBorder.copy(alpha = 0.7f))
-        else -> BorderStroke(width = 1.5.dp, color = cardBorderColor)
+    val cardShape = RoundedCornerShape(12.dp)
+    val sizeModifier = if (compact) {
+        modifier
+            .width(TREE_NODE_WIDTH)
+            .height(TREE_NODE_HEIGHT)
+    } else {
+        modifier.height(130.dp)
     }
 
-    Box(
-        modifier = modifier.then(if (isCurrentUser) Modifier.padding(5.dp) else Modifier),
-        contentAlignment = Alignment.Center
+    Card(
+        modifier = sizeModifier
+            .clip(cardShape)
+            .clickable(onClick = onClick)
+            .testTag("tree_member_node_${member.id}"),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = bgColor),
+        border = BorderStroke(
+            width = if (isHighlighted) 1.8.dp else TREE_NODE_BORDER_WIDTH,
+            color = cardBorderColor
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Card(
-            modifier = Modifier
-                .widthIn(min = minCardWidth, max = maxCardWidth)
-                .royalGoldenUserGlow(enabled = isCurrentUser, cornerRadius = 14.dp)
-                .then(
-                    if (isCurrentUser) {
-                        Modifier.shadow(
-                            elevation = 8.dp,
-                            shape = cardShape,
-                            ambientColor = RoyalUserGold,
-                            spotColor = RoyalUserGold
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
-                .clip(cardShape)
-                .clickable(onClick = onClick)
-                .floralTributeGarlandFrame(
-                    enabled = isDeceased,
-                    cornerRadius = 14.dp,
-                    compact = compact
-                )
-                .testTag("tree_member_node_${member.id}"),
-            shape = cardShape,
-            colors = CardDefaults.cardColors(containerColor = bgColor),
-            border = cardBorder,
-            elevation = CardDefaults.cardElevation(
-                defaultElevation = when {
-                    isCurrentUser -> 6.dp
-                    isHighlighted -> 5.dp
-                    isDeceased -> 2.dp
-                    else -> 1.dp
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Subtle non-intrusive [સ્વ.] corner tag for deceased ancestors (does not alter box size)
+            if (isDeceased) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = DeceasedGoldBg,
+                    border = BorderStroke(0.8.dp, DeceasedGoldBorder)
+                ) {
+                    Text(
+                        text = if (isGu) "સ્વ." else "Late",
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DeceasedGoldText,
+                        lineHeight = 10.sp
+                    )
                 }
-            )
-        ) {
+            }
+
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = if (isDeceased) 14.dp else 10.dp,
-                        vertical = if (isDeceased) 14.dp else 10.dp
-                    ),
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.Center
             ) {
-                // Top badges row: "તમે" (You) royal pill badge and/or lineage highlight pill
-                if (isCurrentUser || isHighlighted) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isCurrentUser) {
-                            CurrentUserGoldenBadge(
-                                isGu = isGu,
-                                modifier = Modifier.testTag("tree_current_user_badge_${member.id}")
-                            )
-                        }
-                        if (isHighlighted) {
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = LineageGlowEmerald,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = "Lineage",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(10.dp)
-                                    )
-                                    Text(
-                                        text = if (isGu) "વંશ" else "Path",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 VamshvrukshAvatar(
                     member = member,
-                    size = if (compact) 42.dp else 46.dp,
+                    size = if (compact) 40.dp else 44.dp,
                     borderColor = avatarAccentColor
                 )
 
-                // Full Name with automatic "સ્વ. " prefix for deceased members — NEVER truncated with "..."!
+                Spacer(Modifier.height(6.dp))
+
                 Text(
                     text = member.respectfulDisplayName(language),
-                    style = if (compact) {
-                        MaterialTheme.typography.labelLarge
-                    } else {
-                        MaterialTheme.typography.bodyMedium
-                    },
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = if (compact) 12.sp else 13.sp,
+                        lineHeight = if (compact) 15.sp else 17.sp
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     softWrap = true,
-                    maxLines = 3,
-                    lineHeight = if (compact) 17.sp else 19.sp
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 val locSubtitle = member.primaryLocation()
                 val subtitle = locSubtitle.ifBlank { member.profession }
                 if (subtitle.isNotBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (locSubtitle.isNotBlank()) {
-                            MapPinIcon(size = 12.dp, tint = LocationPinAccentColor)
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            softWrap = true,
-                            maxLines = 2
-                        )
-                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -491,14 +329,14 @@ fun MemberNodeTile(
 fun DeceasedGoldenBadge(isGu: Boolean, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(99.dp),
+        shape = RoundedCornerShape(6.dp),
         color = DeceasedGoldBg,
-        border = BorderStroke(1.dp, DeceasedGoldBorder)
+        border = BorderStroke(0.9.dp, DeceasedGoldBorder)
     ) {
         Text(
             text = if (isGu) "સ્વ." else "Late",
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            fontSize = 10.sp,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = DeceasedGoldText
         )
@@ -516,7 +354,7 @@ fun VamshvrukshAvatar(
             .size(size)
             .clip(CircleShape)
             .background(borderColor.copy(alpha = 0.14f))
-            .border(1.8.dp, borderColor, CircleShape),
+            .border(1.4.dp, borderColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         if (member.profilePhotoUri.isNotBlank()) {
@@ -533,7 +371,7 @@ fun VamshvrukshAvatar(
             if (initial.isNotBlank()) {
                 Text(
                     text = initial,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = borderColor
                 )
@@ -550,9 +388,9 @@ fun VamshvrukshAvatar(
 }
 
 /**
- * Interactive Quick-Action Bottom Sheet opened when tapping any member in Vamshvruksh.
- * Shows full details, Call & WhatsApp buttons, View Full Profile, Highlight Lineage,
- * and "+ સંતાન ઉમેરો" (Add Child with parent pre-selected).
+ * Clean Member Detail Bottom Sheet ("સભ્ય પરિચય") opened when tapping any member card in Vanshvruksh.
+ * Shows photo, age, city, profession, blood group, relationship, and
+ * "📞 કૉલ", "💬 WhatsApp", and "✏️ સુધારો સૂચવો" buttons.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -561,32 +399,94 @@ fun MemberQuickActionBottomSheet(
     allMembers: List<FamilyMember>,
     language: AppLanguage,
     isLineageHighlighted: Boolean,
+    currentUserMemberId: String? = null,
     onDismiss: () -> Unit,
     onViewFullProfile: (String) -> Unit,
+    onSuggestEdit: (FamilyMember) -> Unit,
     onAddChild: (FamilyMember) -> Unit,
     onHighlightLineage: (FamilyMember) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val byId = allMembers.associateBy { it.id }
+    val byId = remember(allMembers) { allMembers.associateBy { it.id } }
 
     val father = member.fatherId.takeIf { it.isNotBlank() }?.let { byId[it] }
     val mother = member.motherId.takeIf { it.isNotBlank() }?.let { byId[it] }
     val spouse = member.spouseId.takeIf { it.isNotBlank() }?.let { byId[it] }
         ?: allMembers.firstOrNull { it.spouseId == member.id }
-    val childrenCount = allMembers.count { it.fatherId == member.id || it.motherId == member.id }
+    val childrenCount = remember(allMembers, member.id) {
+        allMembers.count { it.fatherId == member.id || it.motherId == member.id }
+    }
+
+    val ageText = remember(member.birthDate, member.isDeceased, isGu) {
+        computeMemberAgeDisplay(member.birthDate, member.isDeceased, isGu)
+    }
+
+    val relationText = remember(allMembers, currentUserMemberId, member.id, language) {
+        if (!currentUserMemberId.isNullOrBlank() && currentUserMemberId != member.id) {
+            val res = RelationshipFinder.findRelationship(
+                members = allMembers,
+                fromId = currentUserMemberId,
+                toId = member.id,
+                language = language
+            )
+            if (res.connected) {
+                if (isGu) res.gujaratiTitle else res.englishTitle
+            } else {
+                ""
+            }
+        } else if (currentUserMemberId == member.id) {
+            if (isGu) "સ્વયં (તમારી પ્રોફાઈલ)" else "Self"
+        } else {
+            ""
+        }
+    }
+
+    val cityText = listOf(member.city, member.village, member.currentLocation)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(", ")
+        .ifBlank { if (isGu) "નોંધાયેલ નથી" else "Not specified" }
+
+    val professionText = listOf(member.profession, member.businessName)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" • ")
+        .ifBlank { if (isGu) "નોંધાયેલ નથી" else "Not specified" }
+
+    val bloodGroupText = member.bloodGroup
+        .takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) }
+        ?: if (isGu) "નોંધાયેલ નથી" else "Not specified"
+
+    val familyLinkSummary = buildList {
+        val fName = father?.displayName(language) ?: member.fatherName
+        if (fName.isNotBlank()) add(if (isGu) "પિતા: $fName" else "Father: $fName")
+        val mName = mother?.displayName(language) ?: member.motherName
+        if (mName.isNotBlank()) add(if (isGu) "માતા: $mName" else "Mother: $mName")
+        val spName = spouse?.displayName(language).orEmpty()
+        if (spName.isNotBlank()) add(if (isGu) "જીવનસાથી: $spName" else "Spouse: $spName")
+        if (childrenCount > 0) {
+            add(if (isGu) "સંતાન: ${toGujaratiDigits(childrenCount)}" else "Children: $childrenCount")
+        }
+    }.joinToString(" • ")
+
+    val relationshipDisplay = listOf(relationText, familyLinkSummary)
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+        .ifBlank { if (isGu) "પેઢી ${toGujaratiDigits(member.generation.toInt())}" else "Gen ${member.generation}" }
 
     val primaryPhone = member.phone.ifBlank { member.whatsappNumber }.trim()
     val whatsappPhone = member.whatsappNumber.ifBlank { member.phone }.trim()
     val isMale = member.gender.equals("MALE", ignoreCase = true)
-    val accentColor = if (isMale) MaleBorderLight else FemaleBorderLight
+    val accentColor = if (isMale) TreeMaleBorderLight else TreeFemaleBorderLight
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        modifier = Modifier.testTag("member_detail_bottom_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -597,7 +497,32 @@ fun MemberQuickActionBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header: Avatar + Full Name + Deceased Golden Badge + Gen/Branch
+            // Sheet Title Bar: "સભ્ય પરિચય"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isGu) "સભ્ય પરિચય" else "Member Profile",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = if (isGu) "બંધ કરો" else "Close"
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            // Profile Header: Photo + Name + Gen/Branch
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -620,11 +545,20 @@ fun MemberQuickActionBottomSheet(
                             color = accentColor.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                text = if (isGu) "પેઢી ${member.generation}" else "Gen ${member.generation}",
+                                text = if (isGu) "${toGujaratiDigits(member.generation.toInt())} પેઢી" else "Gen ${member.generation}",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = accentColor
+                            )
+                        }
+                        if (member.branchName.isNotBlank()) {
+                            Text(
+                                text = member.branchName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -635,69 +569,10 @@ fun MemberQuickActionBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                         softWrap = true
                     )
-                    if (member.branchName.isNotBlank()) {
-                        Text(
-                            text = if (isGu) "શાખા: ${member.branchName}" else "Branch: ${member.branchName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
-            // Direct Call & WhatsApp Row (when phone is available)
-            if (primaryPhone.isNotBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = { ContactAndExportHelpers.dialPhone(context, primaryPhone) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("sheet_call_button"),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFF0E7490).copy(alpha = 0.14f),
-                            contentColor = Color(0xFF0E7490)
-                        )
-                    ) {
-                        Icon(Icons.Filled.Call, contentDescription = "Call", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isGu) "કોલ કરો" else "Call",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            ContactAndExportHelpers.openWhatsApp(
-                                context = context,
-                                rawPhone = whatsappPhone,
-                                message = if (isGu) "જય શ્રી કૃષ્ણ, ${member.displayName(language)}" else "Namaste ${member.displayName(language)}"
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("sheet_whatsapp_button"),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFF15803D).copy(alpha = 0.14f),
-                            contentColor = Color(0xFF15803D)
-                        )
-                    ) {
-                        Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "WhatsApp",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-            // Family & Info Details Card
+            // Structured Info Details Card (Age, City, Profession, Blood Group, Relationship)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -706,110 +581,146 @@ fun MemberQuickActionBottomSheet(
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    val fatherLabel = father?.displayName(language) ?: member.fatherName
-                    val motherLabel = mother?.displayName(language) ?: member.motherName
-                    val spouseLabel = spouse?.displayName(language).orEmpty()
-                    val location = listOf(member.village, member.city, member.currentLocation)
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .joinToString(", ")
-                    val work = listOf(member.businessName, member.profession)
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .joinToString(" • ")
-
-                    if (fatherLabel.isNotBlank()) {
-                        QuickDetailRow(
-                            label = if (isGu) "પિતા" else "Father",
-                            value = fatherLabel
-                        )
-                    }
-                    if (motherLabel.isNotBlank()) {
-                        QuickDetailRow(
-                            label = if (isGu) "માતા" else "Mother",
-                            value = motherLabel
-                        )
-                    }
-                    if (spouseLabel.isNotBlank()) {
-                        QuickDetailRow(
-                            label = if (isGu) "જીવનસાથી" else "Spouse",
-                            value = spouseLabel
-                        )
-                    }
-                    QuickDetailRow(
-                        label = if (isGu) "સંતાનો" else "Children",
-                        value = if (isGu) "$childrenCount સંતાન" else "$childrenCount children"
+                    SheetInfoRow(
+                        icon = Icons.Filled.Cake,
+                        iconTint = Color(0xFFB45309),
+                        label = if (isGu) "ઉંમર" else "Age",
+                        value = ageText
                     )
-                    if (primaryPhone.isNotBlank()) {
-                        QuickDetailRow(
-                            label = if (isGu) "મોબાઈલ" else "Mobile",
-                            value = primaryPhone
-                        )
-                    }
-                    if (location.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            MapPinIcon(
-                                size = 16.dp,
-                                tint = LocationPinAccentColor
-                            )
-                            Text(
-                                text = location,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    if (work.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.Work,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = work,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                    SheetInfoRow(
+                        icon = Icons.Filled.LocationOn,
+                        iconTint = LocationPinAccentColor,
+                        label = if (isGu) "શહેર / ગામ" else "City",
+                        value = cityText
+                    )
+                    SheetInfoRow(
+                        icon = Icons.Filled.Work,
+                        iconTint = Color(0xFF0E7490),
+                        label = if (isGu) "વ્યવસાય" else "Profession",
+                        value = professionText
+                    )
+                    SheetInfoRow(
+                        icon = Icons.Filled.Bloodtype,
+                        iconTint = Color(0xFFB91C1C),
+                        label = if (isGu) "બ્લડ ગ્રુપ" else "Blood Group",
+                        value = bloodGroupText
+                    )
+                    SheetInfoRow(
+                        icon = Icons.Filled.FamilyRestroom,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        label = if (isGu) "સંબંધ" else "Relationship",
+                        value = relationshipDisplay
+                    )
                 }
             }
 
-            // Primary Action: "+ સંતાન ઉમેરો" (Add Child with parent pre-selected)
-            Button(
-                onClick = {
-                    onDismiss()
-                    onAddChild(member)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("sheet_add_child_button"),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Filled.PersonAdd, contentDescription = "Add Child", modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isGu) "+ સંતાન ઉમેરો" else "+ Add Child",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleSmall
-                )
-            }
-
-            // Secondary Actions: View Full Profile + Highlight Lineage
+            // Primary 3 Action Buttons: "📞 કૉલ", "💬 WhatsApp", "✏️ સુધારો સૂચવો"
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        if (primaryPhone.isNotBlank()) {
+                            ContactAndExportHelpers.dialPhone(context, primaryPhone)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                if (isGu) "મોબાઈલ નંબર નોંધાયેલ નથી" else "Phone number not available",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .testTag("sheet_call_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFF0E7490).copy(alpha = 0.14f),
+                        contentColor = Color(0xFF0E7490)
+                    )
+                ) {
+                    Icon(Icons.Filled.Call, contentDescription = "Call", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isGu) "કૉલ" else "Call",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        if (whatsappPhone.isNotBlank()) {
+                            ContactAndExportHelpers.openWhatsApp(
+                                context = context,
+                                rawPhone = whatsappPhone,
+                                message = if (isGu) "જય શ્રી કૃષ્ણ, ${member.displayName(language)}" else "Namaste ${member.displayName(language)}"
+                            )
+                        } else {
+                            Toast.makeText(
+                                context,
+                                if (isGu) "WhatsApp નંબર નોંધાયેલ નથી" else "WhatsApp number not available",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(46.dp)
+                        .testTag("sheet_whatsapp_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFF15803D).copy(alpha = 0.14f),
+                        contentColor = Color(0xFF15803D)
+                    )
+                ) {
+                    Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "WhatsApp",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onSuggestEdit(member)
+                    },
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .height(46.dp)
+                        .testTag("sheet_suggest_edit_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Suggest Edit", modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isGu) "સુધારો સૂચવો" else "Suggest Edit",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Secondary Row: Full Profile + Add Child
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = {
@@ -818,44 +729,37 @@ fun MemberQuickActionBottomSheet(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(44.dp)
                         .testTag("sheet_view_profile_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(Icons.Filled.Badge, contentDescription = "Full Profile", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.Badge, contentDescription = "Full Profile", modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (isGu) "પૂર્ણ પ્રોફાઈલ" else "Full Profile",
                         fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
 
-                FilledTonalButton(
+                OutlinedButton(
                     onClick = {
-                        onHighlightLineage(member)
                         onDismiss()
+                        onAddChild(member)
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
-                        .testTag("sheet_highlight_lineage_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (isLineageHighlighted) LineageGlowGold.copy(alpha = 0.22f)
-                        else MaterialTheme.colorScheme.secondaryContainer
-                    )
+                        .height(44.dp)
+                        .testTag("sheet_add_child_button"),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = "Highlight Lineage",
-                        modifier = Modifier.size(18.dp),
-                        tint = LineageGlowGold
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.PersonAdd, contentDescription = "Add Child", modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (isGu) "વંશાવળી જુઓ" else "My Lineage",
+                        text = if (isGu) "+ સંતાન ઉમેરો" else "+ Add Child",
                         fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
                         maxLines = 1
                     )
                 }
@@ -865,12 +769,25 @@ fun MemberQuickActionBottomSheet(
 }
 
 @Composable
-private fun QuickDetailRow(label: String, value: String) {
+private fun SheetInfoRow(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    value: String
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(17.dp)
+        )
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -886,4 +803,26 @@ private fun QuickDetailRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+private fun computeMemberAgeDisplay(birthDateRaw: String, isDeceased: Boolean, isGu: Boolean): String {
+    val clean = birthDateRaw.trim()
+    if (clean.isBlank()) {
+        return if (isDeceased) {
+            if (isGu) "સ્વર્ગસ્થ પૂર્વજ" else "Deceased Ancestor"
+        } else {
+            if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        }
+    }
+    val yearMatch = Regex("(19|20)\\d{2}").find(clean)?.value?.toIntOrNull()
+    if (yearMatch != null) {
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        val age = (currentYear - yearMatch).coerceIn(0, 120)
+        return if (isDeceased) {
+            if (isGu) "જન્મ: ${toGujaratiDigits(yearMatch)} (સ્વ.)" else "Born $yearMatch (Late)"
+        } else {
+            if (isGu) "${toGujaratiDigits(age)} વર્ષ ($clean)" else "$age yrs ($clean)"
+        }
+    }
+    return clean
 }

@@ -36,11 +36,28 @@ val DarkTextSecondary = Color(0xFFD5BFC2)
 val HeritageGold = SaffronGold
 val RoyalMaroonDark = DeepMaroon
 
-// Festival Accent Colors
-val DiwaliAmber = Color(0xFFC47A00)
-val DiwaliDeepGold = Color(0xFF6B3E00)
-val NavratriSaffron = Color(0xFFC63B1A)
-val NavratriDeepCrimson = Color(0xFF6B1408)
-val UttarayanTeal = Color(0xFF0E6B63)
-val UttarayanDeepTeal = Color(0xFF073E3A)
+// 4 Named Heritage & Spiritual Theme Accent Colors
+// 1. રામ થીમ (Ram Theme) — Royal Maroon & Warm Saffron/Gold (uses RoyalMaroon & SaffronGold above)
 
+// 2. કૃષ્ણ થીમ (Krishna Theme) — Royal Golden & Peacock/Divine Palette
+val DiwaliAmber = Color(0xFFB87300)
+val DiwaliDeepGold = Color(0xFF6B3E00)
+val KrishnaPeacock = Color(0xFF0D5C75)
+val KrishnaPeacockContainer = Color(0xFFD0EDF5)
+val KrishnaDarkPeacock = Color(0xFF7FD3EB)
+
+// 3. શિવ થીમ (Shiv Theme) — Sacred Saffron / Rudraksha & Serene Palette
+val NavratriSaffron = Color(0xFFB84314)
+val NavratriDeepCrimson = Color(0xFF6B2208)
+val ShivSereneSlate = Color(0xFF3F556B)
+val ShivSereneContainer = Color(0xFFDCE6F0)
+val ShivDarkSlate = Color(0xFFAEC6DE)
+
+// 4. પ્રકૃતિ થીમ (Prakriti Theme) — Natural Earthy Green & Sky/Organic Palette
+val UttarayanTeal = Color(0xFF1F6B41)
+val UttarayanDeepTeal = Color(0xFF0F4026)
+val PrakritiSkyAccent = Color(0xFF237487)
+val PrakritiLeafContainer = Color(0xFFD7F0DF)
+val PrakritiOrganicBg = Color(0xFFF7FBF7)
+val PrakritiOrganicSurface = Color(0xFFEEF6EF)
+val PrakritiDarkLeaf = Color(0xFF83D9A3)
