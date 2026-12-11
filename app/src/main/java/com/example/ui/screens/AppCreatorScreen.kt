@@ -1,17 +1,22 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,23 +31,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,12 +66,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -78,18 +86,27 @@ import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
-import com.example.ui.components.LocationPinAccentColor
-import com.example.ui.components.MapPinIcon
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private const val CREATOR_NAME = "Navin K. Chaudhary"
+private const val CREATOR_NAME_GU = "નવીન ચૌધરી"
+private const val CREATOR_NAME_EN = "Navin Chaudhary"
 private const val CREATOR_EMAIL = "navinbhaichaudhary108@gmail.com"
 private const val DEFAULT_WHATSAPP_GREETING_GU =
     "જય શ્રી કૃષ્ણ, બગલા પરિવાર એપ બાબતે મદદ/માહિતી માટે સંપર્ક કરું છું."
 private const val DEFAULT_WHATSAPP_GREETING_EN =
     "Jay Shree Krishna, contacting regarding Bagla Parivar app help/information."
+
+private val LuxuryRoyalMaroon = Color(0xFF4A0E17)
+private val LuxuryDeepMaroon = Color(0xFF380910)
+private val LuxuryMetallicGold = Color(0xFFC59B27)
+private val LuxurySoftGold = Color(0xFFE8C868)
+private val LuxuryWarmCream = Color(0xFFFFFBF2)
+private val WhatsAppBrandGreen = Color(0xFF128C7E)
 
 private data class CreatorIssueOption(
     val id: String,
@@ -98,32 +115,41 @@ private data class CreatorIssueOption(
 )
 
 private val CREATOR_ISSUE_OPTIONS = listOf(
-    CreatorIssueOption("EDIT_INFO", "માહિતી સુધારવી છે", "Update Information"),
-    CreatorIssueOption("TECH_ISSUE", "એપમાં ટેકનિકલ સમસ્યા", "Technical Issue"),
-    CreatorIssueOption("SUGGESTION", "નવું સૂચન", "New Suggestion"),
-    CreatorIssueOption("OTHER_HELP", "અન્ય મદદ", "Other Help")
+    CreatorIssueOption("EDIT_INFO", "✏️ માહિતી સુધારવી છે", "✏️ Update Info"),
+    CreatorIssueOption("TECH_ISSUE", "⚙️ એપમાં ટેકનિકલ સમસ્યા", "⚙️ Technical Issue"),
+    CreatorIssueOption("SUGGESTION", "💡 નવું સૂચન", "💡 New Suggestion"),
+    CreatorIssueOption("OTHER_HELP", "🤝 અન્ય મદદ", "🤝 Other Help")
+)
+
+private data class SubmittedRequestReceipt(
+    val topicLabel: String,
+    val channelLabel: String,
+    val timeLabel: String,
+    val hasPhoto: Boolean
 )
 
 /**
- * Dedicated, elder-friendly "એપ નિર્માતા" (App Creator) screen visible to all family members.
- * Contains ONLY creator profile, family-unity purpose message, direct Help/Contact actions,
- * and a simple feedback/issue form — strictly NO admin controls, NO PIN login, NO app settings.
+ * Royal Maroon-and-Gold Trust & Support Hub ("એપ નિર્માતા") screen for BAGLA PARIVAR.
+ * Contains ONLY creator profile, family-unity purpose with signature, compact 1-row quick contact,
+ * smart feedback & correction form (with Voice-to-Text + Photo Picker), privacy seal, FAQs, and App Share.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppCreatorScreen(
     language: AppLanguage,
     currentUserName: String,
     members: List<FamilyMember>,
     familyProfiles: List<FamilyProfile>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    currentUserEmail: String? = null
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     BackHandler(onBack = onBack)
 
-    // Automatically resolve creator's photo, village, and live phone/WhatsApp from family directory if present
+    // Resolve Creator profile details from directory with respectful defaults
     val creatorMember = remember(members) {
         members.firstOrNull { m ->
             m.email.equals(CREATOR_EMAIL, ignoreCase = true) ||
@@ -132,8 +158,26 @@ fun AppCreatorScreen(
                 m.gujaratiName.contains("નવીન")
         }
     }
-
     val primaryFamilyProfile = remember(familyProfiles) { familyProfiles.firstOrNull() }
+
+    // Resolve Logged-in member for auto-filling "તમારું નામ *" and "સભ્ય ID / શાખા"
+    val loggedInMember = remember(members, currentUserName, currentUserEmail) {
+        val cleanEmail = currentUserEmail?.trim().orEmpty()
+        val cleanName = currentUserName.trim()
+        members.firstOrNull { m ->
+            (cleanEmail.isNotBlank() && m.email.equals(cleanEmail, ignoreCase = true)) ||
+                (cleanName.isNotBlank() && (
+                    m.fullName.equals(cleanName, ignoreCase = true) ||
+                        m.gujaratiName.equals(cleanName, ignoreCase = true)
+                    ))
+        }
+    }
+
+    val autoMemberIdAndBranch = remember(loggedInMember, isGu) {
+        val code = loggedInMember?.memberCode?.trim().orEmpty()
+        val branch = loggedInMember?.branchName?.trim().orEmpty()
+        listOf(code, branch).filter { it.isNotBlank() }.joinToString(" • ")
+    }
 
     val creatorPhone = remember(creatorMember, primaryFamilyProfile) {
         val fromMember = creatorMember?.phone?.trim().orEmpty()
@@ -141,47 +185,108 @@ fun AppCreatorScreen(
         if (fromMember.isNotBlank()) {
             fromMember
         } else {
-            val contactDigits = primaryFamilyProfile?.contactInfo.orEmpty()
-                .filter { it.isDigit() }
+            val contactDigits = primaryFamilyProfile?.contactInfo.orEmpty().filter { it.isDigit() }
             if (contactDigits.length >= 10) contactDigits.takeLast(10) else ""
         }
     }
-
     val creatorWhatsApp = remember(creatorMember, creatorPhone) {
         creatorMember?.whatsappNumber?.trim().orEmpty().ifBlank { creatorPhone }
     }
-
     val creatorVillageLine = remember(creatorMember, primaryFamilyProfile, isGu) {
         val village = creatorMember?.village?.trim().orEmpty()
             .ifBlank { primaryFamilyProfile?.mainVillage?.trim().orEmpty() }
             .ifBlank { if (isGu) "રાણેસરી" else "Ranesari" }
-        val city = creatorMember?.city?.trim().orEmpty()
-            .ifBlank { primaryFamilyProfile?.currentLocation?.trim().orEmpty() }
-        when {
-            city.isNotBlank() && !city.equals(village, ignoreCase = true) ->
-                if (isGu) "મૂળ ગામ: $village • હાલ: $city" else "Native: $village • Current: $city"
-            else ->
-                if (isGu) "મૂળ ગામ: $village • બગલા પરિવાર" else "Village: $village • Bagla Parivar"
-        }
+        if (isGu) "📍 મૂળ ગામ: $village"
+        else "📍 Native Village: $village"
     }
-
-    val creatorBranch = remember(creatorMember) {
-        creatorMember?.branchName?.trim().orEmpty()
+    val creatorBranchLine = remember(creatorMember, isGu) {
+        val branch = creatorMember?.branchName?.trim().orEmpty()
+            .ifBlank { if (isGu) "ગોવદાભાઈ શાખા" else "Govdabhai Branch" }
+        if (isGu) "શાખા: $branch" else "Branch: $branch"
     }
-
     val creatorPhotoUri = remember(creatorMember) {
         creatorMember?.profilePhotoUri?.trim().orEmpty()
     }
+    val warmCreamCardBg = if (isDark) MaterialTheme.colorScheme.surface else LuxuryWarmCream
+    val cardTextPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF2B1216)
 
-    var senderName by remember(currentUserName) { mutableStateOf(currentUserName) }
+    var senderName by remember(currentUserName, loggedInMember) {
+        mutableStateOf(
+            currentUserName.trim().ifBlank { loggedInMember?.displayName(language).orEmpty() }
+        )
+    }
+    var memberIdBranch by remember(autoMemberIdAndBranch) {
+        mutableStateOf(autoMemberIdAndBranch)
+    }
     var selectedIssueId by remember { mutableStateOf(CREATOR_ISSUE_OPTIONS.first().id) }
     var feedbackMessage by remember { mutableStateOf("") }
+    var attachedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
     var isFeedbackError by remember { mutableStateOf(false) }
+    var lastReceipt by remember { mutableStateOf<SubmittedRequestReceipt?>(null) }
 
-    val whatsAppGreen = Color(0xFF128C7E)
+    // Zero-permission Android Photo Picker for optional correction photo
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            attachedPhotoUri = uri
+            feedbackBanner = null
+        }
+    }
 
-    fun openWhatsAppToCreator(message: String) {
+    // Zero-permission Gujarati/English Voice-to-Text launcher for elder-friendly typing
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrBlank()) {
+                feedbackMessage = if (feedbackMessage.isBlank()) spoken else "${feedbackMessage.trim()} $spoken"
+                feedbackBanner = null
+            }
+        }
+    }
+
+    fun launchVoiceDictation() {
+        val langTag = if (isGu) "gu-IN" else "en-IN"
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (isGu) "તમારો સંદેશ ગુજરાતીમાં બોલો..." else "Speak your message..."
+            )
+        }
+        runCatching { voiceLauncher.launch(intent) }.onFailure {
+            isFeedbackError = true
+            feedbackBanner = if (isGu) {
+                "આ ફોનમાં વોઇસ ટાઇપિંગ ઉપલબ્ધ નથી. કૃપા કરીને લખીને મોકલો."
+            } else {
+                "Voice typing is unavailable on this device. Please type your message."
+            }
+        }
+    }
+
+    fun openWhatsAppToCreator(message: String, photoUri: Uri? = null) {
+        if (photoUri != null) {
+            val imageIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, photoUri)
+                putExtra(Intent.EXTRA_TEXT, message)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setPackage("com.whatsapp")
+            }
+            val sentWithImage = runCatching {
+                context.startActivity(imageIntent)
+                true
+            }.getOrDefault(false)
+            if (sentWithImage) return
+        }
         val digits = creatorWhatsApp.filter { it.isDigit() }
         if (digits.length >= 10) {
             ContactAndExportHelpers.openWhatsApp(context, digits, message)
@@ -205,7 +310,27 @@ fun AppCreatorScreen(
         }
     }
 
-    fun openEmailToCreator(subject: String, body: String) {
+    fun openEmailToCreator(subject: String, body: String, photoUri: Uri? = null) {
+        if (photoUri != null) {
+            val attachIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(CREATOR_EMAIL))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+                putExtra(Intent.EXTRA_STREAM, photoUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val opened = runCatching {
+                context.startActivity(
+                    Intent.createChooser(
+                        attachIntent,
+                        if (isGu) "ઈમેલ એપ પસંદ કરો" else "Choose Email App"
+                    )
+                )
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
         val mailUri = Uri.parse(
             "mailto:$CREATOR_EMAIL?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
         )
@@ -215,6 +340,50 @@ fun AppCreatorScreen(
         }.getOrDefault(false)
         if (!opened) {
             ContactAndExportHelpers.shareText(context, subject, body)
+        }
+    }
+
+    fun buildFormattedFeedback(): String? {
+        val cleanName = senderName.trim()
+        val cleanMsg = feedbackMessage.trim()
+        if (cleanName.isBlank() || cleanMsg.isBlank()) {
+            isFeedbackError = true
+            feedbackBanner = if (isGu) {
+                "કૃપા કરીને તમારું નામ અને સંદેશ બંને લખો."
+            } else {
+                "Please enter both your name and message."
+            }
+            return null
+        }
+        val issueOption = CREATOR_ISSUE_OPTIONS.firstOrNull { it.id == selectedIssueId }
+            ?: CREATOR_ISSUE_OPTIONS.first()
+        val cleanIdBranch = memberIdBranch.trim()
+        return if (isGu) {
+            buildString {
+                appendLine("જય શ્રી કૃષ્ણ! 🙏")
+                appendLine("બગલા પરિવાર એપ (v${BuildConfig.VERSION_NAME}) — સહાય / સૂચન")
+                appendLine("━━━━━━━━━━━━━━━━━━")
+                appendLine("• નામ: $cleanName")
+                if (cleanIdBranch.isNotBlank()) appendLine("• સભ્ય ID / શાખા: $cleanIdBranch")
+                appendLine("• વિષય: ${issueOption.labelGu}")
+                appendLine("• વિગત: $cleanMsg")
+                if (attachedPhotoUri != null && selectedIssueId == "EDIT_INFO") {
+                    appendLine("• ફોટો જોડાણ: સાથે મોકલેલ છે")
+                }
+            }
+        } else {
+            buildString {
+                appendLine("Jay Shree Krishna! 🙏")
+                appendLine("Bagla Parivar App (v${BuildConfig.VERSION_NAME}) — Support / Feedback")
+                appendLine("━━━━━━━━━━━━━━━━━━")
+                appendLine("• Name: $cleanName")
+                if (cleanIdBranch.isNotBlank()) appendLine("• Member ID / Branch: $cleanIdBranch")
+                appendLine("• Topic: ${issueOption.labelEn}")
+                appendLine("• Message: $cleanMsg")
+                if (attachedPhotoUri != null && selectedIssueId == "EDIT_INFO") {
+                    appendLine("• Photo Attachment: Included")
+                }
+            }
         }
     }
 
@@ -251,177 +420,205 @@ fun AppCreatorScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Royal Creator Profile Header Card
+            // 1. Royal Maroon (#4A0E17) Creator Profile Header Card
             item {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("app_creator_profile_card"),
                     shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.5.dp, BrightGold.copy(alpha = 0.7f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                    border = BorderStroke(1.6.dp, LuxuryMetallicGold.copy(alpha = 0.85f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(DeepMaroon, RoyalMaroon, Color(0xFF5A1111))
+                                    colors = listOf(LuxuryRoyalMaroon, Color(0xFF5A121D), LuxuryDeepMaroon)
                                 )
                             )
-                            .padding(horizontal = 20.dp, vertical = 24.dp)
+                            .padding(horizontal = 18.dp, vertical = 20.dp)
                     ) {
+                        // Top-left Circular Bagla Parivar Tree-Shaped "B" Logo in Gold-Bordered Badge
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            border = BorderStroke(1.6.dp, LuxuryMetallicGold),
+                            shadowElevation = 3.dp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .size(42.dp)
+                                .testTag("creator_card_parivar_logo")
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(2.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            // Circular Creator Avatar with Royal Gold Ring & Emblem
+                            // Centered Circular Portrait Framed in a Double Metallic Gold Ring + Gold Badge
                             Box(contentAlignment = Alignment.BottomEnd) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(0xFFFDF7EC),
+                                Box(
                                     modifier = Modifier
-                                        .size(102.dp)
-                                        .border(3.dp, BrightGold, CircleShape)
+                                        .size(110.dp)
+                                        .clip(CircleShape)
+                                        .border(2.2.dp, LuxuryMetallicGold, CircleShape)
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .border(2.2.dp, LuxurySoftGold, CircleShape)
+                                        .padding(2.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    if (creatorPhotoUri.isNotBlank()) {
-                                        AsyncImage(
-                                            model = creatorPhotoUri,
-                                            contentDescription = CREATOR_NAME,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    Brush.radialGradient(
-                                                        colors = listOf(Color(0xFFFFF8E7), Color(0xFFF3DFBA))
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                                contentDescription = CREATOR_NAME,
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0xFFFDF7EC),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        if (creatorPhotoUri.isNotBlank()) {
+                                            AsyncImage(
+                                                model = creatorPhotoUri,
+                                                contentDescription = CREATOR_NAME_GU,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .padding(4.dp)
                                                     .clip(CircleShape)
                                             )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.radialGradient(
+                                                            colors = listOf(Color(0xFFFFF8E7), Color(0xFFF3DFBA))
+                                                        )
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Image(
+                                                    painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                                    contentDescription = CREATOR_NAME_GU,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(4.dp)
+                                                        .clip(CircleShape)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = BrightGold,
+                                    color = LuxurySoftGold,
                                     modifier = Modifier
                                         .size(30.dp)
-                                        .border(2.dp, DeepMaroon, CircleShape)
+                                        .border(2.dp, LuxuryRoyalMaroon, CircleShape)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Filled.WorkspacePremium,
                                             contentDescription = null,
-                                            tint = DeepMaroon,
-                                            modifier = Modifier.size(18.dp)
+                                            tint = LuxuryRoyalMaroon,
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            // Creator Name
+                            // Creator Name in Bold White Gujarati Typography: "નવીન ચૌધરી"
                             Text(
-                                text = CREATOR_NAME,
-                                style = MaterialTheme.typography.headlineSmall,
+                                text = CREATOR_NAME_GU,
+                                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 textAlign = TextAlign.Center
                             )
 
-                            // Subtitle Pill
+                            // Gold-Bordered Pill Badge: "⚙️ એપ નિર્માતા • બગલા પરિવાર"
                             Surface(
-                                color = BrightGold.copy(alpha = 0.18f),
+                                color = LuxuryMetallicGold.copy(alpha = 0.20f),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.65f))
+                                border = BorderStroke(1.2.dp, LuxurySoftGold.copy(alpha = 0.85f))
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Verified,
-                                        contentDescription = null,
-                                        tint = BrightGold,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = if (isGu) "એપ નિર્માતા • બગલા પરિવાર" else "App Creator • Bagla Parivar",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = BrightGold
-                                    )
-                                }
+                                Text(
+                                    text = if (isGu) "⚙️ એપ નિર્માતા • બગલા પરિવાર" else "⚙️ App Creator • Bagla Parivar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LuxurySoftGold,
+                                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 6.dp)
+                                )
                             }
 
-                            // Village / Personal Details
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(top = 2.dp)
+                            // Clean Location & Branch Details
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                MapPinIcon(
-                                    tint = BrightGold,
-                                    size = 16.dp
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = creatorVillageLine,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
                                     color = Color(0xFFFFF4DC),
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = creatorBranchLine,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFEED9B3),
                                     textAlign = TextAlign.Center
                                 )
                             }
 
-                            if (creatorBranch.isNotBlank()) {
-                                Text(
-                                    text = if (isGu) "શાખા: $creatorBranch" else "Branch: $creatorBranch",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFEBD9B8)
-                                )
-                            }
+                            // Fine Subtle Gold Divider Line
+                            HorizontalDivider(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.84f)
+                                    .padding(top = 4.dp),
+                                thickness = 0.8.dp,
+                                color = LuxurySoftGold.copy(alpha = 0.36f)
+                            )
 
+                            // Official Footer Tagline
                             Text(
                                 text = if (isGu) {
-                                    "બગલા પરિવાર એપ v${BuildConfig.VERSION_NAME} • વસુધૈવ કુટુંબકમ્"
+                                    "બગલા પરિવાર એપ v${BuildConfig.VERSION_NAME} • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
                                 } else {
-                                    "Bagla Parivar App v${BuildConfig.VERSION_NAME} • Vasudhaiva Kutumbakam"
+                                    "Bagla Parivar App v${BuildConfig.VERSION_NAME} • One Family – One Identity – One Digital Heritage"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.78f)
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFF0C8).copy(alpha = 0.92f),
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
             }
 
-            // 2. Purpose Message Card
+            // 2A. Warm Cream-and-Gold Purpose Card ("❤️ એપ બનાવવાનો શુભ હેતુ") + Gold Sign-off
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("creator_purpose_card"),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, BrightGold.copy(alpha = 0.45f))
+                    colors = CardDefaults.cardColors(containerColor = warmCreamCardBg),
+                    border = BorderStroke(1.2.dp, LuxuryMetallicGold.copy(alpha = 0.65f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -433,23 +630,23 @@ fun AppCreatorScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = RoyalMaroon.copy(alpha = 0.12f),
-                                modifier = Modifier.size(36.dp)
+                                color = LuxuryRoyalMaroon.copy(alpha = if (isDark) 0.42f else 0.10f),
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Favorite,
                                         contentDescription = null,
-                                        tint = RoyalMaroon,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                             Text(
-                                text = if (isGu) "એપ બનાવવાનો શુભ હેતુ" else "Purpose of This App",
+                                text = if (isGu) "❤️ એપ બનાવવાનો શુભ હેતુ" else "❤️ Purpose of This App",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
                             )
                         }
                         Text(
@@ -462,198 +659,157 @@ fun AppCreatorScreen(
                                     "This app was created with love and devotion to unite all members of the Bagla Parivar digitally, preserve our proud family heritage and lineage for future generations, and help every family member stay connected and support one another in times of joy and need.\n\n" +
                                     "With the blessings of our elders and cooperation of every member, may our family always remain united and prosperous."
                             },
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.5.sp,
+                                lineHeight = 23.sp
+                            ),
+                            color = cardTextPrimary
                         )
-                    }
-                }
-            }
-
-            // 3. Help & Contact Section ("એપમાં કોઈ સમસ્યા કે સૂચન માટે સંપર્ક કરો")
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = RoyalMaroon.copy(alpha = 0.12f),
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.SupportAgent,
-                                        contentDescription = null,
-                                        tint = RoyalMaroon,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = if (isGu) {
-                                        "એપમાં કોઈ સમસ્યા કે સૂચન માટે સંપર્ક કરો"
-                                    } else {
-                                        "Contact for App Help or Suggestions"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (isGu) {
-                                        "કોઈ પણ માહિતી સુધારવા કે મદદ માટે નીચેના બટન પર ક્લિક કરો"
-                                    } else {
-                                        "Tap any option below for quick help or member updates"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        // 1-Tap WhatsApp Button
-                        Button(
-                            onClick = {
-                                openWhatsAppToCreator(
-                                    if (isGu) DEFAULT_WHATSAPP_GREETING_GU else DEFAULT_WHATSAPP_GREETING_EN
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("creator_whatsapp_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = whatsAppGreen,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (isGu) "WhatsApp પર સંપર્ક કરો" else "Contact on WhatsApp",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-
-                        // 1-Tap Call Button
-                        Button(
-                            onClick = {
-                                if (creatorPhone.isNotBlank()) {
-                                    ContactAndExportHelpers.dialPhone(context, creatorPhone)
-                                } else {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_DIAL))
-                                    }
-                                    feedbackBanner = if (isGu) {
-                                        "સભ્ય યાદીમાં નિર્માતાનો ફોન નંબર ઉમેરાયા પછી સીધો કૉલ ડાયલ થશે. હાલ તમે WhatsApp અથવા ઈમેલ દ્વારા સંપર્ક કરી શકો છો."
-                                    } else {
-                                        "Direct dial will pre-fill once creator's phone is added in the directory. You can also use WhatsApp or Email below."
-                                    }
-                                    isFeedbackError = false
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("creator_call_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RoyalMaroon,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Call,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (creatorPhone.isNotBlank()) {
-                                    if (isGu) "સીધો કૉલ કરો ($creatorPhone)" else "Call Directly ($creatorPhone)"
-                                } else {
-                                    if (isGu) "સીધો કૉલ કરો (Call)" else "Call Directly"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-
-                        // Email Button
-                        OutlinedButton(
-                            onClick = {
-                                openEmailToCreator(
-                                    subject = if (isGu) "બગલા પરિવાર એપ — મદદ / સૂચન" else "Bagla Parivar App — Help / Feedback",
-                                    body = if (isGu) DEFAULT_WHATSAPP_GREETING_GU else DEFAULT_WHATSAPP_GREETING_EN
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("creator_email_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Email,
-                                contentDescription = null,
-                                tint = LocationPinAccentColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = CREATOR_EMAIL,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Quick Feedback / Issue Form ("સમસ્યા અથવા સૂચન લખો")
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = if (isGu) "સમસ્યા અથવા સૂચન લખો" else "Write Feedback or Report an Issue",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        HorizontalDivider(color = LuxuryMetallicGold.copy(alpha = 0.38f))
                         Text(
                             text = if (isGu) {
-                                "તમારું નામ અને વિગત લખીને સીધું WhatsApp અથવા ઈમેલ પર મોકલી શકો છો."
+                                "— આપનો સ્નેહી, નવીનભાઈ કાનજીભાઈ ચૌધરી (રાણેસરી)"
                             } else {
-                                "Enter your name, select the topic, write your message, and send directly."
+                                "— With warm regards, Navinbhai Kanjibhai Chaudhary (Ranesari)"
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontStyle = FontStyle.Italic
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) LuxurySoftGold else Color(0xFF9A6D12),
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // 2B. Sleek Single-Row 3-Button Quick-Contact Bar (Equal Width & Height)
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("creator_quick_contact_row"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Button 1: "[ 📞 કૉલ ]" (Royal Maroon #4A0E17)
+                    Surface(
+                        onClick = {
+                            if (creatorPhone.isNotBlank()) {
+                                ContactAndExportHelpers.dialPhone(context, creatorPhone)
+                            } else {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL)) }
+                                isFeedbackError = false
+                                feedbackBanner = if (isGu) {
+                                    "ડાયલર ખોલવામાં આવ્યું છે. તમે સીધા WhatsApp અથવા ઈમેલ પર પણ સંપર્ક કરી શકો છો."
+                                } else {
+                                    "Dialer opened. You can also reach out directly via WhatsApp or Email."
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = LuxuryRoyalMaroon,
+                        border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.70f)),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("creator_call_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = if (isGu) "📞 કૉલ" else "📞 Call",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Button 2: "[ 💬 WhatsApp ]" (WhatsApp Green)
+                    Surface(
+                        onClick = {
+                            openWhatsAppToCreator(
+                                if (isGu) DEFAULT_WHATSAPP_GREETING_GU else DEFAULT_WHATSAPP_GREETING_EN
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = WhatsAppBrandGreen,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("creator_whatsapp_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = "💬 WhatsApp",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Button 3: "[ ✉️ ઈમેલ ]" (White with metallic gold border #C59B27 and maroon text)
+                    Surface(
+                        onClick = {
+                            openEmailToCreator(
+                                subject = if (isGu) "બગલા પરિવાર એપ — મદદ / સૂચન" else "Bagla Parivar App — Help / Feedback",
+                                body = if (isGu) DEFAULT_WHATSAPP_GREETING_GU else DEFAULT_WHATSAPP_GREETING_EN
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isDark) Color(0xFF28181C) else Color.White,
+                        border = BorderStroke(1.4.dp, LuxuryMetallicGold),
+                        shadowElevation = 1.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("creator_email_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = if (isGu) "✉️ ઈમેલ" else "✉️ Email",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Smart Feedback & Correction Form ("સમસ્યા અથવા સૂચન લખો") — Soft Warm Cream & Gold Border
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("creator_feedback_form_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = warmCreamCardBg),
+                    border = BorderStroke(1.2.dp, LuxuryMetallicGold.copy(alpha = 0.60f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = if (isGu) "સમસ્યા અથવા સૂચન લખો" else "Write Feedback or Correction",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
                         )
 
+                        // Auto-filled Name Field
                         OutlinedTextField(
                             value = senderName,
                             onValueChange = {
@@ -671,166 +827,365 @@ fun AppCreatorScreen(
                                 .testTag("creator_feedback_name_input")
                         )
 
+                        // Auto-filled Member ID / Branch Field
+                        OutlinedTextField(
+                            value = memberIdBranch,
+                            onValueChange = { memberIdBranch = it },
+                            label = { Text(if (isGu) "સભ્ય ID / શાખા" else "Member ID / Branch") },
+                            placeholder = {
+                                Text(
+                                    if (isGu) "દા.ત. B-1508-NK-001 • ગોવદાભાઈ શાખા"
+                                    else "e.g. B-1508-NK-001 • Govdabhai Branch"
+                                )
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("creator_feedback_member_id_input")
+                        )
+
                         Text(
                             text = if (isGu) "વિષય પસંદ કરો:" else "Select Topic:",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = cardTextPrimary
                         )
 
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CREATOR_ISSUE_OPTIONS.forEach { option ->
-                                val isSelected = selectedIssueId == option.id
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { selectedIssueId = option.id },
-                                    label = {
-                                        Text(
-                                            text = if (isGu) option.labelGu else option.labelEn,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = RoyalMaroon,
-                                        selectedLabelColor = Color.White
-                                    ),
-                                    modifier = Modifier.testTag("creator_issue_chip_${option.id}")
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = feedbackMessage,
-                            onValueChange = {
-                                feedbackMessage = it
-                                feedbackBanner = null
-                            },
-                            label = { Text(if (isGu) "તમારો સંદેશ / વિગત *" else "Your Message *") },
-                            placeholder = {
-                                Text(
-                                    if (isGu) {
-                                        "અહીં તમારી સમસ્યા, સુધારો અથવા સૂચન ટૂંકમાં લખો..."
-                                    } else {
-                                        "Write your issue, correction, or suggestion here..."
+                        // Strict Symmetrical 2x2 Equal Width & Equal Height Topic Grid
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                CREATOR_ISSUE_OPTIONS[0] to CREATOR_ISSUE_OPTIONS[1],
+                                CREATOR_ISSUE_OPTIONS[2] to CREATOR_ISSUE_OPTIONS[3]
+                            ).forEach { (leftOpt, rightOpt) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(leftOpt, rightOpt).forEach { option ->
+                                        val isSelected = selectedIssueId == option.id
+                                        Surface(
+                                            onClick = {
+                                                selectedIssueId = option.id
+                                                if (option.id != "EDIT_INFO") {
+                                                    attachedPhotoUri = null
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (isSelected) {
+                                                LuxuryRoyalMaroon
+                                            } else if (isDark) {
+                                                Color(0xFF28191C)
+                                            } else {
+                                                Color.White
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isSelected) 1.5.dp else 1.2.dp,
+                                                color = LuxuryMetallicGold.copy(alpha = if (isSelected) 0.95f else 0.72f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(52.dp)
+                                                .testTag("creator_issue_chip_${option.id}")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(horizontal = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (isGu) option.labelGu else option.labelEn,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontSize = 12.5.sp,
+                                                        lineHeight = 16.sp
+                                                    ),
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (isSelected) Color.White
+                                                    else if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
                                     }
-                                )
-                            },
-                            minLines = 3,
-                            maxLines = 6,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("creator_feedback_message_input")
-                        )
-
-                        fun buildFormattedFeedback(): String? {
-                            val cleanName = senderName.trim()
-                            val cleanMsg = feedbackMessage.trim()
-                            if (cleanName.isBlank() || cleanMsg.isBlank()) {
-                                isFeedbackError = true
-                                feedbackBanner = if (isGu) {
-                                    "કૃપા કરીને તમારું નામ અને સંદેશ બંને લખો."
-                                } else {
-                                    "Please enter both your name and message."
-                                }
-                                return null
-                            }
-                            val issueOption = CREATOR_ISSUE_OPTIONS.firstOrNull { it.id == selectedIssueId }
-                                ?: CREATOR_ISSUE_OPTIONS.first()
-                            return if (isGu) {
-                                buildString {
-                                    appendLine("જય શ્રી કૃષ્ણ! 🙏")
-                                    appendLine("બગલા પરિવાર એપ — સંદેશ / સૂચન")
-                                    appendLine("━━━━━━━━━━━━━━━━━━")
-                                    appendLine("• નામ: $cleanName")
-                                    appendLine("• વિષય: ${issueOption.labelGu}")
-                                    appendLine("• વિગત: $cleanMsg")
-                                }
-                            } else {
-                                buildString {
-                                    appendLine("Jay Shree Krishna! 🙏")
-                                    appendLine("Bagla Parivar App — Feedback / Support")
-                                    appendLine("━━━━━━━━━━━━━━━━━━")
-                                    appendLine("• Name: $cleanName")
-                                    appendLine("• Topic: ${issueOption.labelEn}")
-                                    appendLine("• Message: $cleanMsg")
                                 }
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                val formatted = buildFormattedFeedback() ?: return@Button
-                                openWhatsAppToCreator(formatted)
-                                isFeedbackError = false
-                                feedbackBanner = if (isGu) {
-                                    "આભાર! તમારો સંદેશ WhatsApp માં મોકલવા માટે તૈયાર છે."
-                                } else {
-                                    "Thank you! Your message is ready to send via WhatsApp."
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("creator_submit_whatsapp_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RoyalMaroon,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        // Message Box ("તમારો સંદેશ / વિગત *") with Embedded Voice-to-Text Mic & Optional Photo Attachment
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (isGu) "WhatsApp પર મોકલો" else "Send via WhatsApp",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                text = if (isGu) "તમારો સંદેશ / વિગત *" else "Your Message / Details *",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                        }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isDark) MaterialTheme.colorScheme.surface else Color.White,
+                                border = BorderStroke(1.1.dp, LuxuryMetallicGold.copy(alpha = 0.65f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(92.dp)
+                                    ) {
+                                        if (feedbackMessage.isEmpty()) {
+                                            Text(
+                                                text = if (isGu) {
+                                                    "અહીં તમારી સમસ્યા, સુધારો અથવા સૂચન લખો... અથવા નીચે 'બોલીને લખો' પર ક્લિક કરો."
+                                                } else {
+                                                    "Write your issue, correction, or suggestion here... or tap 'Speak to Type' below."
+                                                },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = feedbackMessage,
+                                            onValueChange = {
+                                                feedbackMessage = it
+                                                feedbackBanner = null
+                                            },
+                                            textStyle = TextStyle(
+                                                fontSize = 15.sp,
+                                                lineHeight = 22.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            ),
+                                            cursorBrush = SolidColor(LuxuryRoyalMaroon),
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("creator_feedback_message_input")
+                                        )
+                                    }
 
-                        OutlinedButton(
-                            onClick = {
-                                val formatted = buildFormattedFeedback() ?: return@OutlinedButton
-                                val issueOption = CREATOR_ISSUE_OPTIONS.firstOrNull { it.id == selectedIssueId }
-                                    ?: CREATOR_ISSUE_OPTIONS.first()
-                                openEmailToCreator(
-                                    subject = if (isGu) {
-                                        "બગલા પરિવાર એપ: ${issueOption.labelGu}"
-                                    } else {
-                                        "Bagla Parivar App: ${issueOption.labelEn}"
-                                    },
-                                    body = formatted
-                                )
-                                isFeedbackError = false
-                                feedbackBanner = if (isGu) {
-                                    "આભાર! તમારો સંદેશ ઈમેલ દ્વારા મોકલવા માટે ખુલી ગયો છે."
-                                } else {
-                                    "Thank you! Your email draft has been opened."
+                                    // Attached Photo Preview Pill (when selected)
+                                    AnimatedVisibility(visible = attachedPhotoUri != null && selectedIssueId == "EDIT_INFO") {
+                                        attachedPhotoUri?.let { uri ->
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                                border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.7f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    AsyncImage(
+                                                        model = uri,
+                                                        contentDescription = if (isGu) "જોડેલો ફોટો" else "Attached Photo",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                    )
+                                                    Text(
+                                                        text = if (isGu) "ફોટો જોડાયો ✓" else "Photo attached ✓",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    IconButton(
+                                                        onClick = { attachedPhotoUri = null },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Close,
+                                                            contentDescription = if (isGu) "ફોટો દૂર કરો" else "Remove Photo",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalDivider(
+                                        color = LuxuryMetallicGold.copy(alpha = 0.30f)
+                                    )
+
+                                    // Embedded Message Box Utility Bar: "🎙️ બોલીને લખો" + Optional "📷 ફોટો જોડો"
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            onClick = { launchVoiceDictation() },
+                                            shape = RoundedCornerShape(50),
+                                            color = LuxuryRoyalMaroon.copy(alpha = if (isDark) 0.36f else 0.09f),
+                                            border = BorderStroke(1.dp, LuxuryRoyalMaroon.copy(alpha = 0.35f)),
+                                            modifier = Modifier
+                                                .height(38.dp)
+                                                .testTag("creator_voice_to_text_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Mic,
+                                                    contentDescription = if (isGu) "બોલીને લખો" else "Speak to Type",
+                                                    tint = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = if (isGu) "🎙️ બોલીને લખો" else "🎙️ Speak",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                                                )
+                                            }
+                                        }
+
+                                        if (selectedIssueId == "EDIT_INFO") {
+                                            Surface(
+                                                onClick = {
+                                                    photoPickerLauncher.launch(
+                                                        PickVisualMediaRequest(
+                                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                                        )
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                color = if (isDark) Color(0xFF2D2418) else Color(0xFFFFF8E8),
+                                                border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.80f)),
+                                                modifier = Modifier
+                                                    .height(38.dp)
+                                                    .testTag("creator_attach_photo_button")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.AddPhotoAlternate,
+                                                        contentDescription = if (isGu) "ફોટો જોડો" else "Attach Photo",
+                                                        tint = if (isDark) LuxurySoftGold else Color(0xFF8A6010),
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (isGu) "📷 ફોટો જોડો" else "📷 Attach Photo",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (isDark) LuxurySoftGold else Color(0xFF7B5309)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("creator_submit_email_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Email,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (isGu) "ઈમેલ દ્વારા મોકલો" else "Send via Email")
+                            }
                         }
 
+                        // Equal-Width, Equal-Height Full-Row Action Buttons (Top: WhatsApp Green, Bottom: White + Gold Border + Maroon Text)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    val formatted = buildFormattedFeedback() ?: return@Button
+                                    val issueOption = CREATOR_ISSUE_OPTIONS.firstOrNull { it.id == selectedIssueId }
+                                        ?: CREATOR_ISSUE_OPTIONS.first()
+                                    val photoForSend = if (selectedIssueId == "EDIT_INFO") attachedPhotoUri else null
+                                    openWhatsAppToCreator(formatted, photoForSend)
+                                    val nowStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                                    lastReceipt = SubmittedRequestReceipt(
+                                        topicLabel = if (isGu) issueOption.labelGu else issueOption.labelEn,
+                                        channelLabel = "WhatsApp",
+                                        timeLabel = nowStr,
+                                        hasPhoto = photoForSend != null
+                                    )
+                                    isFeedbackError = false
+                                    feedbackBanner = if (isGu) {
+                                        "આભાર! તમારો સંદેશ WhatsApp માં મોકલવા માટે તૈયાર છે."
+                                    } else {
+                                        "Thank you! Your message is ready to send via WhatsApp."
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("creator_submit_whatsapp_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = WhatsAppBrandGreen,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text(
+                                    text = if (isGu) "💬 WhatsApp પર મોકલો" else "💬 Send via WhatsApp",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val formatted = buildFormattedFeedback() ?: return@OutlinedButton
+                                    val issueOption = CREATOR_ISSUE_OPTIONS.firstOrNull { it.id == selectedIssueId }
+                                        ?: CREATOR_ISSUE_OPTIONS.first()
+                                    val photoForSend = if (selectedIssueId == "EDIT_INFO") attachedPhotoUri else null
+                                    openEmailToCreator(
+                                        subject = if (isGu) {
+                                            "બગલા પરિવાર એપ: ${issueOption.labelGu}"
+                                        } else {
+                                            "Bagla Parivar App: ${issueOption.labelEn}"
+                                        },
+                                        body = formatted,
+                                        photoUri = photoForSend
+                                    )
+                                    val nowStr = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                                    lastReceipt = SubmittedRequestReceipt(
+                                        topicLabel = if (isGu) issueOption.labelGu else issueOption.labelEn,
+                                        channelLabel = if (isGu) "ઈમેલ" else "Email",
+                                        timeLabel = nowStr,
+                                        hasPhoto = photoForSend != null
+                                    )
+                                    isFeedbackError = false
+                                    feedbackBanner = if (isGu) {
+                                        "આભાર! તમારો સંદેશ ઈમેલ દ્વારા મોકલવા માટે ખુલી ગયો છે."
+                                    } else {
+                                        "Thank you! Your email draft has been opened."
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("creator_submit_email_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.5.dp, LuxuryMetallicGold),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (isDark) Color(0xFF28181C) else Color.White,
+                                    contentColor = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                                )
+                            ) {
+                                Text(
+                                    text = if (isGu) "✉️ ઈમેલ દ્વારા મોકલો" else "✉️ Send via Email",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        // Validation / Submission Banner
                         feedbackBanner?.let { banner ->
                             Surface(
                                 color = if (isFeedbackError) {
@@ -850,7 +1205,7 @@ fun AppCreatorScreen(
                                         Icon(
                                             imageVector = Icons.Filled.CheckCircle,
                                             contentDescription = null,
-                                            tint = whatsAppGreen,
+                                            tint = WhatsAppBrandGreen,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -866,11 +1221,97 @@ fun AppCreatorScreen(
                                 }
                             }
                         }
+
+                        // Compact Request Status Tracker Card (shown after submission)
+                        lastReceipt?.let { receipt ->
+                            Surface(
+                                color = if (isDark) Color(0xFF192921) else Color(0xFFEDF8F2),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, WhatsAppBrandGreen.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("creator_request_status_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = WhatsAppBrandGreen,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isGu) {
+                                                "વિનંતી સ્થિતિ: ${receipt.channelLabel} દ્વારા તૈયાર (${receipt.timeLabel})"
+                                            } else {
+                                                "Request Status: Ready via ${receipt.channelLabel} (${receipt.timeLabel})"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF0E5E4F)
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(receipt.topicLabel)
+                                                if (receipt.hasPhoto) {
+                                                    append(if (isGu) " • ફોટો સાથે" else " • With photo")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            // 4A. Compact Cream-and-Gold Privacy Assurance Strip
+            item {
+                CreatorPrivacyAssuranceStrip(isGu = isGu)
+            }
+
+            // 4B. Collapsible "❓ વારંવાર પૂછાતા પ્રશ્નો (FAQ)" Section
+            item {
+                CreatorFaqAccordionCard(isGu = isGu)
+            }
+
+            // 4C. Bottom "📲 બગલા પરિવાર એપ શેર કરો" Button
+            item {
+                CreatorShareAppButton(
+                    isGu = isGu,
+                    onShareApp = {
+                        val shareMessage = if (isGu) {
+                            "જય શ્રી કૃષ્ણ! 🙏\n\n" +
+                                "આપણા બગલા પરિવારની સત્તાવાર ડિજિટલ એપ — 'બગલા પરિવાર એપ (v${BuildConfig.VERSION_NAME})' (એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો) સાથે જોડાઓ!\n" +
+                                "• પરિવારનું વંશવૃક્ષ અને સભ્ય યાદી\n" +
+                                "• ડિજિટલ પરિવાર આઈડી કાર્ડ અને સારથિ AI\n" +
+                                "• બિઝનેસ ડિરેક્ટરી, બ્લડ ડોનેટ અને પ્રસંગો\n\n" +
+                                "એપ મેળવવા માટે પરિવારના ગ્રુપ અથવા એપ નિર્માતા ($CREATOR_NAME_GU) નો સંપર્ક કરો."
+                        } else {
+                            "Jay Shree Krishna! 🙏\n\n" +
+                                "Join our official Bagla Parivar App (v${BuildConfig.VERSION_NAME}) — One Family – One Identity – One Digital Heritage!\n" +
+                                "• Family Tree (Vanshvruksh) & Member Directory\n" +
+                                "• Digital Parivar ID Card & Sarthi AI\n" +
+                                "• Business Directory, Blood Donors & Events\n\n" +
+                                "Contact our family group or App Creator ($CREATOR_NAME_EN) to install."
+                        }
+                        ContactAndExportHelpers.shareText(
+                            context = context,
+                            title = if (isGu) "બગલા પરિવાર એપ શેર કરો" else "Share Bagla Parivar App",
+                            text = shareMessage
+                        )
+                    }
+                )
+            }
+
+            item { Spacer(modifier = Modifier.height(8.dp)) }
         }
     }
 }

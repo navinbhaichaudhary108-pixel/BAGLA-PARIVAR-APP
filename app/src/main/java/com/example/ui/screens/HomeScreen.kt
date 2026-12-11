@@ -386,66 +386,117 @@ fun HomeScreen(
                         contentScale = ContentScale.FillBounds
                     )
 
-                    // Interactive Dark Mode & Language pills aligned cleanly over top-right artwork controls
-                    val pillHeight = (maxHeight * 0.118f).coerceAtLeast(26.dp)
-                    val topOffset = maxHeight * 0.112f
-                    val endOffset = maxWidth * 0.040f
-                    val pillGap = (maxWidth * 0.015f).coerceAtLeast(5.dp)
+                    // 1A. Top-Left Round Main App Logo Badge directly before "બગલા પરિવાર" & "જય શ્રી કૃષ્ણ"
+                    val logoDiameter = (maxHeight * 0.234f).coerceAtLeast(42.dp)
+                    val logoStartOffset = (maxWidth * 0.1021f - logoDiameter / 2f).coerceAtLeast(6.dp)
+                    val logoTopOffset = (maxHeight * 0.1690f - logoDiameter / 2f).coerceAtLeast(6.dp)
+
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White,
+                        border = BorderStroke(1.8.dp, Color(0xFFD4AF37)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = logoStartOffset, top = logoTopOffset)
+                            .size(logoDiameter)
+                            .testTag("home_banner_app_logo")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(2.dp)
+                                .clip(CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+
+                    // 1B. Top-Right Frosted Glass Light/Dark Mode Circle & Language Switcher Pill
+                    val controlHeight = (maxHeight * 0.168f).coerceAtLeast(32.dp)
+                    val controlsTopOffset = (maxHeight * 0.169f - controlHeight / 2f).coerceAtLeast(8.dp)
+                    val controlsEndOffset = (maxWidth * 0.024f).coerceAtLeast(8.dp)
+                    val controlsGap = (maxWidth * 0.008f).coerceAtLeast(4.dp)
+                    val langPillWidth = (maxWidth * 0.134f).coerceAtLeast(54.dp)
+                    val frostedGlassBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF6B533F).copy(alpha = 0.88f),
+                            Color(0xFF433225).copy(alpha = 0.92f)
+                        )
+                    )
+                    val frostedBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
+                    val goldenIconTint = Color(0xFFF7C948)
 
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = topOffset, end = endOffset),
-                        horizontalArrangement = Arrangement.spacedBy(pillGap),
+                            .padding(top = controlsTopOffset, end = controlsEndOffset),
+                        horizontalArrangement = Arrangement.spacedBy(controlsGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF1D1710).copy(alpha = 0.94f),
-                            border = BorderStroke(1.2.dp, Color(0xFFD8B767)),
+                            color = Color.Transparent,
+                            border = frostedBorder,
+                            shadowElevation = 2.dp,
                             modifier = Modifier
-                                .size(pillHeight)
+                                .size(controlHeight)
+                                .clip(CircleShape)
+                                .background(frostedGlassBrush)
                                 .clickable(onClick = onToggleTheme)
                                 .testTag("theme_toggle_button")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                    contentDescription = if (isGu) "થીમ બદલો" else "Toggle Theme",
-                                    tint = Color(0xFFF3CF6B),
-                                    modifier = Modifier.size((pillHeight * 0.54f).coerceAtLeast(14.dp))
+                                    contentDescription = if (isGu) "લાઈટ / ડાર્ક મોડ બદલો" else "Toggle Light or Dark Mode",
+                                    tint = goldenIconTint,
+                                    modifier = Modifier.size((controlHeight * 0.54f).coerceAtLeast(16.dp))
                                 )
                             }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color(0xFF1D1710).copy(alpha = 0.94f),
-                            border = BorderStroke(1.2.dp, Color(0xFFD8B767)),
+                            color = Color.Transparent,
+                            border = frostedBorder,
+                            shadowElevation = 2.dp,
                             modifier = Modifier
-                                .height(pillHeight)
+                                .height(controlHeight)
+                                .width(langPillWidth)
+                                .clip(RoundedCornerShape(50))
+                                .background(frostedGlassBrush)
                                 .clickable(onClick = onToggleLanguage)
                                 .testTag("language_toggle_chip")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Translate,
                                     contentDescription = if (isGu) "ભાષા બદલો" else "Switch Language",
-                                    tint = Color(0xFFF3CF6B),
-                                    modifier = Modifier.size((pillHeight * 0.48f).coerceAtLeast(12.dp))
+                                    tint = goldenIconTint,
+                                    modifier = Modifier.size((controlHeight * 0.48f).coerceAtLeast(14.dp))
                                 )
                                 Text(
                                     text = if (isGu) "EN" else "ગુ",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = Color.White,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }

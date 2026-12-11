@@ -26,6 +26,13 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putString(KEY_FESTIVAL_THEME, theme.name).apply()
     }
 
+    fun loadDarkTheme(defaultDark: Boolean): Boolean =
+        if (prefs.contains(KEY_DARK_THEME)) prefs.getBoolean(KEY_DARK_THEME, defaultDark) else defaultDark
+
+    fun saveDarkTheme(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+    }
+
     fun loadLowDataMode(): Boolean = prefs.getBoolean(KEY_LOW_DATA, false)
     fun saveLowDataMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LOW_DATA, enabled).apply()
@@ -282,6 +289,7 @@ class LocalEcosystemStore(context: Context) {
         private const val PREFS_NAME = "bagla_parivar_ecosystem_store"
         private const val KEY_FONT_SCALE = "ui_font_scale"
         private const val KEY_FESTIVAL_THEME = "ui_festival_theme"
+        private const val KEY_DARK_THEME = "ui_dark_theme"
         private const val KEY_LOW_DATA = "ui_low_data_mode"
         private const val KEY_REMINDERS = "ui_morning_reminders"
         private const val KEY_BUSINESSES = "eco_businesses_json"

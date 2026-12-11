@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
@@ -79,10 +79,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -92,7 +90,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyBusiness
@@ -335,16 +332,27 @@ fun SarthiAiScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                    contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
-                    contentScale = ContentScale.Crop,
+                // 3-Star AI Sparkle Header Badge
+                Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
-                        .border(1.2.dp, SarthiRichGold.copy(alpha = 0.75f), CircleShape)
-                )
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(SarthiEmeraldGreen, SarthiVibrantGreen, SarthiRichGold)
+                            )
+                        )
+                        .border(1.2.dp, SarthiWarmGold.copy(alpha = 0.85f), CircleShape)
+                        .testTag("sarthi_header_three_star_icon"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = if (isGu) "સારથિ AI 3-સ્ટાર આઇકન" else "Sarthi AI 3-Star Icon",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -434,9 +442,9 @@ fun SarthiAiScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    // Green-to-Gold Gradient 4-Point AI Sparkle Emblem
-                    SarthiFourPointSparkle(
-                        size = 64.dp,
+                    // Green-to-Gold Gradient 3-Star AI Sparkle Emblem
+                    SarthiThreeStarSparkle(
+                        size = 68.dp,
                         showSoftHalo = true
                     )
                     Spacer(Modifier.height(20.dp))
@@ -510,8 +518,15 @@ fun SarthiAiScreen(
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = "Sarthi AI",
+                                        tint = SarthiVibrantGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(15.dp),
                                         strokeWidth = 2.dp,
                                         color = SarthiVibrantGreen
                                     )
@@ -664,9 +679,9 @@ fun SarthiAiScreen(
                         .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Green-to-Gold 4-point Sparkle leading icon
-                    SarthiFourPointSparkle(
-                        size = 22.dp,
+                    // Green-to-Gold 3-Star AI Sparkle leading icon
+                    SarthiThreeStarSparkle(
+                        size = 24.dp,
                         showSoftHalo = false
                     )
 
@@ -769,10 +784,11 @@ fun SarthiAiScreen(
 }
 
 /**
- * Custom crisp Green-to-Gold gradient 4-point AI sparkle emblem.
+ * Custom crisp Green-to-Gold gradient 3-Star AI Sparkle emblem
+ * (1 large 4-point sparkle + 2 smaller companion sparkles).
  */
 @Composable
-private fun SarthiFourPointSparkle(
+private fun SarthiThreeStarSparkle(
     size: Dp,
     showSoftHalo: Boolean,
     modifier: Modifier = Modifier
@@ -780,35 +796,22 @@ private fun SarthiFourPointSparkle(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val cx = w / 2f
-        val cy = h / 2f
+        val s = minOf(w, h)
 
         if (showSoftHalo) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        SarthiWarmGold.copy(alpha = 0.22f),
-                        SarthiEmeraldGreen.copy(alpha = 0.10f),
+                        SarthiWarmGold.copy(alpha = 0.24f),
+                        SarthiEmeraldGreen.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
-                    center = Offset(cx, cy),
-                    radius = w * 0.56f
+                    center = Offset(w * 0.50f, h * 0.50f),
+                    radius = s * 0.56f
                 ),
-                radius = w * 0.56f,
-                center = Offset(cx, cy)
+                radius = s * 0.56f,
+                center = Offset(w * 0.50f, h * 0.50f)
             )
-        }
-
-        val r = minOf(w, h) * if (showSoftHalo) 0.44f else 0.47f
-        val innerCurve = r * 0.16f
-
-        val sparklePath = Path().apply {
-            moveTo(cx, cy - r)
-            quadraticTo(cx + innerCurve, cy - innerCurve, cx + r, cy)
-            quadraticTo(cx + innerCurve, cy + innerCurve, cx, cy + r)
-            quadraticTo(cx - innerCurve, cy + innerCurve, cx - r, cy)
-            quadraticTo(cx - innerCurve, cy - innerCurve, cx, cy - r)
-            close()
         }
 
         val gradientBrush = Brush.linearGradient(
@@ -818,11 +821,45 @@ private fun SarthiFourPointSparkle(
                 SarthiRichGold,
                 SarthiWarmGold
             ),
-            start = Offset(cx - r, cy - r),
-            end = Offset(cx + r, cy + r)
+            start = Offset(w * 0.08f, h * 0.12f),
+            end = Offset(w * 0.94f, h * 0.90f)
         )
 
-        drawPath(path = sparklePath, brush = gradientBrush)
+        fun drawFourPointStar(cx: Float, cy: Float, radius: Float, pinch: Float = 0.20f) {
+            val inner = radius * pinch
+            val starPath = Path().apply {
+                moveTo(cx, cy - radius)
+                quadraticTo(cx + inner, cy - inner, cx + radius, cy)
+                quadraticTo(cx + inner, cy + inner, cx, cy + radius)
+                quadraticTo(cx - inner, cy + inner, cx - radius, cy)
+                quadraticTo(cx - inner, cy - inner, cx, cy - radius)
+                close()
+            }
+            drawPath(path = starPath, brush = gradientBrush)
+        }
+
+        val scale = if (showSoftHalo) 0.92f else 1.0f
+        // Star 1: Primary large 4-point AI sparkle (center-left)
+        drawFourPointStar(
+            cx = w * 0.40f,
+            cy = h * 0.53f,
+            radius = s * 0.34f * scale,
+            pinch = 0.19f
+        )
+        // Star 2: Upper-right companion sparkle
+        drawFourPointStar(
+            cx = w * 0.77f,
+            cy = h * 0.27f,
+            radius = s * 0.175f * scale,
+            pinch = 0.22f
+        )
+        // Star 3: Lower-right small companion sparkle
+        drawFourPointStar(
+            cx = w * 0.78f,
+            cy = h * 0.72f,
+            radius = s * 0.135f * scale,
+            pinch = 0.22f
+        )
     }
 }
 
@@ -864,16 +901,29 @@ private fun SarthiChatBubble(
                 border = if (!msg.fromUser) BorderStroke(1.dp, BrightGold.copy(alpha = 0.35f)) else null
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = if (msg.fromUser) {
-                            if (isGu) "તમે" else "You"
-                        } else {
-                            if (isGu) "સારથિ AI" else "Sarthi AI"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (msg.fromUser) BrightGold else SarthiEmeraldGreen,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (!msg.fromUser) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = "Sarthi AI",
+                                tint = SarthiEmeraldGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = if (msg.fromUser) {
+                                if (isGu) "તમે" else "You"
+                            } else {
+                                if (isGu) "સારથિ AI" else "Sarthi AI"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (msg.fromUser) BrightGold else SarthiEmeraldGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = displayText,

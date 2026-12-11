@@ -6,14 +6,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
@@ -51,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +63,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,7 +143,7 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val prefStore = remember(context) { LocalEcosystemStore(context) }
             val systemDark = isSystemInDarkTheme()
-            var darkTheme by remember { mutableStateOf(systemDark) }
+            var darkTheme by remember { mutableStateOf(prefStore.loadDarkTheme(systemDark)) }
             var uiFontScale by remember { mutableFloatStateOf(prefStore.loadFontScale()) }
             var festivalTheme by remember { mutableStateOf(prefStore.loadFestivalTheme()) }
             var lowDataMode by remember { mutableStateOf(prefStore.loadLowDataMode()) }
@@ -162,7 +167,11 @@ class MainActivity : ComponentActivity() {
                         AppContent(
                             firebaseReady = firebaseReady,
                             darkTheme = darkTheme,
-                            onToggleTheme = { darkTheme = !darkTheme },
+                            onToggleTheme = {
+                                val next = !darkTheme
+                                darkTheme = next
+                                prefStore.saveDarkTheme(next)
+                            },
                             fontScale = uiFontScale,
                             onChangeFontScale = { scale ->
                                 val clamped = scale.coerceIn(0.85f, 1.35f)
@@ -864,7 +873,8 @@ private fun BaglaAppScaffold(
             currentUserName = userName,
             members = members,
             familyProfiles = familyProfiles,
-            onBack = { showAppCreatorOverlay = false }
+            onBack = { showAppCreatorOverlay = false },
+            currentUserEmail = userEmail
         )
         return
     }
@@ -893,7 +903,20 @@ private fun BaglaAppScaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text("Sarthi AI") },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = "Sarthi AI",
+                                tint = Color(0xFF1B873F),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(if (isGu) "સારથિ AI" else "Sarthi AI")
+                        }
+                    },
                     navigationIcon = {
                         IconButton(
                             onClick = { showSarthiAiOverlay = false },
@@ -1008,8 +1031,15 @@ private fun BaglaAppScaffold(
                     sosHistory = communityRecords.filter { it.moduleType == "SOS_ALERT" },
                     familyProfiles = familyProfiles,
                     allCommunityRecords = communityRecords,
+                    currentUserName = userName,
+                    currentUserEmail = userEmail,
                     onOpenMember = { memberId -> activeMemberProfileId = memberId },
                     onSaveSosRecord = onSaveCommunityRecord,
+                    onSaveMember = onSaveMember,
+                    onAddNewMember = {
+                        activeHubSection = null
+                        showAddMemberFromHome = true
+                    },
                     onBack = { activeHubSection = null }
                 )
             }
