@@ -74,9 +74,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -360,91 +366,147 @@ fun HomeScreen(
         )
     }
 
+    val heroDateLabel = remember(language) { formatHomeHeroDate(isGu) }
+    val greetingUserName = remember(userName, isGu) {
+        userName.trim().ifBlank { if (isGu) "પરિવારજન" else "Family Member" }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Royal Heritage Hero Banner Card
+        // 1. Borderless Full-Bleed 8K Royal Heritage Hero Banner
         item {
-            Card(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("home_hero_banner_card"),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                    .aspectRatio(2560f / 1429f)
+                    .testTag("home_hero_banner_card")
             ) {
-                BoxWithConstraints(
+                Image(
+                    painter = painterResource(id = R.drawable.img_home_hero_banner),
+                    contentDescription = if (isGu) "બગલા પરિવાર હોમ બેનર" else "Bagla Parivar Home Banner",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+
+                // Subtle top & bottom gradient scrims for razor-sharp typography without darkening the family scene
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1440f / 799f)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_home_hero_banner),
-                        contentDescription = if (isGu) "બગલા પરિવાર હોમ બેનર" else "Bagla Parivar Home Banner",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.FillBounds
+                        .height(maxHeight * 0.34f)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.56f),
+                                    Color.Black.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(maxHeight * 0.36f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0xFF1E0B07).copy(alpha = 0.52f),
+                                    Color(0xFF1A0705).copy(alpha = 0.84f)
+                                )
+                            )
+                        )
+                )
+
+                val heroTextShadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.80f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 6f
+                )
+
+                // 1A. Top Bar: Borderless Circular App Logo + Title/Greeting on Left, Frosted Theme & Language Controls on Right
+                val logoDiameter = (maxHeight * 0.22f).coerceIn(42.dp, 54.dp)
+                val controlHeight = (maxHeight * 0.165f).coerceIn(32.dp, 40.dp)
+                val frostedGlassBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF5D4633).copy(alpha = 0.78f),
+                        Color(0xFF3A2A1E).copy(alpha = 0.86f)
                     )
+                )
+                val frostedBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+                val goldenIconTint = Color(0xFFF7C948)
 
-                    // 1A. Top-Left Round Main App Logo Badge directly before "બગલા પરિવાર" & "જય શ્રી કૃષ્ણ"
-                    val logoDiameter = (maxHeight * 0.234f).coerceAtLeast(42.dp)
-                    val logoStartOffset = (maxWidth * 0.1021f - logoDiameter / 2f).coerceAtLeast(6.dp)
-                    val logoTopOffset = (maxHeight * 0.1690f - logoDiameter / 2f).coerceAtLeast(6.dp)
-
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Round main app logo (clean borderless circular badge)
                     Surface(
                         shape = CircleShape,
                         color = Color.White,
-                        border = BorderStroke(1.8.dp, Color(0xFFD4AF37)),
-                        shadowElevation = 4.dp,
+                        shadowElevation = 3.dp,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = logoStartOffset, top = logoTopOffset)
                             .size(logoDiameter)
                             .testTag("home_banner_app_logo")
                     ) {
-                        Box(
+                        Image(
+                            painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                            contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(2.dp)
                                 .clip(CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
+                            contentScale = ContentScale.Crop
+                        )
                     }
 
-                    // 1B. Top-Right Frosted Glass Light/Dark Mode Circle & Language Switcher Pill
-                    val controlHeight = (maxHeight * 0.168f).coerceAtLeast(32.dp)
-                    val controlsTopOffset = (maxHeight * 0.169f - controlHeight / 2f).coerceAtLeast(8.dp)
-                    val controlsEndOffset = (maxWidth * 0.024f).coerceAtLeast(8.dp)
-                    val controlsGap = (maxWidth * 0.008f).coerceAtLeast(4.dp)
-                    val langPillWidth = (maxWidth * 0.134f).coerceAtLeast(54.dp)
-                    val frostedGlassBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF6B533F).copy(alpha = 0.88f),
-                            Color(0xFF433225).copy(alpha = 0.92f)
+                    // Title & Greeting
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = if (isGu) "બગલા પરિવાર" else "Bagla Parivar",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                shadow = heroTextShadow
+                            ),
+                            color = Color(0xFFF9D464),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    )
-                    val frostedBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
-                    val goldenIconTint = Color(0xFFF7C948)
+                        Text(
+                            text = if (isGu) "જય શ્રી કૃષ્ણ, $greetingUserName"
+                            else "Jai Shree Krishna, $greetingUserName",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                shadow = heroTextShadow
+                            ),
+                            color = Color.White.copy(alpha = 0.96f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
+                    // Top-Right Light/Dark Mode Circle & Language Switcher Pill
                     Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = controlsTopOffset, end = controlsEndOffset),
-                        horizontalArrangement = Arrangement.spacedBy(controlsGap),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = Color.Transparent,
                             border = frostedBorder,
-                            shadowElevation = 2.dp,
                             modifier = Modifier
                                 .size(controlHeight)
                                 .clip(CircleShape)
@@ -457,7 +519,7 @@ fun HomeScreen(
                                     imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                     contentDescription = if (isGu) "લાઈટ / ડાર્ક મોડ બદલો" else "Toggle Light or Dark Mode",
                                     tint = goldenIconTint,
-                                    modifier = Modifier.size((controlHeight * 0.54f).coerceAtLeast(16.dp))
+                                    modifier = Modifier.size((controlHeight * 0.52f).coerceAtLeast(16.dp))
                                 )
                             }
                         }
@@ -466,27 +528,23 @@ fun HomeScreen(
                             shape = RoundedCornerShape(50),
                             color = Color.Transparent,
                             border = frostedBorder,
-                            shadowElevation = 2.dp,
                             modifier = Modifier
                                 .height(controlHeight)
-                                .width(langPillWidth)
                                 .clip(RoundedCornerShape(50))
                                 .background(frostedGlassBrush)
                                 .clickable(onClick = onToggleLanguage)
                                 .testTag("language_toggle_chip")
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Translate,
                                     contentDescription = if (isGu) "ભાષા બદલો" else "Switch Language",
                                     tint = goldenIconTint,
-                                    modifier = Modifier.size((controlHeight * 0.48f).coerceAtLeast(14.dp))
+                                    modifier = Modifier.size((controlHeight * 0.46f).coerceAtLeast(14.dp))
                                 )
                                 Text(
                                     text = if (isGu) "EN" else "ગુ",
@@ -502,6 +560,53 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                // 1B. Bottom Heritage Motto & Live Date Typography
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "✦  वसुधैव कुटुम्बकम्  ✦",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = heroTextShadow
+                        ),
+                        color = Color(0xFFF9D464),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = heroDateLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            shadow = heroTextShadow
+                        ),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
+                        else "One Family – One Identity – One Digital Heritage",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            shadow = heroTextShadow
+                        ),
+                        color = Color.White.copy(alpha = 0.90f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
@@ -512,6 +617,7 @@ fun HomeScreen(
                 onValueChange = { universalQuery = it },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .testTag("home_universal_search"),
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
@@ -535,7 +641,9 @@ fun HomeScreen(
         if (trimmedQuery.isNotEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
@@ -689,7 +797,9 @@ fun HomeScreen(
             item {
                 val rel = updateResult.latestRelease
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                 ) {
@@ -746,7 +856,10 @@ fun HomeScreen(
         // 3 & 4. Uniform 6 Top Action & KPI Stat Cards (3x2 Equal-Size Grid)
         item {
             val uniformCardHeight = 86.dp
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 // Row 1: Sarthi AI (Green + 3-Star Sparkle) & ઈમરજન્સી SOS (Red)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -913,6 +1026,7 @@ fun HomeScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
                     .clickable { onOpenEcosystemHub(EcosystemHubType.FAMILY_PRIDE) }
                     .testTag("home_family_pride_card"),
                 shape = RoundedCornerShape(18.dp),
@@ -958,14 +1072,15 @@ fun HomeScreen(
 
         // 6. Exact 9-Item BAGLA PARIVAR Digital Services Grid (Clean 3x3 Order)
         item {
-            Text(
-                text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                    text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // Row 1: 1. ડિજિટલ ID, 2. એપ નિર્માતા, 3. સૂચના
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1040,12 +1155,15 @@ fun HomeScreen(
                 }
             }
         }
+        }
 
         // 7. Upcoming Events & Birthdays/Anniversaries (Shown only when items exist — no bottom empty state box)
         if (events.isNotEmpty() || upcomingCelebrations.isNotEmpty()) {
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1064,6 +1182,7 @@ fun HomeScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .clickable { onNavigateToEvents() },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -1145,7 +1264,9 @@ fun HomeScreen(
                     else -> if (isGu) "${cel.daysRemaining} દિવસ" else "${cel.daysRemaining}d"
                 }
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
@@ -1377,3 +1498,25 @@ private fun EcosystemActionTile(
         }
     }
 }
+
+private fun formatHomeHeroDate(isGu: Boolean): String {
+    val now = Calendar.getInstance()
+    if (!isGu) {
+        return SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.ENGLISH).format(Date(now.timeInMillis))
+    }
+    val guDays = arrayOf("રવિવાર", "સોમવાર", "મંગળવાર", "બુધવાર", "ગુરુવાર", "શુક્રવાર", "શનિવાર")
+    val guMonths = arrayOf(
+        "જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન",
+        "જુલાઈ", "ઓગસ્ટ", "સપ્ટેમ્બર", "ઓક્ટોબર", "નવેમ્બર", "ડિસેમ્બર"
+    )
+    val dayName = guDays[(now.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+    val monthName = guMonths[now.get(Calendar.MONTH).coerceIn(0, 11)]
+    val rawDate = "$dayName, ${now.get(Calendar.DAY_OF_MONTH)} $monthName ${now.get(Calendar.YEAR)}"
+    val guDigits = charArrayOf('૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯')
+    return buildString(rawDate.length) {
+        for (ch in rawDate) {
+            if (ch in '0'..'9') append(guDigits[ch - '0']) else append(ch)
+        }
+    }
+}
+

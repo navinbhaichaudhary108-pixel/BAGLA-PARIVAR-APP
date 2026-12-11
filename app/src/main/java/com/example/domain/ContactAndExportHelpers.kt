@@ -420,9 +420,135 @@ object ContactAndExportHelpers {
     }
 
     /**
+     * Four Signature Card Themes applied consistently across both Front & Back sides
+     * in Compose preview as well as exported PDF and PNG cards.
+     */
+    enum class DigitalIdCardTheme(
+        val nameGu: String,
+        val nameEn: String,
+        val headerStartArgb: Int,
+        val headerEndArgb: Int,
+        val cardBgStartArgb: Int,
+        val cardBgEndArgb: Int,
+        val outerBorderArgb: Int,
+        val innerBorderArgb: Int,
+        val headerTitleArgb: Int,
+        val headerSubtitleArgb: Int,
+        val pillBgArgb: Int,
+        val pillTextArgb: Int,
+        val primaryInkArgb: Int,
+        val labelInkArgb: Int,
+        val accentInkArgb: Int,
+        val isDarkSurface: Boolean
+    ) {
+        ROYAL_CREAM_MAROON(
+            nameGu = "શાહી ક્રીમ અને મરૂન",
+            nameEn = "Royal Cream & Maroon",
+            headerStartArgb = 0xFF34080F.toInt(),
+            headerEndArgb = 0xFF5A101E.toInt(),
+            cardBgStartArgb = 0xFFFFFDF8.toInt(),
+            cardBgEndArgb = 0xFFF8ECD6.toInt(),
+            outerBorderArgb = 0xFFC59B27.toInt(),
+            innerBorderArgb = 0xFFE8C868.toInt(),
+            headerTitleArgb = 0xFFF8E09B.toInt(),
+            headerSubtitleArgb = 0xFFFFF7E6.toInt(),
+            pillBgArgb = 0xFFE8C868.toInt(),
+            pillTextArgb = 0xFF34080F.toInt(),
+            primaryInkArgb = 0xFF231215.toInt(),
+            labelInkArgb = 0xFF6E4E54.toInt(),
+            accentInkArgb = 0xFF4A0E17.toInt(),
+            isDarkSurface = false
+        ),
+        ROYAL_MAROON_GOLD(
+            nameGu = "રોયલ મરૂન ગોલ્ડ એડિશન",
+            nameEn = "Royal Maroon Gold Edition",
+            headerStartArgb = 0xFF27040A.toInt(),
+            headerEndArgb = 0xFF4A0E17.toInt(),
+            cardBgStartArgb = 0xFF4A0E17.toInt(),
+            cardBgEndArgb = 0xFF2C060C.toInt(),
+            outerBorderArgb = 0xFFD4AF37.toInt(),
+            innerBorderArgb = 0xFFF4DB88.toInt(),
+            headerTitleArgb = 0xFFFCE49C.toInt(),
+            headerSubtitleArgb = 0xFFF7E8C8.toInt(),
+            pillBgArgb = 0xFFE8C868.toInt(),
+            pillTextArgb = 0xFF27040A.toInt(),
+            primaryInkArgb = 0xFFFFFBF2.toInt(),
+            labelInkArgb = 0xFFE8CB80.toInt(),
+            accentInkArgb = 0xFFF4DB88.toInt(),
+            isDarkSurface = true
+        ),
+        CLASSIC_SILVER_WHITE(
+            nameGu = "ક્લાસિક સિલ્વર-વ્હાઇટ",
+            nameEn = "Classic Silver-White",
+            headerStartArgb = 0xFF1E293B.toInt(),
+            headerEndArgb = 0xFF334155.toInt(),
+            cardBgStartArgb = 0xFFFFFFFF.toInt(),
+            cardBgEndArgb = 0xFFF1F5F9.toInt(),
+            outerBorderArgb = 0xFF94A3B8.toInt(),
+            innerBorderArgb = 0xFFCBD5E1.toInt(),
+            headerTitleArgb = 0xFFFFFFFF.toInt(),
+            headerSubtitleArgb = 0xFFE2E8F0.toInt(),
+            pillBgArgb = 0xFFE2E8F0.toInt(),
+            pillTextArgb = 0xFF0F172A.toInt(),
+            primaryInkArgb = 0xFF0F172A.toInt(),
+            labelInkArgb = 0xFF475569.toInt(),
+            accentInkArgb = 0xFF1E293B.toInt(),
+            isDarkSurface = false
+        ),
+        NATURE_LOVER(
+            nameGu = "પ્રકૃતિ પ્રેમી",
+            nameEn = "Nature Lover",
+            headerStartArgb = 0xFF0C3321.toInt(),
+            headerEndArgb = 0xFF1B5E3C.toInt(),
+            cardBgStartArgb = 0xFFF6FBF7.toInt(),
+            cardBgEndArgb = 0xFFE5F3EA.toInt(),
+            outerBorderArgb = 0xFF2E7D54.toInt(),
+            innerBorderArgb = 0xFFC59B27.toInt(),
+            headerTitleArgb = 0xFFF9E29A.toInt(),
+            headerSubtitleArgb = 0xFFE6F6EC.toInt(),
+            pillBgArgb = 0xFFE8C868.toInt(),
+            pillTextArgb = 0xFF0C3321.toInt(),
+            primaryInkArgb = 0xFF102A1E.toInt(),
+            labelInkArgb = 0xFF3C6250.toInt(),
+            accentInkArgb = 0xFF14532D.toInt(),
+            isDarkSurface = false
+        );
+
+        fun displayName(language: AppLanguage): String =
+            if (language == AppLanguage.GUJARATI) nameGu else nameEn
+    }
+
+    /**
+     * Resolves a concise member short name for display below the Double Golden Ring photo
+     * (e.g., "ગોવદાભાઈ પટેલ"), preserving Gujarati text when available.
+     */
+    fun resolveIdCardShortName(member: FamilyMember, language: AppLanguage): String {
+        val raw = member.nickname.trim().ifBlank { member.displayName(language).trim() }
+        if (raw.isBlank()) return if (language == AppLanguage.GUJARATI) "સભ્ય" else "Member"
+        val cleaned = raw
+            .removePrefix("સ્વ.")
+            .removePrefix("સ્વ ")
+            .removePrefix("Late.")
+            .removePrefix("Late ")
+            .trim()
+        val parts = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        return when {
+            parts.size <= 2 -> cleaned
+            else -> "${parts.first()} ${parts.last()}"
+        }
+    }
+
+    private fun toGujaratiDigitsInternal(value: Int): String {
+        val digits = charArrayOf('૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯')
+        return value.toString().map { ch ->
+            if (ch in '0'..'9') digits[ch - '0'] else ch
+        }.joinToString("")
+    }
+
+    /**
      * Exports a high-resolution crisp PNG image (1200x760) of the Digital Family ID Card
-     * for WhatsApp sharing or saving, keeping the privacy-safe QR payload intact and
-     * matching the exact smart-card proportions of both PDF sides.
+     * for WhatsApp sharing or saving, applying the selected Signature Card Theme and
+     * matching the exact Front/Back layout of both PDF sides.
      */
     fun exportDigitalIdCardPng(
         context: Context,
@@ -430,7 +556,9 @@ object ContactAndExportHelpers {
         spouseName: String,
         language: AppLanguage,
         preferWhatsApp: Boolean = false,
-        memberCodeOverride: String = ""
+        memberCodeOverride: String = "",
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
+        renderBackSide: Boolean = false
     ): Result<File> = runCatching {
         val width = 1200
         val height = 760
@@ -438,19 +566,33 @@ object ContactAndExportHelpers {
             ?: MemberIdGenerator.resolveDisplayCode(member)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        drawDigitalIdCardFrontToCanvas(
-            context = context,
-            canvas = canvas,
-            width = width.toFloat(),
-            height = height.toFloat(),
-            member = member,
-            memberCode = resolvedCode,
-            spouseName = spouseName,
-            language = language
-        )
+        if (renderBackSide) {
+            drawDigitalIdCardBackToCanvas(
+                context = context,
+                canvas = canvas,
+                width = width.toFloat(),
+                height = height.toFloat(),
+                member = member,
+                memberCode = resolvedCode,
+                language = language,
+                theme = theme
+            )
+        } else {
+            drawDigitalIdCardFrontToCanvas(
+                context = context,
+                canvas = canvas,
+                width = width.toFloat(),
+                height = height.toFloat(),
+                member = member,
+                memberCode = resolvedCode,
+                language = language,
+                theme = theme
+            )
+        }
 
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val outFile = File(outDir, "BaglaParivar_ID_${resolvedCode}.png")
+        val sideSuffix = if (renderBackSide) "Back" else "Front"
+        val outFile = File(outDir, "BaglaParivar_ID_${resolvedCode}_${sideSuffix}.png")
         FileOutputStream(outFile).use { fos ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
@@ -467,14 +609,16 @@ object ContactAndExportHelpers {
 
     /**
      * Exports a printable two-sided (Front + Back) Digital Family ID Card PDF with
-     * strictly identical pixel dimensions (600x380, exact 0.5x scale of 1200x760) on both pages.
+     * strictly identical pixel dimensions (600x380, exact 0.5x scale of 1200x760) on both pages
+     * and the selected Signature Card Theme applied consistently to both sides.
      */
     fun exportDigitalIdCardPdf(
         context: Context,
         member: FamilyMember,
         language: AppLanguage,
         spouseName: String = "",
-        memberCodeOverride: String = ""
+        memberCodeOverride: String = "",
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ): Result<File> = runCatching {
         val pdf = PdfDocument()
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
@@ -491,8 +635,8 @@ object ContactAndExportHelpers {
             height = 760f,
             member = member,
             memberCode = resolvedCode,
-            spouseName = spouseName,
-            language = language
+            language = language,
+            theme = theme
         )
         page1.canvas.restore()
         pdf.finishPage(page1)
@@ -507,9 +651,9 @@ object ContactAndExportHelpers {
             width = 1200f,
             height = 760f,
             member = member,
-            spouseName = spouseName,
             memberCode = resolvedCode,
-            language = language
+            language = language,
+            theme = theme
         )
         page2.canvas.restore()
         pdf.finishPage(page2)
@@ -528,38 +672,49 @@ object ContactAndExportHelpers {
         canvas: Canvas,
         width: Float,
         height: Float,
-        headerTitle: String,
-        headerSubtitle: String,
-        memberCode: String
+        headerLine1: String,
+        headerLine2: String,
+        headerLine3: String?,
+        memberCode: String,
+        theme: DigitalIdCardTheme
     ) {
         val cornerRadius = 36f
-        val headerHeight = 164f
+        val headerHeight = 178f
 
-        // 1. Warm ivory cream rounded card surface
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 251, 244) }
+        // 1. Themed gradient card body surface
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width, height,
+                theme.cardBgStartArgb,
+                theme.cardBgEndArgb,
+                Shader.TileMode.CLAMP
+            )
+        }
         val cardRect = RectF(0f, 0f, width, height)
         canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, bgPaint)
 
-        // 2. Subtle centered Bagla Parivar Banyan Tree emblem watermark in cream body
+        // 2. Subtle centered Bagla Parivar emblem watermark in card body
         runCatching {
             val watermarkBmp = BitmapFactory.decodeResource(context.resources, com.example.R.drawable.img_bagla_family_emblem)
             if (watermarkBmp != null) {
-                val wmSize = 370f
+                val wmSize = 360f
                 val cx = width * 0.5f
                 val cy = headerHeight + (height - headerHeight) * 0.5f
                 val dst = RectF(cx - wmSize / 2f, cy - wmSize / 2f, cx + wmSize / 2f, cy + wmSize / 2f)
-                val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 22 }
+                val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                    alpha = if (theme.isDarkSurface) 24 else 18
+                }
                 canvas.drawBitmap(watermarkBmp, null, dst, wmPaint)
                 watermarkBmp.recycle()
             }
         }
 
-        // 3. Royal Maroon Gradient Header Bar (IDENTICAL height on Front & Back)
+        // 3. Themed Gradient Header Bar (IDENTICAL height on Front & Back)
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width, 0f,
-                Color.rgb(79, 9, 22),
-                Color.rgb(122, 18, 38),
+                theme.headerStartArgb,
+                theme.headerEndArgb,
                 Shader.TileMode.CLAMP
             )
         }
@@ -572,26 +727,27 @@ object ContactAndExportHelpers {
         }
         canvas.drawPath(headerPath, headerPaint)
 
-        // 4. Metallic Gold Accent Stripe
+        // 4. Metallic Accent Stripe
         val goldBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width, 0f,
-                Color.rgb(212, 175, 55),
-                Color.rgb(245, 214, 128),
+                theme.outerBorderArgb,
+                theme.innerBorderArgb,
                 Shader.TileMode.MIRROR
             )
         }
-        canvas.drawRect(0f, headerHeight, width, headerHeight + 10f, goldBarPaint)
+        canvas.drawRect(0f, headerHeight, width, headerHeight + 8f, goldBarPaint)
 
-        // 5. Circular Header Emblem
-        val logoCx = 82f
+        // 5. Circular Bagla Parivar Logo in Header
+        val logoCx = 86f
         val logoCy = headerHeight / 2f
-        val logoR = 46f
+        val logoR = 50f
+        canvas.drawCircle(logoCx, logoCy, logoR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
         runCatching {
             val emblemBmp = BitmapFactory.decodeResource(context.resources, com.example.R.drawable.img_bagla_family_emblem)
             if (emblemBmp != null) {
                 val save = canvas.save()
-                canvas.clipPath(Path().apply { addCircle(logoCx, logoCy, logoR, Path.Direction.CW) })
+                canvas.clipPath(Path().apply { addCircle(logoCx, logoCy, logoR - 2f, Path.Direction.CW) })
                 canvas.drawBitmap(
                     emblemBmp,
                     null,
@@ -603,53 +759,115 @@ object ContactAndExportHelpers {
             }
         }
         val logoBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(229, 185, 92)
+            color = theme.innerBorderArgb
             style = Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = 4.5f
         }
         canvas.drawCircle(logoCx, logoCy, logoR, logoBorder)
 
-        // 6. Header Title & Motto
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 36f
+        // 6. Header Titles (Front: 3 lines; Back: 2 elegant lines)
+        val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.headerTitleArgb
+            textSize = if (headerLine3 != null) 31f else 40f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val mottoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(246, 217, 147)
-            textSize = 22f
+        val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.headerSubtitleArgb
+            textSize = if (headerLine3 != null) 24f else 31f
+            typeface = Typeface.create(if (headerLine3 != null) Typeface.DEFAULT else Typeface.SERIF, Typeface.BOLD)
+            if (headerLine3 == null) letterSpacing = 0.06f
         }
-        canvas.drawText(headerTitle, 148f, 76f, titlePaint)
-        canvas.drawText(headerSubtitle, 148f, 118f, mottoPaint)
+        if (headerLine3 != null) {
+            val line3Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.headerTitleArgb
+                alpha = 230
+                textSize = 18.5f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                letterSpacing = 0.08f
+            }
+            canvas.drawText(headerLine1, 154f, 64f, line1Paint)
+            canvas.drawText(headerLine2, 154f, 104f, line2Paint)
+            canvas.drawText(headerLine3, 154f, 140f, line3Paint)
+        } else {
+            canvas.drawText(headerLine1, 156f, 80f, line1Paint)
+            canvas.drawText(headerLine2, 156f, 132f, line2Paint)
+        }
 
-        // 7. Personalized Permanent Member ID Pill on Top-Right
+        // 7. Unique Smart Family ID Pill on Top-Right
         val codeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(79, 9, 22)
-            textSize = 25f
+            color = theme.pillTextArgb
+            textSize = 24f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val measuredW = codeTextPaint.measureText(memberCode).coerceAtLeast(180f)
-        val pillW = measuredW + 46f
-        val pillRect = RectF(width - pillW - 38f, 52f, width - 38f, 114f)
-        val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(229, 185, 92) }
+        val pillW = measuredW + 44f
+        val pillRect = RectF(width - pillW - 36f, 58f, width - 36f, 120f)
+        val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.pillBgArgb }
         canvas.drawRoundRect(pillRect, 16f, 16f, pillFill)
-        canvas.drawText(memberCode, pillRect.centerX(), pillRect.centerY() + 9f, codeTextPaint)
+        canvas.drawText(memberCode, pillRect.centerX(), pillRect.centerY() + 8f, codeTextPaint)
     }
 
-    private fun drawDoubleMetallicGoldBorder(canvas: Canvas, width: Float, height: Float) {
+    private fun drawDoubleThemeBorder(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        theme: DigitalIdCardTheme
+    ) {
         val outerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(212, 175, 55)
+            color = theme.outerBorderArgb
             style = Paint.Style.STROKE
             strokeWidth = 7f
         }
         val innerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(229, 185, 92)
+            color = theme.innerBorderArgb
             style = Paint.Style.STROKE
             strokeWidth = 2.5f
         }
         canvas.drawRoundRect(RectF(3.5f, 3.5f, width - 3.5f, height - 3.5f), 34f, 34f, outerBorder)
         canvas.drawRoundRect(RectF(14f, 14f, width - 14f, height - 14f), 26f, 26f, innerBorder)
+    }
+
+    private fun drawWrappedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        startY: Float,
+        maxWidth: Float,
+        lineHeight: Float,
+        maxLines: Int,
+        paint: Paint
+    ): Float {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return startY
+        val lines = mutableListOf<String>()
+        var current = ""
+        for (w in words) {
+            val candidate = if (current.isEmpty()) w else "$current $w"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) lines += current
+                current = w
+                if (lines.size >= maxLines) break
+            }
+        }
+        if (current.isNotEmpty() && lines.size < maxLines) {
+            lines += current
+        }
+        var y = startY
+        lines.forEachIndexed { idx, line ->
+            val clipped = if (idx == maxLines - 1 && paint.measureText(line) > maxWidth) {
+                var s = line
+                while (s.length > 3 && paint.measureText("$s…") > maxWidth) {
+                    s = s.dropLast(1)
+                }
+                "$s…"
+            } else line
+            canvas.drawText(clipped, x, y, paint)
+            y += lineHeight
+        }
+        return y
     }
 
     private fun drawDigitalIdCardFrontToCanvas(
@@ -659,28 +877,44 @@ object ContactAndExportHelpers {
         height: Float,
         member: FamilyMember,
         memberCode: String,
-        spouseName: String,
-        language: AppLanguage
+        language: AppLanguage,
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
         val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "—"
+        val notRecorded = "નોંધાયેલ નથી"
 
+        // 1. Header: Logo + બગલા પરિવાર – BAGLA PARIVAR + ડિજિટલ પરિવાર ઓળખપત્ર + DIGITAL FAMILY IDENTITY CARD + Smart ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerTitle = "બગલા પરિવાર • BAGLA PARIVAR",
-            headerSubtitle = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
-            memberCode = memberCode
+            headerLine1 = "બગલા પરિવાર – BAGLA PARIVAR",
+            headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
+            headerLine3 = "DIGITAL FAMILY IDENTITY CARD",
+            memberCode = memberCode,
+            theme = theme
         )
 
-        // Circular Member Avatar (No camera edit icon in print/PNG export!)
-        val avatarCx = 148f
-        val avatarCy = 310f
-        val avatarR = 92f
-        val emeraldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(4, 120, 87) }
-        canvas.drawCircle(avatarCx, avatarCy, avatarR, emeraldPaint)
+        // 2. Left Column: Double Golden Ring Member Photograph + Short Name underneath (NO "ચકાસાયેલ સભ્ય")
+        val avatarCx = 178f
+        val avatarCy = 398f
+        val avatarR = 112f
+
+        // Outer Metallic Gold Ring + Ivory Gap + Inner Bright Gold Ring
+        canvas.drawCircle(avatarCx, avatarCy, avatarR + 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(197, 155, 39)
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+        })
+        canvas.drawCircle(avatarCx, avatarCy, avatarR + 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(232, 200, 104)
+            style = Paint.Style.STROKE
+            strokeWidth = 4.5f
+        })
+        canvas.drawCircle(avatarCx, avatarCy, avatarR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(251, 240, 217)
+        })
 
         var drewPhoto = false
         if (member.profilePhotoUri.isNotBlank()) {
@@ -689,8 +923,7 @@ object ContactAndExportHelpers {
                     val rawBmp = BitmapFactory.decodeStream(stream)
                     if (rawBmp != null) {
                         val saveCount = canvas.save()
-                        val clipPath = Path().apply { addCircle(avatarCx, avatarCy, avatarR - 4f, Path.Direction.CW) }
-                        canvas.clipPath(clipPath)
+                        canvas.clipPath(Path().apply { addCircle(avatarCx, avatarCy, avatarR - 2f, Path.Direction.CW) })
                         val side = minOf(rawBmp.width, rawBmp.height)
                         val srcLeft = (rawBmp.width - side) / 2
                         val srcTop = (rawBmp.height - side) / 2
@@ -705,128 +938,97 @@ object ContactAndExportHelpers {
             }
         }
         if (!drewPhoto) {
-            val initials = member.displayName(language)
-                .trim()
-                .split(Regex("\\s+"))
-                .filter { it.isNotBlank() }
-                .take(2)
-                .joinToString("") { it.take(1).uppercase(Locale.getDefault()) }
-                .ifBlank { "BP" }
+            val initial = member.gujaratiName.ifBlank { member.fullName }.trim().firstOrNull()?.uppercase() ?: "B"
             val initPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(255, 248, 220)
-                textSize = 68f
+                color = theme.headerStartArgb
+                textSize = 78f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(initials, avatarCx, avatarCy + 24f, initPaint)
+            canvas.drawText(initial, avatarCx, avatarCy + 26f, initPaint)
         }
-        val avatarBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(212, 175, 55)
-            style = Paint.Style.STROKE
-            strokeWidth = 7f
-        }
-        canvas.drawCircle(avatarCx, avatarCy, avatarR, avatarBorder)
 
-        // Member Name + Branch & Generation
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(35, 20, 22)
-            textSize = 44f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(93, 72, 75)
+        // Member Short Name below Double Golden Ring Photo
+        val shortName = resolveIdCardShortName(member, AppLanguage.GUJARATI)
+        val shortNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
             textSize = 27f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        }
-        canvas.drawText(member.respectfulDisplayName(language).take(32), 274f, 266f, namePaint)
-
-        val branchGenLine = "${member.branchName} • ${if (isGu) "પેઢી" else "Gen"} ${member.generation}"
-        canvas.drawText(branchGenLine.take(44), 274f, 310f, subPaint)
-
-        // Blood Group Pill (clean official display — NO "+ Add" button)
-        val hasBlood = member.bloodGroup.isNotBlank() && !member.bloodGroup.equals("UNKNOWN", ignoreCase = true)
-        val bloodLabel = if (hasBlood) {
-            "🩸 ${member.bloodGroup}"
-        } else {
-            if (isGu) "બ્લડ ગ્રુપ: નોંધાયેલ નથી" else "Blood Group: —"
-        }
-        val bloodTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (hasBlood) Color.WHITE else Color.rgb(93, 72, 75)
-            textSize = 24f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val bloodPillW = (bloodTextPaint.measureText(bloodLabel) + 44f).coerceAtLeast(180f)
-        val bloodBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (hasBlood) Color.rgb(185, 28, 28) else Color.rgb(238, 230, 218)
-        }
-        val bloodRect = RectF(274f, 334f, 274f + bloodPillW, 388f)
-        canvas.drawRoundRect(bloodRect, 16f, 16f, bloodBg)
-        canvas.drawText(bloodLabel, bloodRect.centerX(), bloodRect.centerY() + 9f, bloodTextPaint)
+        canvas.drawText(shortName.take(22), avatarCx, avatarCy + avatarR + 58f, shortNamePaint)
 
-        // Left Info Fields
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(122, 96, 98)
-            textSize = 23f
-        }
-        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(35, 20, 22)
-            textSize = 30f
+        // 3. Right Column: Strict Exact Vertical Order directly below header:
+        //    1. સભ્યનું પૂરું નામ -> 2. પરિવાર શાખા -> 3. પેઢી -> 4. ગામ -> 5. મોબાઈલ નંબર
+        val infoX = 356f
+        val infoMaxW = width - infoX - 48f
+
+        // 1. સભ્યનું પૂરું નામ (Large, bold, prominent Gujarati text)
+        val fullNameText = member.respectfulDisplayName(AppLanguage.GUJARATI)
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 46f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        canvas.drawText(fullNameText.take(28), infoX, 272f, namePaint)
 
-        var y = 472f
-        fun drawField(lbl: String, value: String) {
-            canvas.drawText(lbl, 60f, y, labelPaint)
-            canvas.drawText(value.take(36), 60f, y + 36f, valuePaint)
-            y += 96f
-        }
-
-        drawField(
-            if (isGu) "ગામ / શહેર" else "Village / City",
-            member.primaryLocation().ifBlank { notRecorded }
-        )
-        val emergencyText = member.emergencyContact.ifBlank { member.phone }.ifBlank { notRecorded }
-        drawField(
-            if (isGu) "ઇમરજન્સી સંપર્ક" else "Emergency Contact",
-            emergencyText
-        )
-
-        // Privacy-Safe QR Box on Right
-        val qrBox = RectF(width - 288f, 412f, width - 56f, 672f)
-        val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(212, 175, 55)
-            style = Paint.Style.STROKE
+        // Fine Metallic Accent Divider below Name
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                infoX, 0f, width - 48f, 0f,
+                theme.outerBorderArgb,
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
             strokeWidth = 3f
         }
-        canvas.drawRoundRect(qrBox, 22f, 22f, whitePaint)
-        canvas.drawRoundRect(qrBox, 22f, 22f, borderPaint)
+        canvas.drawLine(infoX, 298f, width - 48f, 298f, dividerPaint)
 
-        val safePayload = buildSafeEmergencyQrPayload(member, memberCode)
-        drawDeterministicQrMatrix(canvas, safePayload, qrBox.left + 22f, qrBox.top + 18f, 188f)
-
-        val qrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(79, 9, 22)
-            textSize = 22f
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.labelInkArgb
+            textSize = 26f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(if (isGu) "સુરક્ષિત QR" else "Safe QR", qrBox.centerX(), qrBox.bottom - 16f, qrLabelPaint)
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 31f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
 
-        // Subtle Footer Line
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(114, 16, 34)
-            textSize = 21f
-        }
-        val footerText = if (spouseName.isNotBlank()) {
-            "BAGLA PARIVAR OFFICIAL DIGITAL ID • ${if (isGu) "જીવનસાથી" else "Spouse"}: $spouseName"
+        val branchValue = member.branchName.trim().ifBlank { notRecorded }
+        val generationValue = if (isGu) {
+            "પેઢી ${toGujaratiDigitsInternal(member.generation.toInt())}"
         } else {
-            "BAGLA PARIVAR OFFICIAL DIGITAL ID • VERIFIED FAMILY MEMBER"
+            "પેઢી ${toGujaratiDigitsInternal(member.generation.toInt())} (Gen ${member.generation})"
         }
-        canvas.drawText(footerText.take(72), 60f, height - 34f, footerPaint)
+        val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
+        val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
 
-        drawDoubleMetallicGoldBorder(canvas, width, height)
+        val rows = listOf(
+            "પરિવાર શાખા:" to branchValue,
+            "પેઢી:" to generationValue,
+            "ગામ:" to villageValue,
+            "મોબાઈલ નંબર:" to mobileValue
+        )
+
+        var rowY = 368f
+        val valueX = infoX + 236f
+        rows.forEach { (lbl, value) ->
+            canvas.drawText(lbl, infoX, rowY, labelPaint)
+            drawWrappedText(
+                canvas = canvas,
+                text = value,
+                x = valueX,
+                startY = rowY,
+                maxWidth = infoMaxW - 236f,
+                lineHeight = 36f,
+                maxLines = 1,
+                paint = valuePaint
+            )
+            rowY += 86f
+        }
+
+        drawDoubleThemeBorder(canvas, width, height, theme)
     }
 
     private fun drawDigitalIdCardBackToCanvas(
@@ -835,127 +1037,100 @@ object ContactAndExportHelpers {
         width: Float,
         height: Float,
         member: FamilyMember,
-        spouseName: String,
         memberCode: String,
-        language: AppLanguage
+        language: AppLanguage,
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
-        val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "—"
+        val notRecorded = "નોંધાયેલ નથી"
 
+        // 1. Header: Logo + બગલા પરિવાર + વસુધૈવ કુટુંબકમ્ ("वसुधैव कुटुम्बकम्") + Smart ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerTitle = if (isGu) "પરિવાર ઓળખ વિગતો • BAGLA PARIVAR" else "FAMILY IDENTITY DETAILS • BAGLA PARIVAR",
-            headerSubtitle = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
-            memberCode = memberCode
+            headerLine1 = "બગલા પરિવાર",
+            headerLine2 = "वसुधैव कुटुम्बकम्",
+            headerLine3 = null,
+            memberCode = memberCode,
+            theme = theme
         )
+
+        // 2. Left Section: ADDRESS DETAILS ("સરનામું" -> 1. કાયમી સરનામું -> 2. હાલનું સરનામું -> 3. પિનકોડ નંબર)
+        val leftX = 56f
+        val addressMaxW = width - 392f
+
+        val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.accentInkArgb
+            textSize = 34f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("સરનામું", leftX, 246f, sectionTitlePaint)
+
+        val sectionLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.outerBorderArgb
+            alpha = 180
+            strokeWidth = 3f
+        }
+        canvas.drawLine(leftX, 264f, leftX + addressMaxW, 264f, sectionLinePaint)
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(122, 96, 98)
+            color = theme.labelInkArgb
             textSize = 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(35, 20, 22)
-            textSize = 31f
+            color = theme.primaryInkArgb
+            textSize = 29f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(212, 175, 55)
-            alpha = 110
-            strokeWidth = 2f
-        }
 
-        // Top Full Address Row across full width
-        val fullAddr = member.address
-            .ifBlank { member.permanentAddress }
-            .ifBlank { member.currentAddress }
-            .ifBlank { notRecorded }
+        val permanentAddr = member.permanentAddress.ifBlank { member.address }.trim().ifBlank { notRecorded }
+        val currentAddr = member.currentAddress.trim().ifBlank { notRecorded }
+        val pinCodeValue = member.pinCode.trim().ifBlank { notRecorded }
 
-        canvas.drawText(if (isGu) "પૂરું સરનામું" else "Full Address", 60f, 240f, labelPaint)
-        canvas.drawText(fullAddr.take(58), 60f, 282f, valuePaint)
-        if (fullAddr.length > 58) {
-            canvas.drawText(fullAddr.drop(58).take(58), 60f, 320f, valuePaint)
-        }
-        canvas.drawLine(60f, 348f, width - 60f, 348f, dividerPaint)
+        var curY = 314f
+        canvas.drawText("૧. કાયમી સરનામું:", leftX, curY, labelPaint)
+        curY = drawWrappedText(canvas, permanentAddr, leftX, curY + 36f, addressMaxW, 36f, 2, valuePaint) + 22f
 
-        // 2-Column Grid for Date of Birth & Spouse
-        val col1X = 60f
-        val col2X = 500f
-        canvas.drawText(if (isGu) "જન્મ તારીખ" else "Date of Birth", col1X, 404f, labelPaint)
-        canvas.drawText(member.birthDate.ifBlank { notRecorded }, col1X, 446f, valuePaint)
+        canvas.drawText("૨. હાલનું સરનામું:", leftX, curY, labelPaint)
+        curY = drawWrappedText(canvas, currentAddr, leftX, curY + 36f, addressMaxW, 36f, 2, valuePaint) + 22f
 
-        canvas.drawText(if (isGu) "જીવનસાથી" else "Spouse", col2X, 404f, labelPaint)
-        canvas.drawText(spouseName.ifBlank { notRecorded }.take(24), col2X, 446f, valuePaint)
+        canvas.drawText("૩. પિનકોડ નંબર:", leftX, curY, labelPaint)
+        drawWrappedText(canvas, pinCodeValue, leftX + 216f, curY, addressMaxW - 216f, 36f, 1, valuePaint)
 
-        // Emergency Contact on Bottom-Left
-        val emergencyDisplay = member.emergencyContact.ifBlank { member.phone }.ifBlank { notRecorded }
-        canvas.drawText(if (isGu) "ઇમરજન્સી સંપર્ક" else "Emergency Contact", col1X, 534f, labelPaint)
-        canvas.drawText(emergencyDisplay.take(36), col1X, 576f, valuePaint)
-
-        val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(114, 16, 34)
-            textSize = 21f
-        }
-        canvas.drawText(
-            if (isGu) "આ કાર્ડ બગલા પરિવારના સભ્યની સત્તાવાર ડિજિટલ ઓળખ છે." else "Official digital identity of a Bagla Parivar family member.",
-            col1X,
-            height - 46f,
-            notePaint
-        )
-
-        // Official Circular Golden "BAGLA PARIVAR અધિકૃત મોહર" Seal at Bottom-Right
-        val sealCx = width - 178f
-        val sealCy = height - 166f
-        val sealBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(38, 212, 175, 55) }
-        val sealOuterStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(212, 175, 55)
+        // 3. Right Section: Crisp High-Contrast QR Code + Unique Family ID (No overlap with address)
+        val qrBoxSize = 266f
+        val qrLeft = width - qrBoxSize - 56f
+        val qrTop = 262f
+        val qrBox = RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize)
+        canvas.drawRoundRect(qrBox, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawRoundRect(qrBox, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.outerBorderArgb
             style = Paint.Style.STROKE
-            strokeWidth = 6f
-        }
-        val sealInnerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(114, 16, 34)
-            alpha = 175
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
-        canvas.drawCircle(sealCx, sealCy, 108f, sealBg)
-        canvas.drawCircle(sealCx, sealCy, 108f, sealOuterStroke)
-        canvas.drawCircle(sealCx, sealCy, 92f, sealInnerStroke)
+            strokeWidth = 4.5f
+        })
 
-        runCatching {
-            val sealLogo = BitmapFactory.decodeResource(context.resources, com.example.R.drawable.img_bagla_family_emblem)
-            if (sealLogo != null) {
-                val r = 34f
-                val save = canvas.save()
-                canvas.clipPath(Path().apply { addCircle(sealCx, sealCy - 30f, r, Path.Direction.CW) })
-                canvas.drawBitmap(
-                    sealLogo,
-                    null,
-                    RectF(sealCx - r, sealCy - 30f - r, sealCx + r, sealCy - 30f + r),
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                )
-                canvas.restoreToCount(save)
-                sealLogo.recycle()
-            }
-        }
-        val sealTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(114, 16, 34)
-            textSize = 18f
+        val safePayload = buildSafeEmergencyQrPayload(member, memberCode)
+        drawDeterministicQrMatrix(canvas, safePayload, qrBox.left + 24f, qrBox.top + 24f, qrBoxSize - 48f)
+
+        val qrIdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.accentInkArgb
+            textSize = 23f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val sealSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(176, 134, 24)
-            textSize = 17f
+        canvas.drawText(memberCode, qrBox.centerX(), qrBox.bottom + 42f, qrIdPaint)
+
+        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.labelInkArgb
+            textSize = 20f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("BAGLA PARIVAR", sealCx, sealCy + 34f, sealTitlePaint)
-        canvas.drawText(if (isGu) "અધિકૃત મોહર" else "OFFICIAL SEAL", sealCx, sealCy + 60f, sealSubPaint)
+        canvas.drawText("પ્રોફાઈલ QR કોડ", qrBox.centerX(), qrBox.bottom + 74f, qrCaptionPaint)
 
-        drawDoubleMetallicGoldBorder(canvas, width, height)
+        drawDoubleThemeBorder(canvas, width, height, theme)
     }
 
     private fun drawDeterministicQrMatrix(

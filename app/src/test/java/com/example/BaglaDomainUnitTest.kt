@@ -798,7 +798,35 @@ class BaglaDomainUnitTest {
         )
         assertFalse(noApkInfo.hasDirectApk)
     }
+
+    @Test
+    fun digitalIdCardFourThemesAndShortName_workCorrectly() {
+        val themes = com.example.domain.ContactAndExportHelpers.DigitalIdCardTheme.entries
+        assertEquals(4, themes.size)
+        assertEquals("શાહી ક્રીમ અને મરૂન", themes[0].nameGu)
+        assertEquals("રોયલ મરૂન ગોલ્ડ એડિશન", themes[1].nameGu)
+        assertEquals("ક્લાસિક સિલ્વર-વ્હાઇટ", themes[2].nameGu)
+        assertEquals("પ્રકૃતિ પ્રેમી", themes[3].nameGu)
+
+        val member = FamilyMember(
+            id = "m_govda",
+            fullName = "Govdabhai Kalubhai Patel",
+            gujaratiName = "સ્વ. ગોવદાભાઈ કાળુભાઈ પટેલ",
+            branchName = "ગોવદાભાઈ શાખા",
+            generation = 1L,
+            village = "રાણેસરી",
+            phone = "9876543210",
+            permanentAddress = "રાણેસરી, તા. વડગામ",
+            currentAddress = "પાલનપુર",
+            pinCode = "385410"
+        )
+        assertEquals(
+            "ગોવદાભાઈ પટેલ",
+            com.example.domain.ContactAndExportHelpers.resolveIdCardShortName(member, AppLanguage.GUJARATI)
+        )
+    }
 }
+
 
 
 

@@ -314,6 +314,13 @@ fun CompleteIdDetailsModal(
     }
 
     var photoUri by remember(member.id) { mutableStateOf(member.profilePhotoUri) }
+    var phoneNumber by remember(member.id) { mutableStateOf(member.phone.ifBlank { member.whatsappNumber }) }
+    var villageName by remember(member.id) { mutableStateOf(member.village) }
+    var permanentAddress by remember(member.id) {
+        mutableStateOf(member.permanentAddress.ifBlank { member.address })
+    }
+    var currentAddress by remember(member.id) { mutableStateOf(member.currentAddress) }
+    var pinCode by remember(member.id) { mutableStateOf(member.pinCode) }
     var bloodGroup by remember(member.id) {
         mutableStateOf(
             member.bloodGroup.takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) }.orEmpty()
@@ -322,11 +329,6 @@ fun CompleteIdDetailsModal(
     var emergencyName by remember(member.id) { mutableStateOf(parsedEmergency.first) }
     var emergencyPhone by remember(member.id) { mutableStateOf(parsedEmergency.second) }
     var birthDate by remember(member.id) { mutableStateOf(member.birthDate) }
-    var fullAddress by remember(member.id) {
-        mutableStateOf(
-            member.address.ifBlank { member.permanentAddress }.ifBlank { member.currentAddress }
-        )
-    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -362,7 +364,7 @@ fun CompleteIdDetailsModal(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // 1. Photo upload row
                 Row(
@@ -395,7 +397,58 @@ fun CompleteIdDetailsModal(
                     }
                 }
 
-                // 2. Blood Group chips
+                // 2. Front Card Core Fields: Village & Mobile Number
+                OutlinedTextField(
+                    value = villageName,
+                    onValueChange = { villageName = it },
+                    label = { Text(if (isGu) "ગામ (મૂળ વતન)" else "Native Village") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_village")
+                )
+                OutlinedTextField(
+                    value = phoneNumber,
+                    onValueChange = { phoneNumber = it },
+                    label = { Text(if (isGu) "મોબાઈલ નંબર" else "Mobile Number") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_phone")
+                )
+
+                // 3. Back Card Address Fields: Permanent Address, Current Address, PIN Code
+                OutlinedTextField(
+                    value = permanentAddress,
+                    onValueChange = { permanentAddress = it },
+                    label = { Text(if (isGu) "કાયમી સરનામું" else "Permanent Address") },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_permanent_address")
+                )
+                OutlinedTextField(
+                    value = currentAddress,
+                    onValueChange = { currentAddress = it },
+                    label = { Text(if (isGu) "હાલનું સરનામું" else "Current Address") },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_current_address")
+                )
+                OutlinedTextField(
+                    value = pinCode,
+                    onValueChange = { pinCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text(if (isGu) "પિનકોડ નંબર (૬ અંક)" else "Postal PIN Code (6 digits)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_pincode")
+                )
+
+                // 4. Blood Group chips
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = if (isGu) "બ્લડ ગ્રુપ પસંદ કરો" else "Select Blood Group",
@@ -416,7 +469,7 @@ fun CompleteIdDetailsModal(
                     }
                 }
 
-                // 3. Emergency Contact Name & Phone
+                // 5. Emergency Contact & Date of Birth
                 OutlinedTextField(
                     value = emergencyName,
                     onValueChange = { emergencyName = it },
@@ -435,8 +488,6 @@ fun CompleteIdDetailsModal(
                         .fillMaxWidth()
                         .testTag("complete_id_emergency_phone")
                 )
-
-                // 4. Date of Birth
                 OutlinedTextField(
                     value = birthDate,
                     onValueChange = { birthDate = it },
@@ -446,18 +497,6 @@ fun CompleteIdDetailsModal(
                         .fillMaxWidth()
                         .testTag("complete_id_dob")
                 )
-
-                // 5. Full Address
-                OutlinedTextField(
-                    value = fullAddress,
-                    onValueChange = { fullAddress = it },
-                    label = { Text(if (isGu) "પૂરું સરનામું" else "Full Address") },
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("complete_id_address")
-                )
             }
         },
         confirmButton = {
@@ -466,14 +505,19 @@ fun CompleteIdDetailsModal(
                     val combinedEmergency = listOf(emergencyName.trim(), emergencyPhone.trim())
                         .filter { it.isNotBlank() }
                         .joinToString(" - ")
-                    val trimmedAddr = fullAddress.trim()
+                    val trimmedPermanent = permanentAddress.trim()
+                    val trimmedCurrent = currentAddress.trim()
                     val updated = member.copy(
                         profilePhotoUri = photoUri.trim(),
+                        phone = phoneNumber.trim(),
+                        village = villageName.trim(),
+                        permanentAddress = trimmedPermanent,
+                        currentAddress = trimmedCurrent,
+                        address = trimmedPermanent.ifBlank { trimmedCurrent },
+                        pinCode = pinCode.trim(),
                         bloodGroup = bloodGroup.ifBlank { "UNKNOWN" },
                         emergencyContact = combinedEmergency,
-                        birthDate = birthDate.trim(),
-                        address = trimmedAddr,
-                        permanentAddress = if (member.permanentAddress.isBlank()) trimmedAddr else member.permanentAddress
+                        birthDate = birthDate.trim()
                     )
                     onSave(updated)
                 },

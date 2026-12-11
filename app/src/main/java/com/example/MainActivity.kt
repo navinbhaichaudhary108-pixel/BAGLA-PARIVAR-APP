@@ -813,6 +813,11 @@ private fun BaglaAppScaffold(
                     members = members,
                     initialMemberId = digitalIdMemberId,
                     onSaveMember = { updated -> onSaveMember(updated) {} },
+                    onOpenMemberProfile = { targetMemberId ->
+                        showDigitalIdOverlay = false
+                        digitalIdMemberId = null
+                        activeMemberProfileId = targetMemberId
+                    },
                     onBack = {
                         showDigitalIdOverlay = false
                         digitalIdMemberId = null
