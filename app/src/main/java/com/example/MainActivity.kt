@@ -377,6 +377,7 @@ private fun LocalBaglaApp(
     val vyavaharEntries by localViewModel.vyavaharEntries.collectAsStateWithLifecycle()
     val branches by localViewModel.allBranches.collectAsStateWithLifecycle()
     val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
+    val idGenerationHistory by localViewModel.idGenerationHistory.collectAsStateWithLifecycle()
 
     BaglaAppScaffold(
         language = language,
@@ -442,7 +443,8 @@ private fun LocalBaglaApp(
         onDeleteRelease = { _ -> localViewModel.showCloudSyncRequiredMessage() },
         onRecordBuild = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
         onApproveMember = { id, status -> localViewModel.approveMember(id, status) },
-        onSignOut = onOpenGoogleSignIn
+        onSignOut = onOpenGoogleSignIn,
+        idGenerationHistory = idGenerationHistory
     )
 }
 
@@ -527,6 +529,7 @@ private fun AuthenticatedBaglaApp(
     val updateResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
     val updateDismissed by viewModel.updateDismissed.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val idGenerationHistory by viewModel.idGenerationHistory.collectAsStateWithLifecycle()
 
     // Apply cloud-synced UI preferences when loaded on a new/reinstalled device
     val cloudProfile = (userProfileState as? UiState.Success)?.data
@@ -670,7 +673,8 @@ private fun AuthenticatedBaglaApp(
         },
         onTriggerGlobalSyncCheck = { viewModel.triggerGlobalAutoSyncMigration() },
         forceSyncResult = forceSyncResult,
-        onDismissForceSyncResult = { viewModel.dismissForceSyncResult() }
+        onDismissForceSyncResult = { viewModel.dismissForceSyncResult() },
+        idGenerationHistory = idGenerationHistory
     )
 }
 
@@ -749,7 +753,8 @@ private fun BaglaAppScaffold(
     onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
     onTriggerGlobalSyncCheck: () -> Unit = {},
     forceSyncResult: ForceSyncResult? = null,
-    onDismissForceSyncResult: () -> Unit = {}
+    onDismissForceSyncResult: () -> Unit = {},
+    idGenerationHistory: List<com.example.domain.IdGenerationHistoryEntry> = emptyList()
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -821,7 +826,8 @@ private fun BaglaAppScaffold(
                     onBack = {
                         showDigitalIdOverlay = false
                         digitalIdMemberId = null
-                    }
+                    },
+                    familyProfiles = familyProfiles
                 )
             }
         }
@@ -865,7 +871,8 @@ private fun BaglaAppScaffold(
                 onSave = { updated ->
                     editingMemberFromProfile = null
                     onSaveMember(updated) {}
-                }
+                },
+                familyProfiles = familyProfiles
             )
         }
         return
@@ -1403,7 +1410,8 @@ private fun BaglaAppScaffold(
                     onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
                     onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
                     forceSyncResult = forceSyncResult,
-                    onDismissForceSyncResult = onDismissForceSyncResult
+                    onDismissForceSyncResult = onDismissForceSyncResult,
+                    idGenerationHistory = idGenerationHistory
                 )
             }
         }
@@ -1418,7 +1426,8 @@ private fun BaglaAppScaffold(
             onSave = { newMember ->
                 showAddMemberFromHome = false
                 onSaveMember(newMember) {}
-            }
+            },
+            familyProfiles = familyProfiles
         )
     }
 }

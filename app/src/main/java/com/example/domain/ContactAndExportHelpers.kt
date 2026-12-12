@@ -314,13 +314,18 @@ object ContactAndExportHelpers {
      */
     fun buildSafeEmergencyQrPayload(
         member: FamilyMember,
-        memberCodeOverride: String = ""
+        memberCodeOverride: String = "",
+        familyCodeOverride: String = ""
     ): String {
         val code = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
+        val famCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
+            ?: member.familyCode.takeIf { BaglaIdSystem.isValidFamilyId(it) }
+            ?: "BF-0001"
         return buildString {
             appendLine("BAGLA PARIVAR DIGITAL ID")
-            appendLine("ID: $code")
+            appendLine("Family ID: $famCode")
+            appendLine("Member ID: $code")
             appendLine("Name: ${member.fullName}")
             if (member.gujaratiName.isNotBlank()) appendLine("નામ: ${member.gujaratiName}")
             appendLine("Branch: ${member.branchName}")
@@ -558,12 +563,15 @@ object ContactAndExportHelpers {
         preferWhatsApp: Boolean = false,
         memberCodeOverride: String = "",
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
-        renderBackSide: Boolean = false
+        renderBackSide: Boolean = false,
+        familyCodeOverride: String = ""
     ): Result<File> = runCatching {
         val width = 1200
         val height = 760
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
+        val resolvedFamilyCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
+            ?: BaglaIdSystem.resolveFamilyCodeForMember(member)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         if (renderBackSide) {
@@ -574,6 +582,7 @@ object ContactAndExportHelpers {
                 height = height.toFloat(),
                 member = member,
                 memberCode = resolvedCode,
+                familyCode = resolvedFamilyCode,
                 language = language,
                 theme = theme
             )
@@ -585,6 +594,7 @@ object ContactAndExportHelpers {
                 height = height.toFloat(),
                 member = member,
                 memberCode = resolvedCode,
+                familyCode = resolvedFamilyCode,
                 language = language,
                 theme = theme
             )
@@ -601,7 +611,7 @@ object ContactAndExportHelpers {
         shareImageFile(
             context = context,
             file = outFile,
-            title = if (language == AppLanguage.GUJARATI) "બગલા પરિવાર ડિજિટલ આઈડી કાર્ડ ($resolvedCode)" else "Bagla Parivar Digital ID Card ($resolvedCode)",
+            title = if (language == AppLanguage.GUJARATI) "બગલા પરિવાર ડિજિટલ આઈડી કાર્ડ ($resolvedFamilyCode • $resolvedCode)" else "Bagla Parivar Digital ID Card ($resolvedFamilyCode • $resolvedCode)",
             preferWhatsApp = preferWhatsApp
         )
         outFile
@@ -618,11 +628,14 @@ object ContactAndExportHelpers {
         language: AppLanguage,
         spouseName: String = "",
         memberCodeOverride: String = "",
-        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
+        familyCodeOverride: String = ""
     ): Result<File> = runCatching {
         val pdf = PdfDocument()
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
+        val resolvedFamilyCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
+            ?: BaglaIdSystem.resolveFamilyCodeForMember(member)
 
         // Page 1: Front Side (600x380 -> 0.5x crisp scale of 1200x760)
         val page1 = pdf.startPage(PdfDocument.PageInfo.Builder(600, 380, 1).create())
@@ -635,6 +648,7 @@ object ContactAndExportHelpers {
             height = 760f,
             member = member,
             memberCode = resolvedCode,
+            familyCode = resolvedFamilyCode,
             language = language,
             theme = theme
         )
@@ -652,6 +666,7 @@ object ContactAndExportHelpers {
             height = 760f,
             member = member,
             memberCode = resolvedCode,
+            familyCode = resolvedFamilyCode,
             language = language,
             theme = theme
         )
@@ -663,7 +678,7 @@ object ContactAndExportHelpers {
         FileOutputStream(outFile).use { pdf.writeTo(it) }
         pdf.close()
 
-        sharePdfFile(context, outFile, "Bagla Parivar Digital ID Card ($resolvedCode)")
+        sharePdfFile(context, outFile, "Bagla Parivar Digital ID Card ($resolvedFamilyCode • $resolvedCode)")
         outFile
     }
 
@@ -675,6 +690,7 @@ object ContactAndExportHelpers {
         headerLine1: String,
         headerLine2: String,
         headerLine3: String?,
+        familyCode: String,
         memberCode: String,
         theme: DigitalIdCardTheme
     ) {
@@ -793,19 +809,34 @@ object ContactAndExportHelpers {
             canvas.drawText(headerLine2, 156f, 132f, line2Paint)
         }
 
-        // 7. Unique Smart Family ID Pill on Top-Right
-        val codeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 7. Separate Family ID & Member ID Stacked Metallic Pill on Top-Right
+        val famLine = "Family ID: $familyCode"
+        val memLine = "Member ID: $memberCode"
+        val famTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.pillTextArgb
-            textSize = 24f
+            textSize = 19.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val measuredW = codeTextPaint.measureText(memberCode).coerceAtLeast(180f)
-        val pillW = measuredW + 44f
-        val pillRect = RectF(width - pillW - 36f, 58f, width - 36f, 120f)
+        val memTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.pillTextArgb
+            textSize = 19.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val measuredW = maxOf(famTextPaint.measureText(famLine), memTextPaint.measureText(memLine)).coerceAtLeast(220f)
+        val pillW = (measuredW + 36f).coerceAtMost(360f)
+        val pillRect = RectF(width - pillW - 30f, 36f, width - 30f, 142f)
         val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.pillBgArgb }
         canvas.drawRoundRect(pillRect, 16f, 16f, pillFill)
-        canvas.drawText(memberCode, pillRect.centerX(), pillRect.centerY() + 8f, codeTextPaint)
+        val dividerInPill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.pillTextArgb
+            alpha = 65
+            strokeWidth = 1.5f
+        }
+        canvas.drawLine(pillRect.left + 14f, pillRect.centerY(), pillRect.right - 14f, pillRect.centerY(), dividerInPill)
+        canvas.drawText(famLine, pillRect.centerX(), pillRect.top + 38f, famTextPaint)
+        canvas.drawText(memLine, pillRect.centerX(), pillRect.top + 86f, memTextPaint)
     }
 
     private fun drawDoubleThemeBorder(
@@ -877,13 +908,14 @@ object ContactAndExportHelpers {
         height: Float,
         member: FamilyMember,
         memberCode: String,
+        familyCode: String,
         language: AppLanguage,
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
         val isGu = language == AppLanguage.GUJARATI
         val notRecorded = "નોંધાયેલ નથી"
 
-        // 1. Header: Logo + બગલા પરિવાર – BAGLA PARIVAR + ડિજિટલ પરિવાર ઓળખપત્ર + DIGITAL FAMILY IDENTITY CARD + Smart ID
+        // 1. Header: Logo + બગલા પરિવાર – BAGLA PARIVAR + ડિજિટલ પરિવાર ઓળખપત્ર + DIGITAL FAMILY IDENTITY CARD + Family ID & Member ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -892,6 +924,7 @@ object ContactAndExportHelpers {
             headerLine1 = "બગલા પરિવાર – BAGLA PARIVAR",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
             headerLine3 = "DIGITAL FAMILY IDENTITY CARD",
+            familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
         )
@@ -1038,12 +1071,13 @@ object ContactAndExportHelpers {
         height: Float,
         member: FamilyMember,
         memberCode: String,
+        familyCode: String,
         language: AppLanguage,
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
         val notRecorded = "નોંધાયેલ નથી"
 
-        // 1. Header: Logo + બગલા પરિવાર + વસુધૈવ કુટુંબકમ્ ("वसुधैव कुटुम्बकम्") + Smart ID
+        // 1. Header: Logo + બગલા પરિવાર + વસુધૈવ કુટુંબકમ્ ("वसुधैव कुटुम्बकम्") + Family ID & Member ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -1052,6 +1086,7 @@ object ContactAndExportHelpers {
             headerLine1 = "બગલા પરિવાર",
             headerLine2 = "वसुधैव कुटुम्बकम्",
             headerLine3 = null,
+            familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
         )
@@ -1111,24 +1146,32 @@ object ContactAndExportHelpers {
             strokeWidth = 4.5f
         })
 
-        val safePayload = buildSafeEmergencyQrPayload(member, memberCode)
+        val safePayload = buildSafeEmergencyQrPayload(member, memberCode, familyCode)
         drawDeterministicQrMatrix(canvas, safePayload, qrBox.left + 24f, qrBox.top + 24f, qrBoxSize - 48f)
+
+        val qrFamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.labelInkArgb
+            textSize = 19.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("Family ID: $familyCode", qrBox.centerX(), qrBox.bottom + 34f, qrFamPaint)
 
         val qrIdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.accentInkArgb
-            textSize = 23f
+            textSize = 20.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(memberCode, qrBox.centerX(), qrBox.bottom + 42f, qrIdPaint)
+        canvas.drawText("Member ID: $memberCode", qrBox.centerX(), qrBox.bottom + 64f, qrIdPaint)
 
         val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
-            textSize = 20f
+            textSize = 17.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("પ્રોફાઈલ QR કોડ", qrBox.centerX(), qrBox.bottom + 74f, qrCaptionPaint)
+        canvas.drawText("પ્રોફાઈલ QR કોડ", qrBox.centerX(), qrBox.bottom + 94f, qrCaptionPaint)
 
         drawDoubleThemeBorder(canvas, width, height, theme)
     }
@@ -1271,11 +1314,12 @@ object ContactAndExportHelpers {
      */
     fun buildFamilyDirectoryCsv(members: List<FamilyMember>): String {
         val sb = StringBuilder()
-        sb.appendLine("FullName,GujaratiName,Branch,Generation,Gender,BloodGroup,Phone,Village,City,District,Education,Profession,Business")
+        sb.appendLine("FamilyID,MemberID,FullName,GujaratiName,Branch,Generation,Gender,BloodGroup,Phone,Village,City,District,Education,Profession,Business")
         members.forEach { m ->
             fun esc(v: String) = "\"${v.replace("\"", "\"\"")}\""
             sb.appendLine(
                 listOf(
+                    esc(m.familyCode), esc(m.memberCode),
                     esc(m.fullName), esc(m.gujaratiName), esc(m.branchName), m.generation.toString(),
                     esc(m.gender), esc(m.bloodGroup), esc(m.phone), esc(m.village),
                     esc(m.city), esc(m.district), esc(m.education), esc(m.profession), esc(m.businessName)

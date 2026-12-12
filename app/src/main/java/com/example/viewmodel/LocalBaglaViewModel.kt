@@ -16,7 +16,10 @@ import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.UpdateCheckResult
 import com.example.data.VyavaharEntry
+import com.example.domain.BaglaIdRegistryEngine
+import com.example.domain.BaglaIdSystem
 import com.example.domain.FamilyLineageEngine
+import com.example.domain.IdGenerationHistoryEntry
 import com.example.domain.MemberIdGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,20 +42,45 @@ class LocalBaglaViewModel(
     private val _language = MutableStateFlow(store.loadLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
+    private val idRegistryEngine = BaglaIdRegistryEngine().apply {
+        importStateJson(store.loadIdRegistryStateJson())
+    }
+
+    private val _familyProfiles = MutableStateFlow(
+        run {
+            val loaded = store.loadFamilyProfiles()
+            idRegistryEngine.seedFromExisting(loaded, emptyList())
+            val (migrated, changed) = MemberIdGenerator.migrateMissingFamilyCodes(loaded)
+            if (changed.isNotEmpty()) {
+                store.saveFamilyProfiles(migrated)
+                idRegistryEngine.seedFromExisting(migrated, emptyList())
+            }
+            migrated
+        }
+    )
+    val familyProfiles: StateFlow<List<FamilyProfile>> = _familyProfiles.asStateFlow()
+
     private val _members = MutableStateFlow(
         run {
             val lineageReady = FamilyLineageEngine.recalculateAll(store.loadMembers())
+            idRegistryEngine.seedFromExisting(_familyProfiles.value, lineageReady)
             val (migrated, changed) = MemberIdGenerator.migrateMissingMemberCodes(lineageReady)
             if (changed.isNotEmpty()) {
                 store.saveMembers(migrated)
+                idRegistryEngine.seedFromExisting(_familyProfiles.value, migrated)
             }
             migrated
         }
     )
     val members: StateFlow<List<FamilyMember>> = _members.asStateFlow()
 
-    private val _familyProfiles = MutableStateFlow(store.loadFamilyProfiles())
-    val familyProfiles: StateFlow<List<FamilyProfile>> = _familyProfiles.asStateFlow()
+    private val _idGenerationHistory = MutableStateFlow(idRegistryEngine.getHistory())
+    val idGenerationHistory: StateFlow<List<IdGenerationHistoryEntry>> = _idGenerationHistory.asStateFlow()
+
+    private fun persistIdRegistryState() {
+        store.saveIdRegistryStateJson(idRegistryEngine.exportStateJson())
+        _idGenerationHistory.value = idRegistryEngine.getHistory()
+    }
 
     private val _activityLogs = MutableStateFlow(store.loadActivityLogs())
     val activityLogs: StateFlow<List<ActivityLog>> = _activityLogs.asStateFlow()
@@ -120,16 +148,37 @@ class LocalBaglaViewModel(
 
     fun saveMember(member: FamilyMember, onComplete: () -> Unit) {
         val isGu = _language.value == AppLanguage.GUJARATI
+        val confirmedInitials = BaglaIdSystem.consumePendingConfirmedInitials()
         val safeName = member.fullName.trim().ifBlank { member.gujaratiName.trim() }
         if (safeName.isBlank()) {
             _statusBanner.value = if (isGu) "કૃપા કરીને સભ્યનું નામ દાખલ કરો." else "Please enter the member's name."
             return
         }
         val safeId = member.id.ifBlank { "local_m_${UUID.randomUUID().toString().take(8)}" }
-        val candidate = MemberIdGenerator.assignPermanentCodeIfMissing(
-            member = member.copy(id = safeId, fullName = safeName),
-            existingMembers = _members.value
-        )
+        val existingRecord = _members.value.firstOrNull { it.id == safeId }
+        val resolvedFamilyCode = when {
+            BaglaIdSystem.isValidFamilyId(member.familyCode) -> member.familyCode.trim()
+            existingRecord != null && BaglaIdSystem.isValidFamilyId(existingRecord.familyCode) -> existingRecord.familyCode.trim()
+            _familyProfiles.value.isNotEmpty() -> BaglaIdSystem.resolveFamilyCodeForMember(member, _familyProfiles.value)
+            else -> ""
+        }
+        val baseCandidate = member.copy(id = safeId, fullName = safeName, familyCode = resolvedFamilyCode)
+        val permanentCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
+            existingRecord.memberCode.trim()
+        } else {
+            idRegistryEngine.allocateMemberId(
+                member = baseCandidate,
+                allMembers = _members.value,
+                registrationYear = BaglaIdSystem.currentYear(),
+                confirmedInitials = confirmedInitials,
+                actorName = "લોકલ વપરાશકર્તા"
+            ).also { persistIdRegistryState() }
+        }
+        val candidate = if (existingRecord != null) {
+            idRegistryEngine.preserveMemberIdOnUpdate(existingRecord, baseCandidate.copy(memberCode = permanentCode))
+        } else {
+            baseCandidate.copy(memberCode = permanentCode)
+        }
         val combined = _members.value.filterNot { it.id == safeId } + candidate
         val recalculated = FamilyLineageEngine.recalculateAll(combined)
         val saved = recalculated.firstOrNull { it.id == safeId } ?: candidate
@@ -138,22 +187,27 @@ class LocalBaglaViewModel(
         store.saveMembers(recalculated)
         logLocalActivity(
             action = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
-            summary = "${saved.displayName(_language.value)} (${saved.branchName}, પેઢી ${saved.generation})"
+            summary = "${saved.displayName(_language.value)} [${saved.memberCode}] (${saved.branchName}, પેઢી ${saved.generation})"
         )
         _statusBanner.value = if (isGu) {
-            "સભ્ય ફોનમાં સાચવાયા (શાખા: ${saved.branchName}, પેઢી: ${saved.generation})."
+            "સભ્ય સાચવાયા • Member ID: ${saved.memberCode}"
         } else {
-            "Member saved locally (${saved.branchName}, Gen ${saved.generation})."
+            "Member saved locally • Member ID: ${saved.memberCode}"
         }
         onComplete()
     }
 
     fun deleteMember(memberId: String) {
         val isGu = _language.value == AppLanguage.GUJARATI
+        val deletedCode = _members.value.firstOrNull { it.id == memberId }?.memberCode?.trim().orEmpty()
+        if (BaglaIdSystem.isValidMemberId(deletedCode)) {
+            idRegistryEngine.markMemberDeleted(deletedCode)
+            persistIdRegistryState()
+        }
         val updated = FamilyLineageEngine.recalculateAll(_members.value.filterNot { it.id == memberId })
         _members.value = updated
         store.saveMembers(updated)
-        logLocalActivity("MEMBER_DELETED", "Removed member $memberId")
+        logLocalActivity("MEMBER_DELETED", "Removed member $memberId ${if (deletedCode.isNotBlank()) "($deletedCode reserved)" else ""}".trim())
         _statusBanner.value = if (isGu) "સભ્ય દૂર કરાયો છે." else "Member removed."
     }
 
@@ -164,21 +218,39 @@ class LocalBaglaViewModel(
             _statusBanner.value = if (isGu) "કૃપા કરીને પરિવારનું નામ દાખલ કરો." else "Please enter the family name."
             return
         }
+        val safeId = profile.id.ifBlank { "local_fp_${UUID.randomUUID().toString().take(8)}" }
+        val existingProfile = _familyProfiles.value.firstOrNull { it.id == safeId }
+        val permanentFamilyCode = when {
+            existingProfile != null && BaglaIdSystem.isValidFamilyId(existingProfile.familyCode) -> existingProfile.familyCode.trim()
+            BaglaIdSystem.isValidFamilyId(profile.familyCode) -> profile.familyCode.trim()
+            else -> idRegistryEngine.allocateFamilyId(
+                familyDocId = safeId,
+                familyName = safeName,
+                existingFamilyCode = profile.familyCode,
+                actorName = "લોકલ વપરાશકર્તા"
+            ).also { persistIdRegistryState() }
+        }
         val safeProfile = profile.copy(
-            id = profile.id.ifBlank { "local_fp_${UUID.randomUUID().toString().take(8)}" },
-            familyName = safeName
+            id = safeId,
+            familyName = safeName,
+            familyCode = permanentFamilyCode
         )
         val updated = (_familyProfiles.value.filterNot { it.id == safeProfile.id } + safeProfile)
             .sortedBy { it.familyName.lowercase() }
         _familyProfiles.value = updated
         store.saveFamilyProfiles(updated)
-        logLocalActivity("FAMILY_PROFILE_SAVED", safeProfile.displayTitle(_language.value))
-        _statusBanner.value = if (isGu) "પરિવાર પ્રોફાઇલ ફોનમાં સાચવાઈ." else "Family profile saved locally."
+        logLocalActivity("FAMILY_PROFILE_SAVED", "${safeProfile.displayTitle(_language.value)} [${safeProfile.familyCode}]")
+        _statusBanner.value = if (isGu) "પરિવાર પ્રોફાઇલ સાચવાઈ • Family ID: ${safeProfile.familyCode}" else "Family profile saved • Family ID: ${safeProfile.familyCode}"
         onComplete()
     }
 
     fun deleteFamilyProfile(profileId: String) {
         val isGu = _language.value == AppLanguage.GUJARATI
+        val deletedCode = _familyProfiles.value.firstOrNull { it.id == profileId }?.familyCode?.trim().orEmpty()
+        if (BaglaIdSystem.isValidFamilyId(deletedCode)) {
+            idRegistryEngine.markFamilyDeleted(deletedCode)
+            persistIdRegistryState()
+        }
         val updated = _familyProfiles.value.filterNot { it.id == profileId }
         _familyProfiles.value = updated
         store.saveFamilyProfiles(updated)

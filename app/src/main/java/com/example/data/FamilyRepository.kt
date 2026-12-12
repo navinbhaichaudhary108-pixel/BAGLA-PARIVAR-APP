@@ -204,8 +204,12 @@ class FamilyRepository(
                         FamilyMember::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).map { m ->
-                        val extracted = MemberRelationshipNotes.extractMemberCode(m.contributions)
-                        if (extracted.isNotBlank()) m.copy(memberCode = extracted) else m
+                        val resolvedCode = m.memberCode.trim().ifBlank {
+                            MemberRelationshipNotes.extractMemberCode(m.contributions)
+                        }
+                        if (resolvedCode.isNotBlank() && resolvedCode != m.memberCode) {
+                            m.copy(memberCode = resolvedCode)
+                        } else m
                     }.sortedWith(compareBy<FamilyMember> { it.generation }.thenBy { it.fullName.lowercase() })
                 }
                 .catch { error ->
@@ -285,6 +289,15 @@ class FamilyRepository(
             put("galleryUris", safeGallery)
             val effectiveMemberCode = member.memberCode.trim().takeIf { MemberIdGenerator.isValidMemberCode(it) }
                 ?: MemberRelationshipNotes.extractMemberCode(member.contributions)
+            if (effectiveMemberCode.isNotBlank()) {
+                put("memberCode", effectiveMemberCode)
+            }
+            val effectiveFamilyCode = member.familyCode.trim()
+                .takeIf { com.example.domain.BaglaIdSystem.isValidFamilyId(it) }
+                .orEmpty()
+            if (effectiveFamilyCode.isNotBlank()) {
+                put("familyCode", effectiveFamilyCode)
+            }
             val encodedContributions = MemberRelationshipNotes.embedMemberCode(
                 rawContributions = member.contributions.trim(),
                 memberCode = effectiveMemberCode
@@ -417,13 +430,15 @@ class FamilyRepository(
                 val batch = db.batch()
                 validBatch.forEach { m ->
                     val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
-                    batch.update(
-                        colRef.document(m.id),
-                        mapOf(
-                            "contributions" to encoded,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
+                    val updates = buildMap<String, Any> {
+                        put("memberCode", m.memberCode.trim())
+                        if (com.example.domain.BaglaIdSystem.isValidFamilyId(m.familyCode)) {
+                            put("familyCode", m.familyCode.trim())
+                        }
+                        put("contributions", encoded)
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    batch.update(colRef.document(m.id), updates)
                 }
                 batch.commit().await()
             } catch (sdkErr: Exception) {
@@ -432,12 +447,17 @@ class FamilyRepository(
                 if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
                 validBatch.forEach { m ->
                     val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
+                    val updates = buildMap<String, Any> {
+                        put("memberCode", m.memberCode.trim())
+                        if (com.example.domain.BaglaIdSystem.isValidFamilyId(m.familyCode)) {
+                            put("familyCode", m.familyCode.trim())
+                        }
+                        put("contributions", encoded)
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
                     rest.patchDocument(
                         documentPath = "${scope.rootPath()}/members/${m.id}",
-                        fields = mapOf(
-                            "contributions" to encoded,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        ),
+                        fields = updates,
                         mergeFields = true
                     )
                 }
@@ -541,6 +561,12 @@ class FamilyRepository(
             .filter { it.isNotEmpty() }
             .take(30)
         return buildMap {
+            val safeFamilyCode = profile.familyCode.trim()
+                .takeIf { com.example.domain.BaglaIdSystem.isValidFamilyId(it) }
+                .orEmpty()
+            if (safeFamilyCode.isNotBlank()) {
+                put("familyCode", safeFamilyCode)
+            }
             put("familyName", safeName)
             put("gujaratiFamilyName", profile.gujaratiFamilyName.trim().take(140))
             put("logoUri", CloudPhotoEncoder.encodeForCloudSync(profile.logoUri, maxDimension = 360))
@@ -575,6 +601,42 @@ class FamilyRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (isEdit) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically persists auto-assigned permanent Family IDs (`BF-0001`, ...) for existing
+     * `FamilyProfile` documents lacking one, without ever overwriting an existing `familyCode`.
+     */
+    suspend fun migrateFamilyCodesBatch(
+        scope: FamilyDataScope,
+        migratedProfiles: List<FamilyProfile>
+    ): Result<Int> {
+        if (migratedProfiles.isEmpty()) return Result.success(0)
+        val colRef = scope.rootDoc(db).collection("family_profiles")
+        return try {
+            requireAuthorizedForScope(scope)
+            val validBatch = migratedProfiles.filter {
+                it.id.isNotBlank() && com.example.domain.BaglaIdSystem.isValidFamilyId(it.familyCode)
+            }.take(400)
+            if (validBatch.isEmpty()) return Result.success(0)
+            val batch = db.batch()
+            validBatch.forEach { fp ->
+                batch.update(
+                    colRef.document(fp.id),
+                    mapOf(
+                        "familyCode" to fp.familyCode.trim(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(validBatch.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "${scope.rootPath()}/family_profiles")
             Result.failure(e)
         }
     }

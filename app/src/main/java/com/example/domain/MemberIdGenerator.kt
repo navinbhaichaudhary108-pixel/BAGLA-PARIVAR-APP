@@ -1,46 +1,46 @@
 package com.example.domain
 
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import java.util.Locale
 
 /**
- * Generates, validates, resolves, and migrates personalized permanent Bagla Parivar Member IDs.
+ * Unified Bagla Parivar Family ID (`BF-0001`) & Member ID (`BF-YYYY-NK-0001`) generator,
+ * validator, and backward-compatible legacy ID preserver (`B-DDMM-XX-NNN`).
  *
- * Format: `B-[DDMM]-[NameInitial][FatherInitial]-[SerialNumber]`
- * Examples:
- * - `B-1508-NK-001` (DOB 1995-08-15, Navin + father Kanabhai, serial 001)
- * - `B-0000-GL-002` (DOB missing, Gita + father Lalji, serial 002)
- * - `B-1508-NX-003` (DOB 1995-08-15, Navin, father name unavailable -> X, serial 003)
+ * New Registrations:
+ * - Family ID: `BF-0001`, `BF-0002`, ... (global monotonic counter; NEVER resets on new year).
+ * - Member ID: `BF-2026-NK-0001`, `BF-2026-RM-0002`, `BF-2027-HB-0001` (per-year global counter
+ *   resetting to `0001` on Jan 1; NEVER per-initials).
+ *
+ * Existing Records:
+ * - Any existing valid ID (`BF-YYYY-XX-NNNN` or legacy `B-DDMM-XX-NNN`) is ALWAYS preserved
+ *   untouched — never overwritten, modified, or reused.
  */
 object MemberIdGenerator {
-
-    private val VALID_CODE_REGEX = Regex("^B-\\d{4}-[A-Z]{2}-\\d{3,}$")
-    private val HONORIFIC_PREFIXES = setOf(
-        "સ્વ.", "સ્વ", "late", "late.", "shri", "shree", "શ્રી", "શ્રીમતી",
-        "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "dr", "dr.", "smt", "smt."
-    )
 
     private val GUJARATI_TO_ASCII_DIGITS = mapOf(
         '૦' to '0', '૧' to '1', '૨' to '2', '૩' to '3', '૪' to '4',
         '૫' to '5', '૬' to '6', '૭' to '7', '૮' to '8', '૯' to '9'
     )
 
-    fun isValidMemberCode(code: String?): Boolean {
-        val cleaned = code?.trim().orEmpty()
-        return cleaned.isNotEmpty() && VALID_CODE_REGEX.matches(cleaned)
-    }
+    fun isValidMemberCode(code: String?): Boolean = BaglaIdSystem.isValidMemberId(code)
+
+    fun isValidFamilyCode(code: String?): Boolean = BaglaIdSystem.isValidFamilyId(code)
 
     /**
-     * Extracts the numeric serial part from a valid member code (e.g., `B-1508-NK-007` -> `7`).
+     * Extracts the numeric serial part from any valid member code (`BF-2026-NK-0007` -> `7`
+     * or legacy `B-1508-NK-007` -> `7`).
      */
-    fun extractSerialNumber(code: String?): Int? {
-        if (!isValidMemberCode(code)) return null
-        return code!!.trim().substringAfterLast('-').toIntOrNull()
-    }
+    fun extractSerialNumber(code: String?): Int? = BaglaIdSystem.extractMemberSerial(code)
 
     /**
-     * Extracts `DDMM` from supported DOB formats (`YYYY-MM-DD`, `DD-MM-YYYY`, `DD/MM/YYYY`, `DD.MM.YYYY`,
-     * including Gujarati digits). Returns `"0000"` when DOB is missing or invalid.
+     * Extracts the registration year (`YYYY`) from a `BF-YYYY-XX-NNNN` member code.
+     */
+    fun extractRegistrationYear(code: String?): Int? = BaglaIdSystem.extractMemberYear(code)
+
+    /**
+     * Extracts `DDMM` from supported DOB formats (retained for legacy helper compatibility).
      */
     fun extractDobDdMm(rawBirthDate: String?): String {
         val raw = rawBirthDate?.trim().orEmpty()
@@ -60,8 +60,8 @@ object MemberIdGenerator {
         if (p0 == null || p1 == null || p2 == null) return "0000"
 
         val (day, month) = when {
-            parts[0].length == 4 -> p2 to p1 // YYYY-MM-DD
-            parts[2].length == 4 -> p0 to p1 // DD-MM-YYYY
+            parts[0].length == 4 -> p2 to p1
+            parts[2].length == 4 -> p0 to p1
             else -> return "0000"
         }
 
@@ -70,95 +70,151 @@ object MemberIdGenerator {
     }
 
     /**
-     * Extracts the first uppercase English ASCII initial (`A-Z`) from a name.
-     * Strips leading honorifics (`સ્વ.`, `Late`, `Shri`, `Dr.`, etc.) and transliterates
-     * Gujarati script when no English name is supplied.
+     * Extracts the first uppercase English ASCII initial (`A-Z`) from a first name.
      */
     fun extractFirstEnglishInitial(
         englishName: String?,
         gujaratiName: String? = null,
         fallback: Char = 'X'
-    ): Char {
-        val candidateRaw = englishName?.trim().orEmpty().takeIf { text ->
-            text.any { it in 'A'..'Z' || it in 'a'..'z' }
-        } ?: run {
-            val gu = gujaratiName?.trim().orEmpty()
-            if (gu.isNotBlank()) GujaratiTransliterator.transliterateToEnglish(gu) else ""
-        }
-
-        if (candidateRaw.isBlank()) return fallback
-
-        val tokens = candidateRaw
-            .replace("સ્વ.", " ")
-            .replace("Late.", " ", ignoreCase = true)
-            .split(Regex("\\s+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
-        val firstMeaningful = tokens.firstOrNull { token ->
-            token.lowercase(Locale.US) !in HONORIFIC_PREFIXES
-        } ?: tokens.firstOrNull().orEmpty()
-
-        val letter = firstMeaningful.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }
-            ?: candidateRaw.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }
-
-        return letter?.uppercaseChar() ?: fallback
-    }
+    ): Char = BaglaIdSystem.extractSingleFirstInitial(englishName, gujaratiName).first ?: fallback
 
     /**
-     * Generates a formatted ID `B-[DDMM]-[NameInitial][FatherInitial]-[SerialNumber]` for a member.
+     * Generates a formatted Member ID `BF-[YYYY]-[NameInitial][FatherInitial]-[Serial4]` for a member.
      */
     fun generateMemberCode(
         member: FamilyMember,
         allMembers: List<FamilyMember>,
-        serialNumber: Int
+        serialNumber: Int,
+        registrationYear: Int = BaglaIdSystem.currentYear(),
+        confirmedInitials: String? = null
     ): String {
-        val ddmm = extractDobDdMm(member.birthDate)
-        val nameInitial = extractFirstEnglishInitial(
-            englishName = member.fullName,
-            gujaratiName = member.gujaratiName,
-            fallback = 'X'
+        val initials = confirmedInitials?.trim()?.uppercase(Locale.US)
+            ?.takeIf { BaglaIdSystem.INITIALS_REGEX.matches(it) }
+            ?: BaglaIdSystem.resolveMemberAndFatherInitials(member, allMembers).suggestedInitials
+        return BaglaIdSystem.formatMemberId(
+            year = registrationYear,
+            initials = initials,
+            serial = serialNumber.coerceAtLeast(1)
         )
-        val linkedFather = member.fatherId
-            .takeIf { it.isNotBlank() }
-            ?.let { fid -> allMembers.firstOrNull { it.id == fid } }
+    }
 
-        val fatherInitial = when {
-            linkedFather != null -> extractFirstEnglishInitial(
-                englishName = linkedFather.fullName,
-                gujaratiName = linkedFather.gujaratiName,
-                fallback = 'X'
-            )
-            member.fatherName.isNotBlank() -> extractFirstEnglishInitial(
-                englishName = member.fatherName,
-                gujaratiName = member.fatherName,
-                fallback = 'X'
-            )
-            else -> 'X'
+    /**
+     * Computes the next unused global sequential serial number for the specified registration year.
+     * Respects `minSerialFloor` (e.g. from persisted counter / deleted-ID registry) so deleted
+     * IDs are NEVER reused.
+     */
+    fun nextAvailableSerial(
+        existingMembers: List<FamilyMember>,
+        registrationYear: Int = BaglaIdSystem.currentYear(),
+        minSerialFloor: Int = 0
+    ): Int {
+        val maxExistingForYear = existingMembers
+            .filter { BaglaIdSystem.extractMemberYear(it.memberCode) == registrationYear }
+            .mapNotNull { BaglaIdSystem.extractMemberSerial(it.memberCode) }
+            .maxOrNull() ?: 0
+        return maxOf(maxExistingForYear, minSerialFloor) + 1
+    }
+
+    /**
+     * Computes the next unused global Family ID serial across all families (never resets on new year).
+     */
+    fun nextAvailableFamilySerial(
+        existingFamilies: List<FamilyProfile>,
+        minSerialFloor: Int = 0
+    ): Int {
+        val maxExisting = existingFamilies
+            .mapNotNull { BaglaIdSystem.extractFamilySerial(it.familyCode) }
+            .maxOrNull() ?: 0
+        return maxOf(maxExisting, minSerialFloor) + 1
+    }
+
+    /**
+     * Assigns a permanent Family ID (`BF-0001`) if missing, strictly preserving any already-assigned ID.
+     */
+    fun assignPermanentFamilyCodeIfMissing(
+        profile: FamilyProfile,
+        existingFamilies: List<FamilyProfile>,
+        minSerialFloor: Int = 0
+    ): FamilyProfile {
+        val existingStored = profile.id
+            .takeIf { it.isNotBlank() }
+            ?.let { id -> existingFamilies.firstOrNull { it.id == id } }
+
+        val preservedCode = when {
+            isValidFamilyCode(existingStored?.familyCode) -> existingStored!!.familyCode.trim()
+            isValidFamilyCode(profile.familyCode) -> profile.familyCode.trim()
+            else -> ""
+        }
+        if (preservedCode.isNotEmpty()) {
+            return profile.copy(familyCode = preservedCode)
         }
 
-        val safeSerial = serialNumber.coerceAtLeast(1)
-        val serialStr = String.format(Locale.US, "%03d", safeSerial)
-        return "B-$ddmm-$nameInitial$fatherInitial-$serialStr"
+        val nextSerial = nextAvailableFamilySerial(existingFamilies, minSerialFloor)
+        return profile.copy(familyCode = BaglaIdSystem.formatFamilyId(nextSerial))
     }
 
     /**
-     * Computes the next unused sequential serial number across all existing members.
+     * Assigns permanent `BF-0001` Family IDs to families lacking one while preserving all existing IDs untouched.
      */
-    fun nextAvailableSerial(existingMembers: List<FamilyMember>): Int {
-        val maxExisting = existingMembers
-            .mapNotNull { extractSerialNumber(it.memberCode) }
-            .maxOrNull() ?: 0
-        return maxExisting + 1
+    fun migrateMissingFamilyCodes(
+        families: List<FamilyProfile>,
+        minSerialFloor: Int = 0
+    ): Pair<List<FamilyProfile>, List<FamilyProfile>> {
+        if (families.isEmpty()) return emptyList<FamilyProfile>() to emptyList()
+
+        val usedSerials = mutableSetOf<Int>()
+        val validCodeById = mutableMapOf<String, String>()
+        families.forEach { fp ->
+            if (isValidFamilyCode(fp.familyCode)) {
+                val serial = BaglaIdSystem.extractFamilySerial(fp.familyCode)
+                if (serial != null && usedSerials.add(serial)) {
+                    validCodeById[fp.id] = fp.familyCode.trim()
+                }
+            }
+        }
+
+        val needsMigration = families
+            .filter { it.id !in validCodeById }
+            .sortedWith(
+                compareBy<FamilyProfile>(
+                    { it.createdAt?.seconds ?: Long.MAX_VALUE },
+                    { it.createdAt?.nanoseconds ?: Int.MAX_VALUE },
+                    { it.id }
+                )
+            )
+        if (needsMigration.isEmpty()) return families to emptyList()
+
+        var nextSerial = maxOf(usedSerials.maxOrNull() ?: 0, minSerialFloor) + 1
+        val assignedById = mutableMapOf<String, String>()
+        for (fp in needsMigration) {
+            while (nextSerial in usedSerials) nextSerial++
+            usedSerials.add(nextSerial)
+            assignedById[fp.id] = BaglaIdSystem.formatFamilyId(nextSerial)
+            nextSerial++
+        }
+
+        val migratedList = mutableListOf<FamilyProfile>()
+        val updatedAll = families.map { fp ->
+            val newCode = assignedById[fp.id]
+            if (newCode != null) {
+                val updated = fp.copy(familyCode = newCode)
+                migratedList.add(updated)
+                updated
+            } else fp
+        }
+        return updatedAll to migratedList
     }
 
     /**
-     * Generates a permanent ID for a newly registered member, preserving an existing valid ID
-     * if the member already has one.
+     * Generates a permanent `BF-YYYY-XX-NNNN` Member ID for a newly registered member,
+     * strictly preserving an existing valid ID (`BF-...` or legacy `B-...`) if the member already has one.
      */
     fun assignPermanentCodeIfMissing(
         member: FamilyMember,
-        existingMembers: List<FamilyMember>
+        existingMembers: List<FamilyMember>,
+        registrationYear: Int = BaglaIdSystem.currentYear(),
+        confirmedInitials: String? = null,
+        minSerialFloor: Int = 0
     ): FamilyMember {
         val existingStored = member.id
             .takeIf { it.isNotBlank() }
@@ -173,35 +229,52 @@ object MemberIdGenerator {
             return member.copy(memberCode = preservedCode)
         }
 
-        val nextSerial = nextAvailableSerial(existingMembers)
-        val newCode = generateMemberCode(member, existingMembers, nextSerial)
+        val nextSerial = nextAvailableSerial(
+            existingMembers = existingMembers,
+            registrationYear = registrationYear,
+            minSerialFloor = minSerialFloor
+        )
+        val newCode = generateMemberCode(
+            member = member,
+            allMembers = existingMembers,
+            serialNumber = nextSerial,
+            registrationYear = registrationYear,
+            confirmedInitials = confirmedInitials
+        )
         return member.copy(memberCode = newCode)
     }
 
     /**
-     * Deterministically migrates all members that do not yet have a valid permanent ID,
-     * preserving every existing valid ID untouched and assigning unique sequential serial numbers
-     * in registration order (`createdAt`, then `id`).
-     *
-     * Returns a pair of `(updatedFullList, onlyNewlyMigratedMembers)`.
+     * Deterministically assigns permanent `BF-YYYY-XX-NNNN` IDs ONLY to members that do not yet
+     * have ANY valid permanent ID. Existing valid IDs (both `BF-...` and legacy `B-...`) are
+     * ALWAYS preserved completely untouched!
      */
     fun migrateMissingMemberCodes(
-        members: List<FamilyMember>
+        members: List<FamilyMember>,
+        registrationYear: Int = BaglaIdSystem.currentYear(),
+        minSerialFloor: Int = 0
     ): Pair<List<FamilyMember>, List<FamilyMember>> {
         if (members.isEmpty()) return emptyList<FamilyMember>() to emptyList()
 
-        val usedSerials = mutableSetOf<Int>()
+        val usedSerialsByYear = mutableMapOf<Int, MutableSet<Int>>()
         val validCodeById = mutableMapOf<String, String>()
         members.forEach { m ->
             if (isValidMemberCode(m.memberCode)) {
-                val serial = extractSerialNumber(m.memberCode)
-                if (serial != null && usedSerials.add(serial)) {
-                    validCodeById[m.id] = m.memberCode.trim()
+                val trimmed = m.memberCode.trim()
+                val yr = BaglaIdSystem.extractMemberYear(trimmed)
+                val serial = BaglaIdSystem.extractMemberSerial(trimmed)
+                if (yr != null && serial != null) {
+                    val yearSet = usedSerialsByYear.getOrPut(yr) { mutableSetOf() }
+                    if (yearSet.add(serial)) {
+                        validCodeById[m.id] = trimmed
+                    }
+                } else {
+                    // Legacy `B-DDMM-XX-NNN` ID: always preserve untouched!
+                    validCodeById[m.id] = trimmed
                 }
             }
         }
 
-        // Registration order: oldest createdAt first, then deterministic id tie-breaker
         val needsMigration = members
             .filter { it.id !in validCodeById }
             .sortedWith(
@@ -216,14 +289,20 @@ object MemberIdGenerator {
             return members to emptyList()
         }
 
-        var nextSerial = (usedSerials.maxOrNull() ?: 0) + 1
+        val yearSet = usedSerialsByYear.getOrPut(registrationYear) { mutableSetOf() }
+        var nextSerial = maxOf(yearSet.maxOrNull() ?: 0, minSerialFloor) + 1
         val assignedById = mutableMapOf<String, String>()
         for (m in needsMigration) {
-            while (nextSerial in usedSerials) {
+            while (nextSerial in yearSet) {
                 nextSerial++
             }
-            val code = generateMemberCode(m, members, nextSerial)
-            usedSerials.add(nextSerial)
+            val code = generateMemberCode(
+                member = m,
+                allMembers = members,
+                serialNumber = nextSerial,
+                registrationYear = registrationYear
+            )
+            yearSet.add(nextSerial)
             assignedById[m.id] = code
             nextSerial++
         }
@@ -243,7 +322,7 @@ object MemberIdGenerator {
     }
 
     /**
-     * Resolves a displayable permanent Member ID for any member (guaranteed `B-DDMM-XX-NNN`).
+     * Resolves a displayable permanent Member ID for any member (preserves existing `BF-...` or `B-...`).
      */
     fun resolveDisplayCode(
         member: FamilyMember,

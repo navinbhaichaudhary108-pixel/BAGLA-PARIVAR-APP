@@ -117,13 +117,14 @@ service cloud.firestore {
         'twitterUrl', 'telegramUsername', 'otherSocialLinks',
         'profilePhotoUri', 'galleryUris', 'contributions', 'healthNotes',
         'memberRole', 'hideSensitiveDates', 'approvalStatus',
+        'memberCode', 'familyCode',
         'createdAt', 'updatedAt'
       ];
     }
 
     function profileKeys() {
       return [
-        'familyName', 'gujaratiFamilyName', 'logoUri', 'coverPhotoUri',
+        'familyCode', 'familyName', 'gujaratiFamilyName', 'logoUri', 'coverPhotoUri',
         'introduction', 'mainVillage', 'currentLocation', 'history',
         'achievements', 'contactInfo', 'branchDetails', 'galleryUris',
         'createdAt', 'updatedAt'
@@ -245,6 +246,26 @@ service cloud.firestore {
              hasValidTimestamps(data);
     }
 
+    function isValidFamilyCodeField(data) {
+      return data.get('familyCode', '') is string &&
+             data.get('familyCode', '').matches('^(|BF-[0-9]{4,})$');
+    }
+
+    function isValidMemberCodeField(data) {
+      return data.get('memberCode', '') is string &&
+             data.get('memberCode', '').matches('^(|BF-[0-9]{4}-[A-Z]{2}-[0-9]{4,}|B-[0-9]{4}-[A-Z]{2}-[0-9]{3,})$');
+    }
+
+    function immutableMemberCode() {
+      return resource.data.get('memberCode', '') == '' ||
+             request.resource.data.get('memberCode', '') == resource.data.memberCode;
+    }
+
+    function immutableFamilyCode() {
+      return resource.data.get('familyCode', '') == '' ||
+             request.resource.data.get('familyCode', '') == resource.data.familyCode;
+    }
+
     function isValidFamilyMember(data) {
       return data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
              data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 80 &&
@@ -256,12 +277,15 @@ service cloud.firestore {
              (!('donorAvailable' in data) || data.donorAvailable is bool) &&
              (!('hideSensitiveDates' in data) || data.hideSensitiveDates is bool) &&
              (!('galleryUris' in data) || (data.galleryUris is list && data.galleryUris.size() <= 30)) &&
+             isValidMemberCodeField(data) &&
+             isValidFamilyCodeField(data) &&
              hasValidTimestamps(data);
     }
 
     function isValidFamilyProfile(data) {
       return data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 140 &&
              (!('galleryUris' in data) || (data.galleryUris is list && data.galleryUris.size() <= 30)) &&
+             isValidFamilyCodeField(data) &&
              hasValidTimestamps(data);
     }
 
@@ -438,6 +462,7 @@ service cloud.firestore {
                          (isFamilyAdmin(familyId) || !('memberRole' in incoming()) || incoming().memberRole == 'FAMILY_MEMBER');
         allow update: if col in ['members', 'family_members'] && isValidId(memberId) && canWriteFamily(familyId) &&
                          isValidFamilyMember(incoming()) && unchangedCreatedAt() &&
+                         immutableMemberCode() &&
                          incoming().keys().hasOnly(memberKeys()) &&
                          (isFamilyAdmin(familyId) || (
                            incoming().approvalStatus == existing().approvalStatus &&
@@ -499,6 +524,7 @@ service cloud.firestore {
                          isValidFamilyProfile(incoming());
         allow update: if isValidId(profileId) && canWriteFamily(familyId) &&
                          isValidFamilyProfile(incoming()) && unchangedCreatedAt() &&
+                         immutableFamilyCode() &&
                          incoming().keys().hasOnly(profileKeys());
         allow delete: if isValidId(profileId) && isFamilyAdmin(familyId);
       }
@@ -566,6 +592,7 @@ service cloud.firestore {
                          isValidFamilyMember(incoming());
         allow update: if isValidId(memberId) && (isOwner(userId) || isAdmin()) &&
                          isValidFamilyMember(incoming()) && unchangedCreatedAt() &&
+                         immutableMemberCode() &&
                          incoming().keys().hasOnly(memberKeys());
         allow delete: if isValidId(memberId) && (isOwner(userId) || isAdmin());
       }
@@ -579,6 +606,7 @@ service cloud.firestore {
                          isValidFamilyProfile(incoming());
         allow update: if isValidId(profileId) && (isOwner(userId) || isAdmin()) &&
                          isValidFamilyProfile(incoming()) && unchangedCreatedAt() &&
+                         immutableFamilyCode() &&
                          incoming().keys().hasOnly(profileKeys());
         allow delete: if isValidId(profileId) && (isOwner(userId) || isAdmin());
       }
@@ -729,6 +757,33 @@ service cloud.firestore {
                        incoming().role in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'RELEASE_MANAGER'] &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['role']);
       allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+
+    // --- 5. PERMANENT FAMILY ID & MEMBER ID COUNTERS, REGISTRIES & HISTORY ---
+    // Exclusively mutated by Firebase Cloud Functions (Admin SDK).
+    // No client (not even Admin) can edit, reset, or delete counters or registry entries.
+    match /id_counters/{counterId} {
+      allow get, list: if isAdmin() || isFamilyAdmin('bagla_parivar_global');
+      allow create, update, delete: if false;
+    }
+
+    match /id_registry_families/{familyIdCode} {
+      allow get, list: if isAdmin() || isFamilyAdmin('bagla_parivar_global');
+      allow create, update, delete: if false;
+    }
+
+    match /id_registry_members/{memberIdCode} {
+      allow get, list: if isAdmin() || isFamilyAdmin('bagla_parivar_global');
+      allow create, update, delete: if false;
+    }
+
+    match /id_idempotency_keys/{requestKey} {
+      allow read, write: if false;
+    }
+
+    match /id_generation_history/{entryId} {
+      allow get, list: if isAdmin() || isFamilyAdmin('bagla_parivar_global');
+      allow create, update, delete: if false;
     }
   }
 }

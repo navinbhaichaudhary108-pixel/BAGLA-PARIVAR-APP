@@ -92,6 +92,7 @@ import com.example.data.SyncDiagnosticsState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
 import com.example.domain.FamilyInsightsHelper
+import com.example.domain.IdGenerationHistoryEntry
 import com.example.ui.components.SharedFamilySyncCard
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -255,7 +256,8 @@ fun ProfileAdvancedSettingsContent(
     onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit,
     onTriggerGlobalSyncCheck: () -> Unit,
     forceSyncResult: ForceSyncResult?,
-    onDismissForceSyncResult: () -> Unit
+    onDismissForceSyncResult: () -> Unit,
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -386,7 +388,8 @@ fun ProfileAdvancedSettingsContent(
                 language = language,
                 onOpenFamilyProfiles = onOpenFamilyProfiles,
                 onApproveMember = onApproveMember,
-                onExportJsonBackup = onExportJsonBackup
+                onExportJsonBackup = onExportJsonBackup,
+                idGenerationHistory = idGenerationHistory
             )
 
             // Admin APK Release Manager

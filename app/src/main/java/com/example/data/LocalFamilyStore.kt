@@ -100,7 +100,8 @@ class LocalFamilyStore(context: Context) {
                         approvalStatus = obj.optString("approvalStatus", "APPROVED"),
                         memberCode = obj.optString("memberCode").ifBlank {
                             com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
-                        }
+                        },
+                        familyCode = obj.optString("familyCode")
                     )
                 )
             }
@@ -166,6 +167,7 @@ class LocalFamilyStore(context: Context) {
                     put("hideSensitiveDates", m.hideSensitiveDates)
                     put("approvalStatus", m.approvalStatus)
                     put("memberCode", m.memberCode)
+                    put("familyCode", m.familyCode)
                 }
             )
         }
@@ -192,7 +194,8 @@ class LocalFamilyStore(context: Context) {
                         achievements = obj.optString("achievements"),
                         contactInfo = obj.optString("contactInfo"),
                         branchDetails = obj.optString("branchDetails"),
-                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris"))
+                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
+                        familyCode = obj.optString("familyCode")
                     )
                 )
             }
@@ -217,6 +220,7 @@ class LocalFamilyStore(context: Context) {
                     put("contactInfo", p.contactInfo)
                     put("branchDetails", p.branchDetails)
                     put("galleryUris", stringListToJsonArray(p.galleryUris))
+                    put("familyCode", p.familyCode)
                 }
             )
         }
@@ -373,6 +377,7 @@ class LocalFamilyStore(context: Context) {
                     put(
                         JSONObject().apply {
                             put("memberCode", m.memberCode)
+                            put("familyCode", m.familyCode)
                             put("fullName", m.fullName)
                             put("gujaratiName", m.gujaratiName)
                             put("branchName", m.branchName)
@@ -397,6 +402,7 @@ class LocalFamilyStore(context: Context) {
                 profiles.forEach { p ->
                     put(
                         JSONObject().apply {
+                            put("familyCode", p.familyCode)
                             put("familyName", p.familyName)
                             put("gujaratiFamilyName", p.gujaratiFamilyName)
                             put("mainVillage", p.mainVillage)
@@ -410,6 +416,12 @@ class LocalFamilyStore(context: Context) {
         return root.toString(2)
     }
 
+    fun loadIdRegistryStateJson(): String? = prefs.getString(KEY_ID_REGISTRY_STATE, null)
+
+    fun saveIdRegistryStateJson(json: String) {
+        prefs.edit().putString(KEY_ID_REGISTRY_STATE, json).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "bagla_parivar_local_store"
         private const val KEY_LOCAL_MODE = "local_mode_enabled"
@@ -419,6 +431,7 @@ class LocalFamilyStore(context: Context) {
         private const val KEY_ACTIVITY_LOGS = "local_activity_logs_json"
         private const val KEY_EVENTS = "local_events_json"
         private const val KEY_GALLERY = "local_gallery_json"
+        private const val KEY_ID_REGISTRY_STATE = "bagla_id_registry_state_json"
 
         fun isLocalModeEnabled(context: Context): Boolean =
             context.applicationContext

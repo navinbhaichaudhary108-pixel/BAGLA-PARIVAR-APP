@@ -113,7 +113,8 @@ data class FamilyMember(
     val memberRole: String = "FAMILY_MEMBER",
     val hideSensitiveDates: Boolean = false,
     val approvalStatus: String = "APPROVED",
-    @get:Exclude val memberCode: String = "",
+    val memberCode: String = "",
+    val familyCode: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -150,6 +151,7 @@ data class FamilyMember(
 @IgnoreExtraProperties
 data class FamilyProfile(
     @DocumentId val id: String = "",
+    val familyCode: String = "",
     val familyName: String = "",
     val gujaratiFamilyName: String = "",
     val logoUri: String = "",

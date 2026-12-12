@@ -59,13 +59,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import androidx.compose.material3.Checkbox
 import com.example.data.AppLanguage
 import com.example.data.BLOOD_GROUPS
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
 import com.example.data.GUJARAT_DISTRICTS
 import com.example.data.INDIAN_STATES
 import com.example.data.MARITAL_STATUSES
 import com.example.data.MEMBER_GENDERS
+import com.example.domain.BaglaIdSystem
 import com.example.domain.ExtendedRelationshipsMeta
 import com.example.domain.FamilyLineageEngine
 import com.example.domain.GujaratiTransliterator
@@ -89,7 +92,8 @@ fun MemberRegistrationDialog(
     allMembers: List<FamilyMember>,
     language: AppLanguage,
     onDismiss: () -> Unit,
-    onSave: (FamilyMember) -> Unit
+    onSave: (FamilyMember) -> Unit,
+    familyProfiles: List<FamilyProfile> = emptyList()
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -188,6 +192,37 @@ fun MemberRegistrationDialog(
     var validationError by remember { mutableStateOf<String?>(null) }
     var duplicateMatches by remember { mutableStateOf<List<FamilyMember>>(emptyList()) }
     var pendingSaveCandidate by remember { mutableStateOf<FamilyMember?>(null) }
+    var selectedFamilyCode by remember { mutableStateOf(initial?.familyCode.orEmpty()) }
+    var manualInitialsInput by remember { mutableStateOf("") }
+    var manualInitialsEdited by remember { mutableStateOf(false) }
+    var adminInitialsConfirmed by remember { mutableStateOf(false) }
+
+    val isExistingAssignedMemberId = remember(initial?.memberCode) {
+        BaglaIdSystem.isValidMemberId(initial?.memberCode)
+    }
+
+    val initialsResolution = remember(
+        englishFullName, gujaratiFullName, fatherId, fatherManualName, allMembers
+    ) {
+        val linkedFather = fatherId.takeIf { it.isNotBlank() }?.let { fid ->
+            allMembers.firstOrNull { it.id == fid }
+        }
+        val fatherEng = linkedFather?.fullName?.takeIf { it.isNotBlank() }
+            ?: fatherManualName.takeIf { it.any { c -> c in 'A'..'Z' || c in 'a'..'z' } }
+        val fatherGu = linkedFather?.gujaratiName?.takeIf { it.isNotBlank() }
+            ?: fatherManualName.takeIf { it.isNotBlank() }
+        BaglaIdSystem.resolveMemberAndFatherInitials(
+            memberEnglishName = englishFullName,
+            memberGujaratiName = gujaratiFullName,
+            fatherEnglishName = fatherEng,
+            fatherGujaratiName = fatherGu
+        )
+    }
+    val effectiveInitials = remember(manualInitialsInput, manualInitialsEdited, initialsResolution) {
+        val custom = manualInitialsInput.trim().uppercase()
+        if (manualInitialsEdited && BaglaIdSystem.INITIALS_REGEX.matches(custom)) custom
+        else initialsResolution.suggestedInitials
+    }
 
     val otherMembers = remember(allMembers, initial?.id) {
         allMembers.filter { it.id != initial?.id }
@@ -303,7 +338,8 @@ fun MemberRegistrationDialog(
             memberRole = initial?.memberRole ?: "FAMILY_MEMBER",
             hideSensitiveDates = initial?.hideSensitiveDates ?: false,
             approvalStatus = initial?.approvalStatus ?: "APPROVED",
-            memberCode = initial?.memberCode.orEmpty()
+            memberCode = initial?.memberCode.orEmpty(),
+            familyCode = selectedFamilyCode.trim()
         )
     }
 
@@ -419,6 +455,116 @@ fun MemberRegistrationDialog(
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
+                        }
+                    }
+                }
+
+                // Permanent Member ID & Initials Verification Banner (BF-YYYY-NK-0001)
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (!isExistingAssignedMemberId && initialsResolution.requiresAdminConfirmation) {
+                            Color(0xFFFFF8E1)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        }
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isExistingAssignedMemberId) {
+                            Text(
+                                text = if (isGu) "🪪 કાયમી Member ID: ${initial?.memberCode}" else "🪪 Permanent Member ID: ${initial?.memberCode}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = if (isGu) "આ ID કાયમી છે — નામ, પિતાનું નામ, ગામ, મૃત્યુ કે પરિવાર બદલાય તો પણ બદલાશે નહીં."
+                                else "Permanent forever — unchanged on rename, village/death edit, or family transfer.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            val currentYear = BaglaIdSystem.currentYear()
+                            Text(
+                                text = if (isGu) "🪪 Member ID પૂર્વાવલોકન: BF-$currentYear-$effectiveInitials-XXXX"
+                                else "🪪 Member ID Preview: BF-$currentYear-$effectiveInitials-XXXX",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = if (isGu) "માત્ર સભ્યના પ્રથમ નામ + પિતાના પ્રથમ નામના 2 અંગ્રેજી અક્ષર (અટક નહીં)."
+                                else "Derived strictly from Member First Name + Father First Name (never surname).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (initialsResolution.requiresAdminConfirmation && gujaratiFullName.isNotBlank()) {
+                                Text(
+                                    text = if (isGu) "⚠️ ${initialsResolution.reasonGu}" else "⚠️ ${initialsResolution.reasonEn}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF9A3412)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = if (manualInitialsEdited) manualInitialsInput else initialsResolution.suggestedInitials,
+                                        onValueChange = { raw ->
+                                            val clean = raw.uppercase().filter { it in 'A'..'Z' }.take(2)
+                                            manualInitialsInput = clean
+                                            manualInitialsEdited = true
+                                            validationError = null
+                                        },
+                                        label = { Text(if (isGu) "2 અક્ષર Initials (A-Z)" else "2-Letter Initials (A-Z)") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("member_id_initials_confirm_input")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = adminInitialsConfirmed,
+                                        onCheckedChange = {
+                                            adminInitialsConfirmed = it
+                                            validationError = null
+                                        },
+                                        modifier = Modifier.testTag("member_id_initials_confirm_checkbox")
+                                    )
+                                    Text(
+                                        text = if (isGu) "હું કાયમી Member ID માટે Initials ($effectiveInitials) ની ખાતરી કરું છું"
+                                        else "I confirm initials ($effectiveInitials) for the permanent Member ID",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (familyProfiles.isNotEmpty()) {
+                            val familyOptions = familyProfiles
+                                .filter { BaglaIdSystem.isValidFamilyId(it.familyCode) }
+                                .map { "${it.familyCode} • ${it.displayTitle(language)}" }
+                            if (familyOptions.isNotEmpty()) {
+                                QuickOptionDropdownField(
+                                    label = if (isGu) "પરિવાર ID (Family ID — ટ્રાન્સફર માટે પણ ઉપયોગી)" else "Family ID (BF-XXXX)",
+                                    value = selectedFamilyCode,
+                                    options = familyOptions,
+                                    onValueChange = { picked ->
+                                        selectedFamilyCode = picked.substringBefore(" • ").trim()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -801,6 +947,29 @@ fun MemberRegistrationDialog(
                             "Please enter full name."
                         }
                         return@Button
+                    }
+                    if (!isExistingAssignedMemberId && initialsResolution.requiresAdminConfirmation) {
+                        if (!BaglaIdSystem.INITIALS_REGEX.matches(effectiveInitials)) {
+                            validationError = if (isGu) {
+                                "કૃપા કરીને Member ID માટે 2 અંગ્રેજી અક્ષર (A-Z) દાખલ કરો."
+                            } else {
+                                "Please enter 2 uppercase English initials (A-Z) for the Member ID."
+                            }
+                            return@Button
+                        }
+                        if (!adminInitialsConfirmed) {
+                            validationError = if (isGu) {
+                                "પિતાનું નામ/અક્ષરની ખાતરી બાકી છે — કૃપા કરીને ઉપર Initials ($effectiveInitials) કન્ફર્મ કરો."
+                            } else {
+                                "Please confirm the 2-letter Member ID initials ($effectiveInitials) above before saving."
+                            }
+                            return@Button
+                        }
+                    }
+                    if (!isExistingAssignedMemberId) {
+                        BaglaIdSystem.setPendingConfirmedInitials(effectiveInitials)
+                    } else {
+                        BaglaIdSystem.setPendingConfirmedInitials(null)
                     }
                     val candidate = buildCandidate()
                     val duplicates = FamilyLineageEngine.findPotentialDuplicates(candidate, allMembers)

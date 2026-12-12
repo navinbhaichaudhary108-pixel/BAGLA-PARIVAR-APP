@@ -264,6 +264,25 @@ private fun FamilyProfileCard(
                     )
                 }
 
+                if (profile.familyCode.isNotBlank()) {
+                    androidx.compose.material3.Surface(
+                        color = Color(0xFF4A0E17).copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8C868)),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "Family ID: ${profile.familyCode}",
+                            color = Color(0xFFF6DE96),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                 ) {
@@ -498,6 +517,25 @@ private fun FamilyProfileEditorDialog(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (!initial?.familyCode.isNullOrBlank()) {
+                            if (isGu) "🪪 Family ID: ${initial?.familyCode} (કાયમી • ક્યારેય બદલાશે નહીં)"
+                            else "🪪 Family ID: ${initial?.familyCode} (Permanent • Immutable)"
+                        } else {
+                            if (isGu) "🪪 નવો કાયમી Family ID (BF-XXXX) સેવ કરતી વખતે આપમેળે ફાળવાશે."
+                            else "🪪 Permanent Family ID (BF-XXXX) will be assigned automatically on save."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -636,7 +674,8 @@ private fun FamilyProfileEditorDialog(
                                 achievements = achievements.trim(),
                                 contactInfo = contactInfo.trim(),
                                 branchDetails = branchDetails.trim(),
-                                galleryUris = galleryUris
+                                galleryUris = galleryUris,
+                                familyCode = initial?.familyCode.orEmpty()
                             )
                         )
                     }

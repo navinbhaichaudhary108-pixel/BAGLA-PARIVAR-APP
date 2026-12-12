@@ -28,7 +28,11 @@ import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
+import com.example.data.BaglaIdCloudFunctionClient
+import com.example.domain.BaglaIdRegistryEngine
+import com.example.domain.BaglaIdSystem
 import com.example.domain.FamilyLineageEngine
+import com.example.domain.IdGenerationHistoryEntry
 import com.example.domain.MemberIdGenerator
 import com.example.firebase.formatFirestoreError
 import com.example.firebase.isOfflineOrUnavailable
@@ -40,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class BaglaViewModel(
     private val syncService: GlobalBaglaSyncService,
@@ -86,18 +91,45 @@ class BaglaViewModel(
         _statusBanner.value = formatFirestoreError(err)
     }
 
+    private val idRegistryEngine = BaglaIdRegistryEngine().apply {
+        importStateJson(localFamilyStore.loadIdRegistryStateJson())
+    }
+    private val idCloudClient = BaglaIdCloudFunctionClient()
+
+    private val _idGenerationHistory = MutableStateFlow(idRegistryEngine.getHistory())
+    val idGenerationHistory: StateFlow<List<IdGenerationHistoryEntry>> = _idGenerationHistory.asStateFlow()
+
+    private fun persistIdRegistryState() {
+        localFamilyStore.saveIdRegistryStateJson(idRegistryEngine.exportStateJson())
+        _idGenerationHistory.value = idRegistryEngine.getHistory()
+    }
+
     private val migratedMemberIdsAttempted = mutableSetOf<String>()
+    private val migratedFamilyIdsAttempted = mutableSetOf<String>()
 
     val userProfileState: StateFlow<UiState<UserProfile?>> = syncService.userProfileState
     val membersState: StateFlow<UiState<List<FamilyMember>>> = syncService.membersState
         .map { state ->
             when (state) {
-                is UiState.Success -> UiState.Success(MemberIdGenerator.migrateMissingMemberCodes(state.data).first)
+                is UiState.Success -> {
+                    idRegistryEngine.seedFromExisting(emptyList(), state.data)
+                    UiState.Success(MemberIdGenerator.migrateMissingMemberCodes(state.data).first)
+                }
                 else -> state
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), syncService.membersState.value)
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> = syncService.familyProfilesState
+        .map { state ->
+            when (state) {
+                is UiState.Success -> {
+                    idRegistryEngine.seedFromExisting(state.data, emptyList())
+                    UiState.Success(MemberIdGenerator.migrateMissingFamilyCodes(state.data).first)
+                }
+                else -> state
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), syncService.familyProfilesState.value)
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> = syncService.activityLogsState
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> = syncService.eventsState
     val galleryState: StateFlow<UiState<List<GalleryItem>>> = syncService.galleryState
@@ -209,17 +241,40 @@ class BaglaViewModel(
                 }
             }
         }
-        // Automatically migrate existing cloud members lacking a permanent B-DDMM-XX-001 ID
+        // Automatically assign permanent BF-YYYY-XX-NNNN IDs ONLY to existing members lacking any valid ID
+        // (existing legacy B-DDMM-XX-NNN and BF-YYYY-XX-NNNN IDs are NEVER overwritten)
         viewModelScope.launch {
             syncService.membersState.collect { state ->
                 val rawMembers = (state as? UiState.Success)?.data.orEmpty()
-                if (rawMembers.isEmpty() || !canEditSharedData()) return@collect
+                if (rawMembers.isEmpty()) return@collect
+                idRegistryEngine.seedFromExisting(emptyList(), rawMembers)
+                if (!canEditSharedData()) return@collect
                 val (_, newlyMigrated) = MemberIdGenerator.migrateMissingMemberCodes(rawMembers)
                 val pendingToPersist = newlyMigrated.filter {
                     it.id.isNotBlank() && migratedMemberIdsAttempted.add(it.id)
                 }
                 if (pendingToPersist.isNotEmpty()) {
                     familyRepository.migrateMemberCodesBatch(currentScope(), pendingToPersist)
+                    idRegistryEngine.seedFromExisting(emptyList(), pendingToPersist)
+                    persistIdRegistryState()
+                }
+            }
+        }
+        // Automatically assign permanent BF-0001 Family IDs ONLY to existing family profiles lacking one
+        viewModelScope.launch {
+            syncService.familyProfilesState.collect { state ->
+                val rawProfiles = (state as? UiState.Success)?.data.orEmpty()
+                if (rawProfiles.isEmpty()) return@collect
+                idRegistryEngine.seedFromExisting(rawProfiles, emptyList())
+                if (!canEditSharedData()) return@collect
+                val (_, newlyMigrated) = MemberIdGenerator.migrateMissingFamilyCodes(rawProfiles)
+                val pendingToPersist = newlyMigrated.filter {
+                    it.id.isNotBlank() && migratedFamilyIdsAttempted.add(it.id)
+                }
+                if (pendingToPersist.isNotEmpty()) {
+                    familyRepository.migrateFamilyCodesBatch(currentScope(), pendingToPersist)
+                    idRegistryEngine.seedFromExisting(pendingToPersist, emptyList())
+                    persistIdRegistryState()
                 }
             }
         }
@@ -367,19 +422,93 @@ class BaglaViewModel(
 
     // --- ATOMIC MEMBER & LINEAGE WRITE ---
 
-    fun saveMember(member: FamilyMember, onSuccess: () -> Unit = {}) {
+    fun saveMember(
+        member: FamilyMember,
+        onSuccess: () -> Unit = {}
+    ) {
         if (rejectReadOnlyIfNeeded()) return
+        val confirmedInitials = BaglaIdSystem.consumePendingConfirmedInitials()
         viewModelScope.launch {
             val scope = currentScope()
             val currentList = (membersState.value as? UiState.Success)?.data.orEmpty()
+            val currentFamilies = (familyProfilesState.value as? UiState.Success)?.data.orEmpty()
+            idRegistryEngine.seedFromExisting(currentFamilies, currentList)
+
             val (autoGen, autoBranch) = FamilyLineageEngine.previewForCandidate(member, currentList)
-            val normalizedMember = MemberIdGenerator.assignPermanentCodeIfMissing(
-                member = member.copy(
-                    generation = autoGen,
-                    branchName = autoBranch
-                ),
-                existingMembers = currentList
+            val existingRecord = member.id.takeIf { it.isNotBlank() }?.let { id ->
+                currentList.firstOrNull { it.id == id }
+            }
+
+            val resolvedFamilyCode = when {
+                BaglaIdSystem.isValidFamilyId(member.familyCode) -> member.familyCode.trim()
+                existingRecord != null && BaglaIdSystem.isValidFamilyId(existingRecord.familyCode) -> existingRecord.familyCode.trim()
+                currentFamilies.isNotEmpty() -> BaglaIdSystem.resolveFamilyCodeForMember(member.copy(branchName = autoBranch), currentFamilies)
+                else -> ""
+            }
+
+            val baseCandidate = member.copy(
+                generation = autoGen,
+                branchName = autoBranch,
+                familyCode = resolvedFamilyCode
             )
+
+            // Permanent Member ID rule:
+            // - Existing valid ID (BF-... or legacy B-...) NEVER changes on rename, father edit, death, or family transfer.
+            // - New member allocates via authoritative Cloud Function (with atomic transaction + idempotency),
+            //   falling back cleanly to thread-safe synchronized local engine if Functions aren't deployed yet.
+            val permanentMemberCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
+                existingRecord.memberCode.trim()
+            } else if (BaglaIdSystem.isValidMemberId(baseCandidate.memberCode)) {
+                baseCandidate.memberCode.trim()
+            } else {
+                val requestId = "mem_${UUID.randomUUID()}"
+                val remoteCode = idCloudClient.allocateMemberIdRemote(
+                    requestId = requestId,
+                    memberDocId = baseCandidate.id,
+                    familyCode = resolvedFamilyCode,
+                    fullName = baseCandidate.fullName,
+                    gujaratiName = baseCandidate.gujaratiName,
+                    fatherName = baseCandidate.fatherName,
+                    confirmedInitials = confirmedInitials,
+                    existingMemberCode = baseCandidate.memberCode,
+                    registrationYear = BaglaIdSystem.currentYear(),
+                    scopePath = scope.rootPath()
+                ).getOrNull()
+
+                if (!remoteCode.isNullOrBlank() && BaglaIdSystem.isValidMemberId(remoteCode)) {
+                    idRegistryEngine.recordExternalMemberAllocation(
+                        memberIdCode = remoteCode,
+                        memberDocId = baseCandidate.id,
+                        familyIdCode = resolvedFamilyCode,
+                        displayName = baseCandidate.displayName(_language.value),
+                        actorUid = currentUserId,
+                        actorName = currentUserName
+                    )
+                    persistIdRegistryState()
+                    remoteCode
+                } else {
+                    val localCode = idRegistryEngine.allocateMemberId(
+                        member = baseCandidate,
+                        allMembers = currentList,
+                        registrationYear = BaglaIdSystem.currentYear(),
+                        confirmedInitials = confirmedInitials,
+                        requestId = requestId,
+                        actorUid = currentUserId,
+                        actorName = currentUserName
+                    )
+                    persistIdRegistryState()
+                    localCode
+                }
+            }
+
+            val normalizedMember = if (existingRecord != null) {
+                idRegistryEngine.preserveMemberIdOnUpdate(
+                    existingMember = existingRecord,
+                    updatedMember = baseCandidate.copy(memberCode = permanentMemberCode)
+                )
+            } else {
+                baseCandidate.copy(memberCode = permanentMemberCode)
+            }
 
             val predictedId = member.id.ifBlank { "__new_candidate__" }
             val updatedWithSaved = currentList.filterNot { it.id == predictedId } + normalizedMember.copy(id = predictedId)
@@ -400,7 +529,7 @@ class BaglaViewModel(
                 lineageUpdates = lineageUpdates,
                 canModifyPrivilegedFields = isAdmin.value || !scope.isSharedFamily,
                 activityAction = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
-                activitySummary = "${normalizedMember.displayName(_language.value)} (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
+                activitySummary = "${normalizedMember.displayName(_language.value)} [${normalizedMember.memberCode}] (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
                 actorName = currentUserName,
                 actorRole = currentUserRole.value.name
             )
@@ -408,9 +537,9 @@ class BaglaViewModel(
                 syncService.clearWriteError()
                 syncService.triggerImmediateRestRefreshIfActive()
                 _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                    "સભ્યની માહિતી લાઇવ સેવ થઈ (શાખા: ${normalizedMember.branchName}, પેઢી: ${normalizedMember.generation})."
+                    "સભ્ય લાઇવ સેવ થયા • Member ID: ${normalizedMember.memberCode}"
                 } else {
-                    "Family member synced live (${normalizedMember.branchName}, Gen ${normalizedMember.generation})."
+                    "Member synced live • Member ID: ${normalizedMember.memberCode}"
                 }
                 onSuccess()
             }.onFailure { err ->
@@ -448,14 +577,23 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             val scope = currentScope()
+            val deletedMember = (membersState.value as? UiState.Success)?.data
+                ?.firstOrNull { it.id == memberId }
+            val deletedCode = deletedMember?.memberCode?.trim().orEmpty()
             familyRepository.deleteFamilyMember(scope, memberId)
                 .onSuccess {
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
+                    if (BaglaIdSystem.isValidMemberId(deletedCode)) {
+                        // Permanently reserve deleted Member ID so it is NEVER reused
+                        idRegistryEngine.markMemberDeleted(deletedCode)
+                        persistIdRegistryState()
+                        runCatching { idCloudClient.markIdRecordDeletedRemote("MEMBER", deletedCode) }
+                    }
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = "MEMBER_DELETED",
-                        summary = "Removed member record $memberId",
+                        summary = "Removed member record $memberId ${if (deletedCode.isNotBlank()) "($deletedCode reserved)" else ""}".trim(),
                         actorName = currentUserName,
                         actorRole = currentUserRole.value.name
                     )
@@ -468,20 +606,70 @@ class BaglaViewModel(
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             val scope = currentScope()
-            familyRepository.saveFamilyProfile(scope, profile)
+            val currentFamilies = (familyProfilesState.value as? UiState.Success)?.data.orEmpty()
+            idRegistryEngine.seedFromExisting(currentFamilies, emptyList())
+            val existingProfile = profile.id.takeIf { it.isNotBlank() }?.let { id ->
+                currentFamilies.firstOrNull { it.id == id }
+            }
+
+            // Permanent Family ID rule (`BF-0001`, `BF-0002`, ...):
+            // - NEVER changes on edit; NEVER resets across years; NEVER reused on delete.
+            val permanentFamilyCode = when {
+                existingProfile != null && BaglaIdSystem.isValidFamilyId(existingProfile.familyCode) ->
+                    existingProfile.familyCode.trim()
+                BaglaIdSystem.isValidFamilyId(profile.familyCode) ->
+                    profile.familyCode.trim()
+                else -> {
+                    val requestId = "fam_${UUID.randomUUID()}"
+                    val displayTitle = profile.familyName.trim().ifBlank { profile.gujaratiFamilyName.trim() }
+                    val remoteCode = idCloudClient.allocateFamilyIdRemote(
+                        requestId = requestId,
+                        familyDocId = profile.id,
+                        familyName = displayTitle,
+                        existingFamilyCode = profile.familyCode,
+                        scopePath = scope.rootPath()
+                    ).getOrNull()
+
+                    if (!remoteCode.isNullOrBlank() && BaglaIdSystem.isValidFamilyId(remoteCode)) {
+                        idRegistryEngine.recordExternalFamilyAllocation(
+                            familyIdCode = remoteCode,
+                            familyDocId = profile.id,
+                            familyName = displayTitle,
+                            actorUid = currentUserId,
+                            actorName = currentUserName
+                        )
+                        persistIdRegistryState()
+                        remoteCode
+                    } else {
+                        val localCode = idRegistryEngine.allocateFamilyId(
+                            familyDocId = profile.id,
+                            familyName = displayTitle,
+                            existingFamilyCode = profile.familyCode,
+                            requestId = requestId,
+                            actorUid = currentUserId,
+                            actorName = currentUserName
+                        )
+                        persistIdRegistryState()
+                        localCode
+                    }
+                }
+            }
+
+            val normalizedProfile = profile.copy(familyCode = permanentFamilyCode)
+            familyRepository.saveFamilyProfile(scope, normalizedProfile)
                 .onSuccess {
                     syncService.clearWriteError()
                     familyRepository.recordActivityLog(
                         scope = scope,
                         action = if (profile.id.isBlank()) "FAMILY_PROFILE_CREATED" else "FAMILY_PROFILE_UPDATED",
-                        summary = profile.displayTitle(_language.value),
+                        summary = "${normalizedProfile.displayTitle(_language.value)} [${normalizedProfile.familyCode}]",
                         actorName = currentUserName,
                         actorRole = currentUserRole.value.name
                     )
                     _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "પરિવાર પ્રોફાઇલ સુરક્ષિત રીતે સેવ થઈ."
+                        "પરિવાર પ્રોફાઇલ સેવ થઈ • Family ID: ${normalizedProfile.familyCode}"
                     } else {
-                        "Family profile saved successfully."
+                        "Family profile saved • Family ID: ${normalizedProfile.familyCode}"
                     }
                     onSuccess()
                 }
@@ -492,8 +680,19 @@ class BaglaViewModel(
     fun deleteFamilyProfile(profileId: String) {
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
+            val deletedCode = (familyProfilesState.value as? UiState.Success)?.data
+                ?.firstOrNull { it.id == profileId }
+                ?.familyCode?.trim().orEmpty()
             familyRepository.deleteFamilyProfile(currentScope(), profileId)
-                .onSuccess { syncService.clearWriteError() }
+                .onSuccess {
+                    syncService.clearWriteError()
+                    if (BaglaIdSystem.isValidFamilyId(deletedCode)) {
+                        // Permanently reserve deleted Family ID so it is NEVER reused
+                        idRegistryEngine.markFamilyDeleted(deletedCode)
+                        persistIdRegistryState()
+                        runCatching { idCloudClient.markIdRecordDeletedRemote("FAMILY", deletedCode) }
+                    }
+                }
                 .onFailure { handleWriteFailure(it, "Delete Family Profile") }
         }
     }

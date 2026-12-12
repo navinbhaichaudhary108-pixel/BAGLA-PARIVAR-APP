@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
@@ -81,6 +85,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
+import com.example.domain.BaglaIdSystem
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.ContactAndExportHelpers.DigitalIdCardTheme
 import com.example.domain.MemberIdGenerator
@@ -124,6 +130,7 @@ private val SmartCardCornerRadius = 16.dp
 fun DigitalIdCardScreen(
     language: AppLanguage,
     members: List<FamilyMember>,
+    familyProfiles: List<FamilyProfile> = emptyList(),
     initialMemberId: String? = null,
     onSaveMember: ((FamilyMember) -> Unit)? = null,
     onOpenMemberProfile: ((String) -> Unit)? = null,
@@ -252,9 +259,10 @@ fun DigitalIdCardScreen(
                 }
             }
         } else {
+            val familyCode = BaglaIdSystem.resolveFamilyCodeForMember(selected, familyProfiles)
             val memberCode = MemberIdGenerator.resolveDisplayCode(selected, members)
             val completion = ContactAndExportHelpers.profileCompletionPercent(selected)
-            val safePayload = ContactAndExportHelpers.buildSafeEmergencyQrPayload(selected, memberCode)
+            val safePayload = ContactAndExportHelpers.buildSafeEmergencyQrPayload(selected, memberCode, familyCode)
 
             Column(
                 modifier = Modifier
@@ -495,6 +503,7 @@ fun DigitalIdCardScreen(
                         if (flipRotation <= 90f) {
                             LuxuryDigitalIdFrontCard(
                                 member = selected,
+                                familyCode = familyCode,
                                 memberCode = memberCode,
                                 theme = activeTheme,
                                 language = language
@@ -507,6 +516,7 @@ fun DigitalIdCardScreen(
                             ) {
                                 LuxuryDigitalIdBackCard(
                                     member = selected,
+                                    familyCode = familyCode,
                                     memberCode = memberCode,
                                     safePayload = safePayload,
                                     theme = activeTheme,
@@ -514,6 +524,118 @@ fun DigitalIdCardScreen(
                                     onQrClick = { showQrPreviewDialog = true }
                                 )
                             }
+                        }
+                    }
+                }
+
+                // 3b. Permanent Family ID & Member ID Separate Display + 1-Tap Copy Strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Family ID", familyCode))
+                            Toast.makeText(
+                                context,
+                                if (isGu) "Family ID કોપી થયું: $familyCode" else "Family ID copied: $familyCode",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
+                        border = BorderStroke(1.dp, LuxuryMetallicGold),
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .height(40.dp)
+                            .testTag("copy_family_id_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Family ID",
+                                    fontSize = 8.5.sp,
+                                    lineHeight = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = familyCode,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = if (isGu) "Family ID કોપી કરો" else "Copy Family ID",
+                                tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Member ID", memberCode))
+                            Toast.makeText(
+                                context,
+                                if (isGu) "Member ID કોપી થયું: $memberCode" else "Member ID copied: $memberCode",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
+                        border = BorderStroke(1.dp, LuxuryMetallicGold),
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .height(40.dp)
+                            .testTag("copy_member_id_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Member ID",
+                                    fontSize = 8.5.sp,
+                                    lineHeight = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = memberCode,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = if (isGu) "Member ID કોપી કરો" else "Copy Member ID",
+                                tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                     }
                 }
@@ -594,7 +716,8 @@ fun DigitalIdCardScreen(
                                     language = language,
                                     spouseName = spouseName,
                                     memberCodeOverride = memberCode,
-                                    theme = activeTheme
+                                    theme = activeTheme,
+                                    familyCodeOverride = familyCode
                                 )
                                 Toast.makeText(
                                     context,
@@ -639,7 +762,8 @@ fun DigitalIdCardScreen(
                                     preferWhatsApp = false,
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
-                                    renderBackSide = isBackSide
+                                    renderBackSide = isBackSide,
+                                    familyCodeOverride = familyCode
                                 )
                                 Toast.makeText(
                                     context,
@@ -689,7 +813,8 @@ fun DigitalIdCardScreen(
                                     preferWhatsApp = true,
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
-                                    renderBackSide = isBackSide
+                                    renderBackSide = isBackSide,
+                                    familyCodeOverride = familyCode
                                 )
                                 Toast.makeText(
                                     context,
@@ -732,7 +857,8 @@ fun DigitalIdCardScreen(
                                     language = language,
                                     spouseName = spouseName,
                                     memberCodeOverride = memberCode,
-                                    theme = activeTheme
+                                    theme = activeTheme,
+                                    familyCodeOverride = familyCode
                                 )
                                 Toast.makeText(
                                     context,
@@ -891,13 +1017,14 @@ fun DigitalIdCardScreen(
 
     // Authorized Member Profile & QR Verification Dialog
     if (showQrPreviewDialog && selected != null) {
+        val famCode = BaglaIdSystem.resolveFamilyCodeForMember(selected, familyProfiles)
         val code = MemberIdGenerator.resolveDisplayCode(selected, members)
-        val safePayload = ContactAndExportHelpers.buildSafeEmergencyQrPayload(selected, code)
+        val safePayload = ContactAndExportHelpers.buildSafeEmergencyQrPayload(selected, code, famCode)
         AlertDialog(
             onDismissRequest = { showQrPreviewDialog = false },
             title = {
                 Text(
-                    text = if (isGu) "સભ્ય QR ઓળખ ($code)" else "Member Profile QR ($code)",
+                    text = if (isGu) "સભ્ય QR ઓળખ ($famCode • $code)" else "Member Profile QR ($famCode • $code)",
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -960,6 +1087,7 @@ fun DigitalIdCardScreen(
  */
 @Composable
 private fun LuxurySmartCardShell(
+    familyCode: String,
     memberCode: String,
     theme: DigitalIdCardTheme,
     testTagName: String,
@@ -1035,21 +1163,36 @@ private fun LuxurySmartCardShell(
                             headerTitleContent()
                         }
 
-                        // Unique Smart Family ID Pill
+                        // Separate Family ID & Member ID Stacked Metallic Pill
                         Surface(
                             color = Color(theme.pillBgArgb),
                             shape = RoundedCornerShape(6.dp),
                             border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.65f))
                         ) {
-                            Text(
-                                text = memberCode,
-                                fontSize = 8.4.sp,
-                                color = Color(theme.pillTextArgb),
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.5.dp),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = "Family ID: $familyCode",
+                                    fontSize = 7.sp,
+                                    lineHeight = 8.5.sp,
+                                    color = Color(theme.pillTextArgb),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    text = "Member ID: $memberCode",
+                                    fontSize = 7.sp,
+                                    lineHeight = 8.5.sp,
+                                    color = Color(theme.pillTextArgb),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -1109,6 +1252,7 @@ private fun LuxurySmartCardShell(
 @Composable
 private fun LuxuryDigitalIdFrontCard(
     member: FamilyMember,
+    familyCode: String,
     memberCode: String,
     theme: DigitalIdCardTheme,
     language: AppLanguage
@@ -1130,6 +1274,7 @@ private fun LuxuryDigitalIdFrontCard(
     val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
 
     LuxurySmartCardShell(
+        familyCode = familyCode,
         memberCode = memberCode,
         theme = theme,
         testTagName = "digital_id_front_card",
@@ -1310,6 +1455,7 @@ private fun FrontDetailRow(
 @Composable
 private fun LuxuryDigitalIdBackCard(
     member: FamilyMember,
+    familyCode: String,
     memberCode: String,
     safePayload: String,
     theme: DigitalIdCardTheme,
@@ -1327,6 +1473,7 @@ private fun LuxuryDigitalIdBackCard(
     val pinCode = member.pinCode.trim().ifBlank { notRecorded }
 
     LuxurySmartCardShell(
+        familyCode = familyCode,
         memberCode = memberCode,
         theme = theme,
         testTagName = "digital_id_back_card",
@@ -1446,14 +1593,24 @@ private fun LuxuryDigitalIdBackCard(
             ) {
                 GoldBracketQrBox(
                     payload = safePayload,
-                    qrSize = 72.dp,
+                    qrSize = 68.dp,
                     bracketColor = borderAccent
                 )
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Family: $familyCode",
+                    fontSize = 7.4.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = labelInk,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 Text(
                     text = memberCode,
-                    fontSize = 8.sp,
-                    lineHeight = 10.sp,
+                    fontSize = 7.4.sp,
+                    lineHeight = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = accentInk,
                     textAlign = TextAlign.Center,
@@ -1462,8 +1619,8 @@ private fun LuxuryDigitalIdBackCard(
                 )
                 Text(
                     text = if (language == AppLanguage.GUJARATI) "પ્રોફાઈલ QR" else "Profile QR",
-                    fontSize = 7.4.sp,
-                    lineHeight = 9.sp,
+                    fontSize = 7.sp,
+                    lineHeight = 8.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = labelInk,
                     textAlign = TextAlign.Center,

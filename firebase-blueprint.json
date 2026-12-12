@@ -76,6 +76,8 @@
         "memberRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "GUEST", "READ_ONLY_MEMBER"] },
         "hideSensitiveDates": { "type": "boolean" },
         "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED"] },
+        "memberCode": { "type": "string", "description": "Permanent Member ID (BF-YYYY-NK-0001 or preserved legacy B-DDMM-XX-NNN)" },
+        "familyCode": { "type": "string", "description": "Permanent Family ID (BF-0001)" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -83,9 +85,10 @@
     },
     "FamilyProfile": {
       "title": "FamilyProfile",
-      "description": "Dedicated family or branch profile with introduction, history, achievements, logo, cover photo, and gallery.",
+      "description": "Dedicated family or branch profile with permanent BF-0001 Family ID, introduction, history, achievements, logo, cover photo, and gallery.",
       "type": "object",
       "properties": {
+        "familyCode": { "type": "string", "description": "Permanent sequential global Family ID (BF-0001)" },
         "familyName": { "type": "string" },
         "gujaratiFamilyName": { "type": "string" },
         "logoUri": { "type": "string" },
@@ -336,6 +339,68 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "familyName", "createdBy", "active", "createdAt", "updatedAt"]
+    },
+    "IdCounter": {
+      "title": "IdCounter",
+      "description": "Backend-only atomic global Family counter (families) and per-year Member counters (members_YYYY).",
+      "type": "object",
+      "properties": {
+        "year": { "type": "integer" },
+        "lastSerial": { "type": "integer" },
+        "lastGeneratedId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lastSerial", "lastGeneratedId", "updatedAt"]
+    },
+    "FamilyIdRegistry": {
+      "title": "FamilyIdRegistry",
+      "description": "Permanent immutable registry of allocated Family IDs (BF-0001) preventing reuse or duplication.",
+      "type": "object",
+      "properties": {
+        "familyIdCode": { "type": "string" },
+        "familyDocId": { "type": "string" },
+        "familyName": { "type": "string" },
+        "serial": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "DELETED"] },
+        "createdBy": { "type": "string" },
+        "requestId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyIdCode", "serial", "status", "createdAt"]
+    },
+    "MemberIdRegistry": {
+      "title": "MemberIdRegistry",
+      "description": "Permanent immutable registry of allocated Member IDs (BF-YYYY-NK-0001) preventing reuse or duplication.",
+      "type": "object",
+      "properties": {
+        "memberIdCode": { "type": "string" },
+        "memberDocId": { "type": "string" },
+        "familyIdCode": { "type": "string" },
+        "year": { "type": "integer" },
+        "initials": { "type": "string" },
+        "serial": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "DELETED"] },
+        "createdBy": { "type": "string" },
+        "requestId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberIdCode", "year", "initials", "serial", "status", "createdAt"]
+    },
+    "IdGenerationHistory": {
+      "title": "IdGenerationHistory",
+      "description": "Append-only backend audit history of all allocated Family and Member IDs.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["FAMILY", "MEMBER"] },
+        "allocatedId": { "type": "string" },
+        "targetDocId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "year": { "type": "integer" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "allocatedId", "createdAt"]
     }
   },
   "firestore": {
@@ -446,6 +511,22 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Authorized admin roles for release management."
+    },
+    "/id_counters/{counterId}": {
+      "schema": { "$ref": "#/entities/IdCounter" },
+      "description": "Backend-only atomic global Family and per-year Member counters (read-only for Admin)."
+    },
+    "/id_registry_families/{familyIdCode}": {
+      "schema": { "$ref": "#/entities/FamilyIdRegistry" },
+      "description": "Permanent immutable Family ID registry preventing reuse or duplicates."
+    },
+    "/id_registry_members/{memberIdCode}": {
+      "schema": { "$ref": "#/entities/MemberIdRegistry" },
+      "description": "Permanent immutable Member ID registry preventing reuse or duplicates."
+    },
+    "/id_generation_history/{entryId}": {
+      "schema": { "$ref": "#/entities/IdGenerationHistory" },
+      "description": "Append-only backend audit log of generated Family and Member IDs."
     }
   }
 }

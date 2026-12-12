@@ -1097,5 +1097,137 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
   );
 });
 
+test("BAGLA PARIVAR Family ID & Member ID System: immutable IDs, legacy preservation, family transfer allowed, and backend-only counter/registry locks", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const created = pastTime(5000);
+
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("family_profiles").doc("fp_0001").set({
+      familyCode: "BF-0001",
+      familyName: "Govdabhai Branch",
+      gujaratiFamilyName: "ગોવદાભાઈ શાખા",
+      mainVillage: "Ranesari",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_nk_1").set({
+      memberCode: "BF-2026-NK-0001",
+      familyCode: "BF-0001",
+      fullName: "Navin Kana Chaudhary",
+      gujaratiName: "નવીન કાના ચૌધરી",
+      branchName: "ગોવદાભાઈ શાખા",
+      generation: 3,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_legacy_1").set({
+      memberCode: "B-1508-NK-001",
+      familyCode: "BF-0001",
+      fullName: "Legacy Member",
+      branchName: "મુખ્ય શાખા",
+      generation: 2,
+      gender: "MALE",
+      bloodGroup: "A+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Rename, deathDate, and Family Transfer (BF-0001 -> BF-0002) SUCCEED when memberCode is UNCHANGED
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_nk_1").update({
+      fullName: "Navinbhai Kanabhai Chaudhary",
+      familyCode: "BF-0002",
+      deathDate: "",
+      memberCode: "BF-2026-NK-0001",
+      updatedAt: pastTime(2000),
+    })
+  );
+
+  // Mutating an existing permanent memberCode MUST FAIL (even for Super Admin)
+  await assertFails(
+    adminDb.collection("families").doc(globalId).collection("members").doc("mem_nk_1").update({
+      memberCode: "BF-2026-NK-9999",
+      updatedAt: pastTime(1500),
+    })
+  );
+  await assertFails(
+    adminDb.collection("families").doc(globalId).collection("members").doc("mem_legacy_1").update({
+      memberCode: "BF-2026-LM-0002",
+      updatedAt: pastTime(1500),
+    })
+  );
+
+  // Mutating an existing permanent familyCode on family_profiles MUST FAIL (even for Super Admin)
+  await assertFails(
+    adminDb.collection("families").doc(globalId).collection("family_profiles").doc("fp_0001").update({
+      familyCode: "BF-0099",
+      updatedAt: pastTime(1500),
+    })
+  );
+
+  // Reject malformed memberCode
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_bad").set({
+      memberCode: "BAD-ID-123",
+      fullName: "Bad ID Member",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Seed backend-managed ID registries & counters and verify strict lockouts
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("id_counters").doc("families").set({ current: 1 });
+    await db.collection("id_registry_families").doc("BF-0001").set({ familyIdCode: "BF-0001", status: "ACTIVE" });
+    await db.collection("id_registry_members").doc("BF-2026-NK-0001").set({ memberIdCode: "BF-2026-NK-0001", status: "ACTIVE" });
+    await db.collection("id_generation_history").doc("h1").set({ type: "FAMILY", allocatedId: "BF-0001" });
+    await db.collection("id_idempotency_keys").doc("req_1").set({ allocatedId: "BF-0001" });
+  });
+
+  // Regular users CANNOT read or write counters, registries, history, or idempotency keys
+  await assertFails(aliceDb.collection("id_counters").doc("families").get());
+  await assertFails(aliceDb.collection("id_registry_families").get());
+  await assertFails(aliceDb.collection("id_registry_members").get());
+  await assertFails(aliceDb.collection("id_generation_history").get());
+  await assertFails(aliceDb.collection("id_idempotency_keys").doc("req_1").get());
+
+  // Bootstrapped Admin CAN read counters, registries, and history — but CANNOT write/tamper/delete directly
+  await assertSucceeds(adminDb.collection("id_counters").doc("families").get());
+  await assertSucceeds(adminDb.collection("id_registry_families").get());
+  await assertSucceeds(adminDb.collection("id_registry_members").get());
+  await assertSucceeds(adminDb.collection("id_generation_history").get());
+
+  await assertFails(adminDb.collection("id_counters").doc("families").update({ current: 0 }));
+  await assertFails(adminDb.collection("id_registry_families").doc("BF-0001").delete());
+  await assertFails(adminDb.collection("id_registry_members").doc("BF-2026-NK-0001").delete());
+  await assertFails(adminDb.collection("id_generation_history").doc("h1").delete());
+  await assertFails(adminDb.collection("id_idempotency_keys").doc("req_1").get());
+});
+
 
 

@@ -97,6 +97,7 @@ import com.example.domain.CloudPhotoEncoder
 import com.example.domain.FamilyTreeGraphBuilder
 import com.example.domain.MemberIdGenerator
 import com.example.ui.theme.BrightGold
+import com.example.domain.IdGenerationHistoryEntry
 import com.example.ui.theme.themePreviewColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -164,7 +165,8 @@ fun ApkPortalAndAdminScreen(
     onUpdateFamilyMemberRole: (String, UserRole, String) -> Unit = { _, _, _ -> },
     onTriggerGlobalSyncCheck: () -> Unit = {},
     forceSyncResult: ForceSyncResult? = null,
-    onDismissForceSyncResult: () -> Unit = {}
+    onDismissForceSyncResult: () -> Unit = {},
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -943,7 +945,8 @@ fun ApkPortalAndAdminScreen(
                                 onUpdateFamilyMemberRole = onUpdateFamilyMemberRole,
                                 onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
                                 forceSyncResult = forceSyncResult,
-                                onDismissForceSyncResult = onDismissForceSyncResult
+                                onDismissForceSyncResult = onDismissForceSyncResult,
+                                idGenerationHistory = idGenerationHistory
                             )
                         }
                     }
@@ -1093,7 +1096,8 @@ fun ApkPortalAndAdminScreen(
             onSave = { updated ->
                 showEditMyProfileDialog = false
                 onSaveMember(updated) {}
-            }
+            },
+            familyProfiles = familyProfiles
         )
     }
 

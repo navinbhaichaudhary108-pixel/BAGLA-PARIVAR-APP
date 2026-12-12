@@ -45,13 +45,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.BuildConfig
 import com.example.data.ActivityLog
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.UserRole
+import com.example.domain.BaglaIdSystem
 import com.example.domain.FamilyInsightsHelper
+import com.example.domain.IdGenerationHistoryEntry
+import com.example.domain.IdRecordType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Advanced Administrator Profile & Dashboard Section.
@@ -72,7 +91,8 @@ fun AdminProfileAndDashboardSection(
     language: AppLanguage,
     onOpenFamilyProfiles: () -> Unit,
     onApproveMember: (String, String) -> Unit,
-    onExportJsonBackup: () -> String
+    onExportJsonBackup: () -> String,
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -247,6 +267,14 @@ fun AdminProfileAndDashboardSection(
                 }
             }
         }
+
+        // 3b. Admin-Only Family ID & Member ID System Dashboard
+        AdminIdSystemManagementCard(
+            familyProfiles = familyProfiles,
+            members = members,
+            idGenerationHistory = idGenerationHistory,
+            language = language
+        )
 
         // 4. Admin Management Actions (Family Profiles & Data Export/Backup)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -425,6 +453,457 @@ private fun AdminMetricTile(label: String, value: String, modifier: Modifier = M
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun AdminIdSystemManagementCard(
+    familyProfiles: List<FamilyProfile>,
+    members: List<FamilyMember>,
+    idGenerationHistory: List<IdGenerationHistoryEntry>,
+    language: AppLanguage
+) {
+    val isGu = language == AppLanguage.GUJARATI
+    var idSearchQuery by remember { mutableStateOf("") }
+    var validationCheckCount by remember { mutableIntStateOf(0) }
+    val timeFormatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+
+    val report = remember(familyProfiles, members, idGenerationHistory, validationCheckCount) {
+        BaglaIdSystem.buildValidationReport(
+            families = familyProfiles,
+            members = members,
+            history = idGenerationHistory
+        )
+    }
+
+    val cleanQuery = idSearchQuery.trim()
+    val matchedFamilies = remember(cleanQuery, familyProfiles) {
+        if (cleanQuery.isEmpty()) {
+            emptyList()
+        } else {
+            familyProfiles.filter { fp ->
+                fp.familyCode.contains(cleanQuery, ignoreCase = true) ||
+                    fp.familyName.contains(cleanQuery, ignoreCase = true) ||
+                    fp.gujaratiFamilyName.contains(cleanQuery, ignoreCase = true)
+            }.take(6)
+        }
+    }
+    val matchedMembers = remember(cleanQuery, members) {
+        if (cleanQuery.isEmpty()) {
+            emptyList()
+        } else {
+            members.filter { m ->
+                m.memberCode.contains(cleanQuery, ignoreCase = true) ||
+                    m.familyCode.contains(cleanQuery, ignoreCase = true) ||
+                    m.fullName.contains(cleanQuery, ignoreCase = true) ||
+                    m.gujaratiName.contains(cleanQuery, ignoreCase = true)
+            }.take(8)
+        }
+    }
+
+    val royalMaroon = Color(0xFF4A0E17)
+    val warmGold = Color(0xFFD4A017)
+    val healthyGreen = Color(0xFF1B873F)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_id_system_card"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, warmGold.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Card Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Badge,
+                        contentDescription = null,
+                        tint = royalMaroon
+                    )
+                    Text(
+                        text = if (isGu) "Family & Member ID સિસ્ટમ" else "Family & Member ID System",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = royalMaroon
+                    )
+                }
+                Surface(
+                    color = royalMaroon,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "ADMIN",
+                        color = Color(0xFFFDE68A),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            // 1. KPI Counters Row (Total Families, Total Members, Current Year Registrations)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AdminMetricTile(
+                    label = if (isGu) "કુલ પરિવાર" else "Total Families",
+                    value = "${report.totalFamiliesRegistered}",
+                    modifier = Modifier.weight(1f)
+                )
+                AdminMetricTile(
+                    label = if (isGu) "કુલ સભ્યો" else "Total Members",
+                    value = "${report.totalMembersRegistered}",
+                    modifier = Modifier.weight(1f)
+                )
+                AdminMetricTile(
+                    label = if (isGu) "${report.currentYear} સભ્યો" else "${report.currentYear} Reg.",
+                    value = "${report.currentYearMembersRegistered}",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // 2. Last Generated Family ID & Member ID
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = royalMaroon.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, warmGold.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Text(
+                            text = if (isGu) "છેલ્લો Family ID" else "Last Family ID",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = report.lastGeneratedFamilyId.ifBlank { "BF-0000" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = royalMaroon,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1.35f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = royalMaroon.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, warmGold.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Text(
+                            text = if (isGu) "છેલ્લો Member ID" else "Last Member ID",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = report.lastGeneratedMemberId.ifBlank { "—" },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = royalMaroon,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 3. Family ID & Member ID Search
+            OutlinedTextField(
+                value = idSearchQuery,
+                onValueChange = { idSearchQuery = it },
+                label = {
+                    Text(
+                        if (isGu) "Family ID (BF-0001) અથવા Member ID (BF-2026-...) શોધો"
+                        else "Search Family ID (BF-0001) or Member ID"
+                    )
+                },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (idSearchQuery.isNotEmpty()) {
+                        IconButton(onClick = { idSearchQuery = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_id_search_input")
+            )
+
+            if (cleanQuery.isNotEmpty()) {
+                if (matchedFamilies.isEmpty() && matchedMembers.isEmpty()) {
+                    Text(
+                        text = if (isGu) "\"$cleanQuery\" માટે કોઈ Family ID અથવા Member ID મળ્યો નથી."
+                        else "No matching Family ID or Member ID found for \"$cleanQuery\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        matchedFamilies.forEach { fp ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = fp.displayTitle(language),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isGu) "પરિવાર • ${fp.mainVillage.ifBlank { "રાણેસરી" }}" else "Family • ${fp.mainVillage.ifBlank { "Ranesari" }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(color = royalMaroon, shape = RoundedCornerShape(8.dp)) {
+                                        Text(
+                                            text = fp.familyCode.ifBlank { "BF-0001" },
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        matchedMembers.forEach { m ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = m.displayName(language),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Family ID: ${m.familyCode.ifBlank { "—" }}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = m.memberCode.ifBlank { "—" },
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Duplicate ID Validation & Health Status
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (report.isHealthy) healthyGreen.copy(alpha = 0.11f) else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                border = BorderStroke(
+                    1.dp,
+                    if (report.isHealthy) healthyGreen.copy(alpha = 0.4f) else MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (report.isHealthy) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = if (report.isHealthy) healthyGreen else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (report.isHealthy) {
+                                    if (isGu) "0 ડુપ્લિકેટ Family ID • 0 ડુપ્લિકેટ Member ID"
+                                    else "0 Duplicate Family IDs • 0 Duplicate Member IDs"
+                                } else {
+                                    if (isGu) "ડુપ્લિકેટ/અમાન્ય ID મળ્યા: Family(${report.duplicateFamilyIds.size + report.invalidFamilyIds.size}), Member(${report.duplicateMemberIds.size + report.invalidMemberIds.size})"
+                                    else "Issues found: Family(${report.duplicateFamilyIds.size + report.invalidFamilyIds.size}), Member(${report.duplicateMemberIds.size + report.invalidMemberIds.size})"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (report.isHealthy) healthyGreen else MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    if (!report.isHealthy) {
+                        val details = buildList {
+                            if (report.duplicateFamilyIds.isNotEmpty()) add("Dup Family: ${report.duplicateFamilyIds.joinToString()}")
+                            if (report.duplicateMemberIds.isNotEmpty()) add("Dup Member: ${report.duplicateMemberIds.joinToString()}")
+                            if (report.invalidFamilyIds.isNotEmpty()) add("Invalid Family: ${report.invalidFamilyIds.joinToString()}")
+                            if (report.invalidMemberIds.isNotEmpty()) add("Invalid Member: ${report.invalidMemberIds.joinToString()}")
+                        }.joinToString(" • ")
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { validationCheckCount++ },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_validate_ids_button"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) {
+                                if (validationCheckCount == 0) "ડુપ્લિકેટ ID વેલિડેશન ચલાવો"
+                                else "વેલિડેશન પૂર્ણ (#$validationCheckCount) • ફરી ચકાસો"
+                            } else {
+                                if (validationCheckCount == 0) "Run Duplicate ID Validation"
+                                else "Validation Passed (#$validationCheckCount) • Re-check"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // 5. ID Generation History
+            HorizontalDivider()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.History,
+                    contentDescription = null,
+                    tint = royalMaroon,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isGu) "ID જનરેશન હિસ્ટ્રી (${report.history.size})" else "ID Generation History (${report.history.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = royalMaroon
+                )
+            }
+
+            if (report.history.isEmpty()) {
+                Text(
+                    text = if (isGu) "નવા પરિવાર અથવા સભ્યની નોંધણી થતા જ કાયમી ID હિસ્ટ્રી અહીં નોંધાશે."
+                    else "Permanent Family & Member ID allocations will appear here as new records are created.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    report.history.take(10).forEach { entry ->
+                        val isFamily = entry.type == IdRecordType.FAMILY
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.allocatedId,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = royalMaroon
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(entry.displayName.ifBlank { if (isFamily) "Family" else "Member" })
+                                            if (entry.createdAtMillis > 0L) {
+                                                append(" • ")
+                                                append(timeFormatter.format(Date(entry.createdAtMillis)))
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = if (isFamily) warmGold.copy(alpha = 0.25f) else royalMaroon.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (isFamily) "FAMILY" else "MEMBER",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = royalMaroon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
