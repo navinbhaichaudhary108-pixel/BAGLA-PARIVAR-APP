@@ -61,9 +61,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,9 +98,12 @@ import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.initializeFirebase
 import com.example.sync.GlobalBaglaSyncService
+import com.example.ui.components.BotanicalDeepForest
+import com.example.ui.components.BotanicalNavInactive
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiNavBadgeIcon
 import com.example.ui.components.NavinSageDeep
+import com.example.ui.theme.botanicalUiFontFamily
 import com.example.ui.components.VamshvrukshIcons
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
@@ -1223,21 +1228,31 @@ private fun BaglaAppScaffold(
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
                         val vanshvrukshActiveGreen = Color(0xFF15803D)
-                        val navinNavTextColor = if (darkTheme) Color(0xFFE8C86A) else NavinSageDeep
+                        val navinAiGreen = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1B873F)
+                        val activeLabelColor = if (darkTheme) Color(0xFFE6F4EC) else BotanicalDeepForest
+                        val inactiveLabelColor = if (darkTheme) Color(0xFFA7BDB1) else BotanicalNavInactive
+                        val navLabelFont = botanicalUiFontFamily(isGu)
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.Unspecified,
-                                selectedTextColor = navinNavTextColor,
-                                indicatorColor = if (darkTheme) NavinSageDeep.copy(alpha = 0.50f) else NavinSageDeep.copy(alpha = 0.14f),
-                                unselectedIconColor = Color.Unspecified,
-                                unselectedTextColor = navinNavTextColor
+                                selectedIconColor = navinAiGreen,
+                                selectedTextColor = activeLabelColor,
+                                indicatorColor = navinAiGreen.copy(alpha = 0.16f),
+                                unselectedIconColor = navinAiGreen,
+                                unselectedTextColor = inactiveLabelColor
                             )
                             MainTab.TREE -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = vanshvrukshActiveGreen,
-                                selectedTextColor = vanshvrukshActiveGreen,
-                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.16f)
+                                selectedTextColor = activeLabelColor,
+                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.16f),
+                                unselectedIconColor = inactiveLabelColor,
+                                unselectedTextColor = inactiveLabelColor
                             )
-                            else -> NavigationBarItemDefaults.colors()
+                            else -> NavigationBarItemDefaults.colors(
+                                selectedIconColor = activeLabelColor,
+                                selectedTextColor = activeLabelColor,
+                                unselectedIconColor = inactiveLabelColor,
+                                unselectedTextColor = inactiveLabelColor
+                            )
                         }
                         NavigationBarItem(
                             selected = isSelected,
@@ -1245,7 +1260,7 @@ private fun BaglaAppScaffold(
                             colors = itemColors,
                             icon = {
                                 if (tab == MainTab.SARTHI_AI) {
-                                    NavinAiNavBadgeIcon(selected = isSelected)
+                                    NavinAiNavBadgeIcon(selected = isSelected, isDark = darkTheme)
                                 } else {
                                     Icon(
                                         imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
@@ -1256,6 +1271,10 @@ private fun BaglaAppScaffold(
                             label = {
                                 Text(
                                     text = if (isGu) tab.guLabel else tab.enLabel,
+                                    fontFamily = navLabelFont,
+                                    fontSize = if (isSelected) 13.sp else 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                                    color = if (isSelected) activeLabelColor else inactiveLabelColor,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis

@@ -1,19 +1,26 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.Role
@@ -23,7 +30,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Soothing botanical palette for Navin AI
+// Soothing botanical palette & high-contrast botanical ink colors for Navin AI & BAGLA PARIVAR
+val NavinAiEmerald = Color(0xFF1B873F)
+val NavinAiEmeraldLight = Color(0xFF4ADE80)
+val BotanicalDeepForest = Color(0xFF143326)
+val BotanicalEarthyMoss = Color(0xFF3D5A4C)
+val BotanicalDeepOlive = Color(0xFF193B2C)
+val BotanicalSoftSage = Color(0xFF526E60)
+val BotanicalCharcoalGreen = Color(0xFF12261D)
+val BotanicalNavInactive = Color(0xFF456355)
 val NavinSageDeep = Color(0xFF1E4635)
 val NavinSageDarker = Color(0xFF143125)
 val NavinSageMid = Color(0xFF2B5E48)
@@ -39,23 +54,23 @@ val NavinChipBorder = Color(0xFFDCD6C3)
 val NavinDarkChipBorder = Color(0xFF2F443A)
 
 /**
- * Custom organic Banyan tree & botanical leaf emblem framed inside a gold-bordered
- * deep sage-green circular badge (#1E4635 & #C59B27).
+ * Signature Navin AI 3-Star Sparkle logo (`Icons.Filled.AutoAwesome`) in vibrant emerald green
+ * (`#1B873F`) with crisp white sparkle icon, matching the Home Screen AI tile & Bottom Nav tab.
  *
- * Scales cleanly across all 4 Navin AI touchpoints:
+ * Scales cleanly across all Navin AI touchpoints:
  * 1. Header badge (40.dp)
- * 2. Center welcome emblem (78.dp with delicate golden leaf accents)
+ * 2. Center welcome emblem (76.dp with soft emerald glow ring)
  * 3. Input capsule leading badge (24.dp)
- * 4. Bottom navigation center tab badge (26.dp)
+ * 4. Chat assistant avatar, typing indicator, overlay top bar & history dialog
  */
 @Composable
 fun NavinAiBanyanEmblem(
     size: Dp,
     showGoldenLeafAccents: Boolean = false,
-    contentDescriptionText: String? = "Navin AI Banyan Emblem",
+    contentDescriptionText: String? = "Navin AI",
     modifier: Modifier = Modifier
 ) {
-    val canvasSize = if (showGoldenLeafAccents) size * 1.44f else size
+    val outerSize = if (showGoldenLeafAccents) size * 1.28f else size
     val semanticMod = if (contentDescriptionText != null) {
         modifier.semantics {
             contentDescription = contentDescriptionText
@@ -66,322 +81,58 @@ fun NavinAiBanyanEmblem(
     }
 
     Box(
-        modifier = semanticMod.size(canvasSize),
+        modifier = semanticMod.size(outerSize),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = this.size.width
-            val h = this.size.height
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val badgeRadius = if (showGoldenLeafAccents) {
-                minOf(w, h) * 0.345f
-            } else {
-                minOf(w, h) * 0.47f
-            }
-
-            val goldGradient = Brush.linearGradient(
-                colors = listOf(NavinPaleGold, NavinSoftGold, NavinAntiqueGold, Color(0xFFA67E1A)),
-                start = Offset(cx - badgeRadius, cy - badgeRadius),
-                end = Offset(cx + badgeRadius, cy + badgeRadius)
+        if (showGoldenLeafAccents) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                NavinAiEmerald.copy(alpha = 0.24f),
+                                NavinAiEmerald.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        )
+                    )
             )
-
-            // Optional soft botanical halo & delicate flanking golden leaves for center hero
-            if (showGoldenLeafAccents) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            NavinSoftGold.copy(alpha = 0.24f),
-                            NavinSageDeep.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx, cy),
-                        radius = minOf(w, h) * 0.50f
-                    ),
-                    radius = minOf(w, h) * 0.50f,
-                    center = Offset(cx, cy)
-                )
-
-                // Subtle outer dashed-style fine botanical ring
-                drawCircle(
-                    color = NavinAntiqueGold.copy(alpha = 0.28f),
-                    radius = badgeRadius * 1.18f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = badgeRadius * 0.025f)
-                )
-
-                // Delicate golden leaf sprigs flanking left, right, and top-sides of the medallion
-                drawFlankingGoldenLeaves(
-                    cx = cx,
-                    cy = cy,
-                    r = badgeRadius,
-                    goldBrush = goldGradient
-                )
-            }
-
-            // Deep sage-green circular coin background
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(NavinSageMid, NavinSageDeep, NavinSageDarker),
-                    center = Offset(cx - badgeRadius * 0.16f, cy - badgeRadius * 0.22f),
-                    radius = badgeRadius * 1.25f
-                ),
-                radius = badgeRadius,
-                center = Offset(cx, cy)
-            )
-
-            // Metallic antique gold circular rim
-            val rimWidth = (badgeRadius * 0.095f).coerceAtLeast(1.3f)
-            drawCircle(
-                brush = goldGradient,
-                radius = badgeRadius - rimWidth * 0.5f,
-                center = Offset(cx, cy),
-                style = Stroke(width = rimWidth)
-            )
-
-            // Fine inner heirloom hairline ring (visible cleanly on medium/large emblems)
-            if (badgeRadius >= 22f) {
-                drawCircle(
-                    color = NavinPaleGold.copy(alpha = 0.35f),
-                    radius = badgeRadius * 0.855f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = (badgeRadius * 0.024f).coerceAtLeast(0.8f))
-                )
-            }
-
-            // Organic Banyan Tree & Botanical Leaves inside the circular badge
-            drawOrganicBanyanTree(
-                cx = cx,
-                cy = cy,
-                r = badgeRadius,
-                goldBrush = goldGradient
+        }
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(NavinAiEmerald),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(size * 0.56f)
             )
         }
     }
 }
 
-private fun DrawScope.drawOrganicBanyanTree(
-    cx: Float,
-    cy: Float,
-    r: Float,
-    goldBrush: Brush
-) {
-    val lineUnit = (r * 0.055f).coerceAtLeast(1.0f)
-
-    // 1. Curved golden earth horizon arc at base of tree
-    val groundPath = Path().apply {
-        moveTo(cx - r * 0.44f, cy + r * 0.46f)
-        quadraticTo(cx, cy + r * 0.36f, cx + r * 0.44f, cy + r * 0.46f)
-    }
-    drawPath(
-        path = groundPath,
-        brush = goldBrush,
-        style = Stroke(width = lineUnit * 0.95f, cap = StrokeCap.Round)
-    )
-
-    // 2. Central tapering Banyan trunk + sweeping left & right boughs
-    val trunkPath = Path().apply {
-        moveTo(cx - r * 0.10f, cy + r * 0.42f)
-        quadraticTo(cx - r * 0.06f, cy + r * 0.14f, cx - r * 0.07f, cy - r * 0.03f)
-        quadraticTo(cx - r * 0.18f, cy - r * 0.14f, cx - r * 0.34f, cy - r * 0.12f)
-        quadraticTo(cx - r * 0.17f, cy - r * 0.06f, cx - r * 0.04f, cy + r * 0.04f)
-        lineTo(cx + r * 0.04f, cy + r * 0.04f)
-        quadraticTo(cx + r * 0.17f, cy - r * 0.06f, cx + r * 0.34f, cy - r * 0.12f)
-        quadraticTo(cx + r * 0.18f, cy - r * 0.14f, cx + r * 0.07f, cy - r * 0.03f)
-        quadraticTo(cx + r * 0.06f, cy + r * 0.14f, cx + r * 0.10f, cy + r * 0.42f)
-        close()
-    }
-    drawPath(path = trunkPath, brush = goldBrush)
-
-    // 3. Signature hanging Banyan aerial prop roots (left & right)
-    val leftOuterRoot = Path().apply {
-        moveTo(cx - r * 0.30f, cy - r * 0.08f)
-        quadraticTo(cx - r * 0.33f, cy + r * 0.16f, cx - r * 0.28f, cy + r * 0.42f)
-    }
-    val leftInnerRoot = Path().apply {
-        moveTo(cx - r * 0.19f, cy - r * 0.04f)
-        quadraticTo(cx - r * 0.21f, cy + r * 0.18f, cx - r * 0.17f, cy + r * 0.40f)
-    }
-    val rightInnerRoot = Path().apply {
-        moveTo(cx + r * 0.19f, cy - r * 0.04f)
-        quadraticTo(cx + r * 0.21f, cy + r * 0.18f, cx + r * 0.17f, cy + r * 0.40f)
-    }
-    val rightOuterRoot = Path().apply {
-        moveTo(cx + r * 0.30f, cy - r * 0.08f)
-        quadraticTo(cx + r * 0.33f, cy + r * 0.16f, cx + r * 0.28f, cy + r * 0.42f)
-    }
-    val rootStroke = Stroke(width = lineUnit * 0.68f, cap = StrokeCap.Round)
-    drawPath(leftOuterRoot, brush = goldBrush, style = rootStroke)
-    drawPath(leftInnerRoot, brush = goldBrush, style = rootStroke)
-    drawPath(rightInnerRoot, brush = goldBrush, style = rootStroke)
-    drawPath(rightOuterRoot, brush = goldBrush, style = rootStroke)
-
-    // 4. Layered organic Banyan leaf canopy (graceful overlapping botanical leaves forming a lush crown)
-    // Crown center upright leaf
-    drawBotanicalLeaf(
-        tip = Offset(cx, cy - r * 0.64f),
-        base = Offset(cx, cy - r * 0.16f),
-        width = r * 0.22f,
-        brush = goldBrush
-    )
-    // Upper-left & upper-right leaves
-    drawBotanicalLeaf(
-        tip = Offset(cx - r * 0.31f, cy - r * 0.50f),
-        base = Offset(cx - r * 0.04f, cy - r * 0.12f),
-        width = r * 0.21f,
-        brush = goldBrush
-    )
-    drawBotanicalLeaf(
-        tip = Offset(cx + r * 0.31f, cy - r * 0.50f),
-        base = Offset(cx + r * 0.04f, cy - r * 0.12f),
-        width = r * 0.21f,
-        brush = goldBrush
-    )
-    // Wide outer left & right banyan canopy leaves
-    drawBotanicalLeaf(
-        tip = Offset(cx - r * 0.56f, cy - r * 0.22f),
-        base = Offset(cx - r * 0.12f, cy - r * 0.06f),
-        width = r * 0.22f,
-        brush = goldBrush
-    )
-    drawBotanicalLeaf(
-        tip = Offset(cx + r * 0.56f, cy - r * 0.22f),
-        base = Offset(cx + r * 0.12f, cy - r * 0.06f),
-        width = r * 0.22f,
-        brush = goldBrush
-    )
-    // Soft lower-side canopy buds
-    drawBotanicalLeaf(
-        tip = Offset(cx - r * 0.52f, cy + r * 0.02f),
-        base = Offset(cx - r * 0.20f, cy - r * 0.07f),
-        width = r * 0.15f,
-        brush = goldBrush
-    )
-    drawBotanicalLeaf(
-        tip = Offset(cx + r * 0.52f, cy + r * 0.02f),
-        base = Offset(cx + r * 0.20f, cy - r * 0.07f),
-        width = r * 0.15f,
-        brush = goldBrush
-    )
-
-    // Delicate dark-sage central midrib veins inside the top 3 leaves for crisp detail on medium/large emblems
-    if (r >= 24f) {
-        val veinColor = NavinSageDeep.copy(alpha = 0.65f)
-        val veinStroke = Stroke(width = lineUnit * 0.45f, cap = StrokeCap.Round)
-        drawLine(
-            color = veinColor,
-            start = Offset(cx, cy - r * 0.18f),
-            end = Offset(cx, cy - r * 0.51f),
-            strokeWidth = veinStroke.width,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = veinColor,
-            start = Offset(cx - r * 0.07f, cy - r * 0.16f),
-            end = Offset(cx - r * 0.24f, cy - r * 0.41f),
-            strokeWidth = veinStroke.width,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = veinColor,
-            start = Offset(cx + r * 0.07f, cy - r * 0.16f),
-            end = Offset(cx + r * 0.24f, cy - r * 0.41f),
-            strokeWidth = veinStroke.width,
-            cap = StrokeCap.Round
-        )
-    }
-}
-
-private fun DrawScope.drawFlankingGoldenLeaves(
-    cx: Float,
-    cy: Float,
-    r: Float,
-    goldBrush: Brush
-) {
-    // Delicate symmetrical curved golden leaf accents framing the circular badge
-    val leafAlpha = 0.85f
-    // Left upper & lower golden leaves
-    drawBotanicalLeaf(
-        tip = Offset(cx - r * 1.36f, cy - r * 0.34f),
-        base = Offset(cx - r * 1.03f, cy - r * 0.04f),
-        width = r * 0.18f,
-        brush = goldBrush,
-        alpha = leafAlpha
-    )
-    drawBotanicalLeaf(
-        tip = Offset(cx - r * 1.32f, cy + r * 0.34f),
-        base = Offset(cx - r * 1.03f, cy + r * 0.04f),
-        width = r * 0.15f,
-        brush = goldBrush,
-        alpha = 0.72f
-    )
-    // Right upper & lower golden leaves
-    drawBotanicalLeaf(
-        tip = Offset(cx + r * 1.36f, cy - r * 0.34f),
-        base = Offset(cx + r * 1.03f, cy - r * 0.04f),
-        width = r * 0.18f,
-        brush = goldBrush,
-        alpha = leafAlpha
-    )
-    drawBotanicalLeaf(
-        tip = Offset(cx + r * 1.32f, cy + r * 0.34f),
-        base = Offset(cx + r * 1.03f, cy + r * 0.04f),
-        width = r * 0.15f,
-        brush = goldBrush,
-        alpha = 0.72f
-    )
-    // Tiny golden botanical dew dots flanking top-left and top-right
-    drawCircle(
-        color = NavinAntiqueGold.copy(alpha = 0.75f),
-        radius = r * 0.045f,
-        center = Offset(cx - r * 1.10f, cy - r * 0.64f)
-    )
-    drawCircle(
-        color = NavinAntiqueGold.copy(alpha = 0.75f),
-        radius = r * 0.045f,
-        center = Offset(cx + r * 1.10f, cy - r * 0.64f)
-    )
-}
-
-private fun DrawScope.drawBotanicalLeaf(
-    tip: Offset,
-    base: Offset,
-    width: Float,
-    brush: Brush,
-    alpha: Float = 1f
-) {
-    val dx = tip.x - base.x
-    val dy = tip.y - base.y
-    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
-    val nx = -dy / len
-    val ny = dx / len
-    val midX = base.x + dx * 0.46f
-    val midY = base.y + dy * 0.46f
-
-    val path = Path().apply {
-        moveTo(base.x, base.y)
-        quadraticTo(midX + nx * width, midY + ny * width, tip.x, tip.y)
-        quadraticTo(midX - nx * width, midY - ny * width, base.x, base.y)
-        close()
-    }
-    drawPath(path = path, brush = brush, alpha = alpha)
-}
-
 /**
- * Center bottom-navigation badge icon for Navin AI.
- * Displays the gold-bordered deep sage-green circular Banyan tree & leaf emblem
- * consistently when active, and a clean sage-tinted circular Banyan badge when inactive.
+ * Center bottom-navigation icon for Navin AI.
+ * Matches the clean emerald-green AutoAwesome 3-star sparkle style in the bottom navigation bar
+ * (`Icons.Filled.AutoAwesome` when selected, `Icons.Outlined.AutoAwesome` when unselected).
  */
 @Composable
 fun NavinAiNavBadgeIcon(
     selected: Boolean,
+    isDark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier
 ) {
-    NavinAiBanyanEmblem(
-        size = if (selected) 26.dp else 24.dp,
-        showGoldenLeafAccents = false,
-        contentDescriptionText = "Navin AI",
-        modifier = modifier
+    Icon(
+        imageVector = if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome,
+        contentDescription = "Navin AI",
+        tint = if (isDark) NavinAiEmeraldLight else NavinAiEmerald,
+        modifier = modifier.size(24.dp)
     )
 }
 
