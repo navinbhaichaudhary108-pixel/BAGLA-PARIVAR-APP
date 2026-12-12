@@ -8,6 +8,7 @@ import android.location.Geocoder
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -56,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1056,9 +1058,15 @@ fun ShopInteractiveMapPickerDialog(
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
                                 settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.setGeolocationEnabled(false)
                                 webChromeClient = WebChromeClient()
-                                webViewClient = WebViewClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean = true
+                                }
                                 addJavascriptInterface(
                                     object {
                                         @JavascriptInterface
@@ -1085,6 +1093,18 @@ fun ShopInteractiveMapPickerDialog(
                             }
                         }
                     )
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            webViewRef?.let { wv ->
+                                runCatching {
+                                    wv.removeJavascriptInterface("AndroidMapBridge")
+                                    wv.stopLoading()
+                                    wv.destroy()
+                                }
+                            }
+                            webViewRef = null
+                        }
+                    }
                 }
 
                 // Live Coordinate Display & Direct Manual Override (syncs map pin live)

@@ -91,6 +91,7 @@ import com.example.data.LocalEcosystemStore
 import com.example.data.SyncDiagnosticsState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
+import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.IdGenerationHistoryEntry
 import com.example.ui.components.SharedFamilySyncCard
@@ -677,11 +678,9 @@ private fun OfficialPublishedReleaseCard(
 }
 
 private fun startHttpsApkDownload(context: Context, release: AppRelease, isGu: Boolean): String {
-    val safeUrl = release.apkUrl.trim()
-    if (!safeUrl.startsWith("https://")) {
-        return if (isGu) "અમાન્ય APK લિંક: માત્ર સુરક્ષિત HTTPS લિંક જ માન્ય છે."
+    val safeUrl = ContactAndExportHelpers.sanitizeHttpsUrl(release.apkUrl)
+        ?: return if (isGu) "અમાન્ય APK લિંક: માત્ર સુરક્ષિત HTTPS લિંક જ માન્ય છે."
         else "Invalid APK link: only secure HTTPS download URLs are allowed."
-    }
     val queued = runCatching {
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
             ?: return@runCatching false
@@ -698,10 +697,7 @@ private fun startHttpsApkDownload(context: Context, release: AppRelease, isGu: B
         if (isGu) "v${release.versionName} APK ડાઉનલોડ શરૂ થઈ ગયું છે — નોટિફિકેશન બારમાં પ્રગતિ જુઓ."
         else "Downloading v${release.versionName} APK — check your notification bar."
     } else {
-        val opened = runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))
-            true
-        }.getOrDefault(false)
+        val opened = ContactAndExportHelpers.openExternalWebUrl(context, safeUrl)
         if (opened) {
             if (isGu) "બ્રાઉઝરમાં APK ડાઉનલોડ ખોલવામાં આવ્યું છે." else "Opened APK download in browser."
         } else {

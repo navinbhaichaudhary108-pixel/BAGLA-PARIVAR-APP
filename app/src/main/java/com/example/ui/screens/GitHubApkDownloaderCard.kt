@@ -158,10 +158,17 @@ fun GitHubApkDownloaderCard(
             return
         }
 
+        val safeDownloadUrl = ContactAndExportHelpers.sanitizeHttpsUrl(info.apkDownloadUrl)
+        if (safeDownloadUrl == null) {
+            isError = true
+            statusMessage = if (isGu) "અમાન્ય APK ડાઉનલોડ લિંક છે." else "Invalid APK download link."
+            return
+        }
+
         val queued = runCatching {
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
                 ?: return@runCatching false
-            val request = DownloadManager.Request(Uri.parse(info.apkDownloadUrl))
+            val request = DownloadManager.Request(Uri.parse(safeDownloadUrl))
                 .setTitle("Bagla Parivar ${info.tagName}")
                 .setDescription(if (isGu) "GitHub પરથી નવું APK ડાઉનલોડ થઈ રહ્યું છે..." else "Downloading latest APK from GitHub...")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)

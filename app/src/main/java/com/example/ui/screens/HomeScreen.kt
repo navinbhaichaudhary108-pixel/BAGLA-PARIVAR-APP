@@ -338,9 +338,9 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         showUpdateDialog = false
-                        val safeUrl = rel.apkUrl.trim()
-                        if (safeUrl.startsWith("https://")) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))) }
+                        val safeUrl = ContactAndExportHelpers.sanitizeHttpsUrl(rel.apkUrl)
+                        if (safeUrl != null) {
+                            ContactAndExportHelpers.openExternalWebUrl(context, safeUrl)
                         }
                     }
                 ) {

@@ -69,6 +69,24 @@ object ContactAndExportHelpers {
     }
 
     /**
+     * Strictly validates an HTTPS-only URL with a non-blank host and no whitespace/control characters.
+     * Used for sensitive downloads such as app update APK links.
+     */
+    fun sanitizeHttpsUrl(raw: String): String? {
+        val candidate = sanitizeExternalWebUrl(raw, allowBareDomain = false) ?: return null
+        return candidate.takeIf { it.lowercase(Locale.ROOT).startsWith("https://") }
+    }
+
+    /**
+     * Sanitizes a dynamic token (such as a member code) before interpolating it into an exported filename
+     * inside app cache storage so path separators or traversal segments can never occur.
+     */
+    fun sanitizeFileNameToken(raw: String, fallback: String = "Member"): String {
+        val cleaned = raw.trim().replace(Regex("[^A-Za-z0-9_\\-]"), "_").trim('_').take(48)
+        return cleaned.ifBlank { fallback }
+    }
+
+    /**
      * Opens a validated external http/https web URL in the system browser/handler.
      */
     fun openExternalWebUrl(context: Context, raw: String, allowBareDomain: Boolean = false): Boolean {
@@ -602,7 +620,8 @@ object ContactAndExportHelpers {
 
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val sideSuffix = if (renderBackSide) "Back" else "Front"
-        val outFile = File(outDir, "BaglaParivar_ID_${resolvedCode}_${sideSuffix}.png")
+        val safeCodeToken = sanitizeFileNameToken(resolvedCode, fallback = "ID")
+        val outFile = File(outDir, "BaglaParivar_ID_${safeCodeToken}_${sideSuffix}.png")
         FileOutputStream(outFile).use { fos ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
         }
@@ -674,7 +693,8 @@ object ContactAndExportHelpers {
         pdf.finishPage(page2)
 
         val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val outFile = File(outDir, "BaglaParivar_ID_${resolvedCode}.pdf")
+        val safeCodeToken = sanitizeFileNameToken(resolvedCode, fallback = "ID")
+        val outFile = File(outDir, "BaglaParivar_ID_${safeCodeToken}.pdf")
         FileOutputStream(outFile).use { pdf.writeTo(it) }
         pdf.close()
 
