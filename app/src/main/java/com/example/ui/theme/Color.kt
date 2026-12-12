@@ -16,12 +16,24 @@ val OnWarmGoldContainer = Color(0xFF332000)
 val HeritageTeal = Color(0xFF1F635B)
 val HeritageTealContainer = Color(0xFFD2F0EB)
 
-val WarmIvoryBackground = Color(0xFFFFFBF5)
+val WarmIvoryBackground = Color(0xFFFAF8F5)
 val SandstoneSurface = Color(0xFFFAF2E7)
 val SandstoneSurfaceHigh = Color(0xFFF2E6D6)
 val DeepInk = Color(0xFF231416)
 val MutedInk = Color(0xFF5D484B)
 val WarmOutline = Color(0xFFD8C4B6)
+
+// Warm Heritage Home Screen Tokens
+val HomeCreamBackground = Color(0xFFFAF8F5)
+val HomeCardWhite = Color(0xFFFFFFFF)
+val HomeCardBorder = Color(0xFFE5E7EB)
+val HomeMutedGray = Color(0xFF6B7280)
+val HomeActionGreen = Color(0xFF15803D)
+val HomeActionRed = Color(0xFFDC2626)
+val HomePrideAmberBg = Color(0xFFFEF3C7)
+val HomePrideAmberBorder = Color(0xFFF59E0B)
+val HomePrideAmberText = Color(0xFF78350F)
+val HomeHeroGoldTitle = Color(0xFFF7D56B)
 
 // Dark Heritage Palette
 val DarkHeritageBackground = Color(0xFF1A0E10)

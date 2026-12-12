@@ -51,6 +51,20 @@ val PlusJakartaSansFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
 )
 
+@OptIn(ExperimentalTextApi::class)
+val NotoSansGujaratiFamily = FontFamily(
+    Font(R.font.noto_sans_gujarati, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.noto_sans_gujarati, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.noto_sans_gujarati, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.noto_sans_gujarati, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.noto_sans_gujarati, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+    Font(R.font.noto_sans_gujarati, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
+)
+
+val TiroDevanagariSanskritFamily = FontFamily(
+    Font(R.font.tiro_devanagari_sanskrit, FontWeight.Normal)
+)
+
 // Backwards-compatible aliases used throughout the BAGLA PARIVAR app
 val HeritageDisplayFamily: FontFamily = MerriweatherSerifFamily
 val GujaratiSansFamily: FontFamily = HindVadodaraFamily
@@ -61,6 +75,9 @@ fun botanicalHeadingFontFamily(isGu: Boolean): FontFamily =
 
 fun botanicalUiFontFamily(isGu: Boolean): FontFamily =
     if (isGu) HindVadodaraFamily else PlusJakartaSansFamily
+
+fun homeHeritageFontFamily(isGu: Boolean): FontFamily =
+    if (isGu) NotoSansGujaratiFamily else PlusJakartaSansFamily
 
 val Typography = Typography(
     displayLarge = TextStyle(
