@@ -69,6 +69,24 @@ function formatMemberId(year, initials, serial) {
   return `BF-${year}-${initials}-${String(Math.max(1, serial)).padStart(4, "0")}`;
 }
 
+function extractFamilySerial(code) {
+  if (!isValidFamilyId(code)) return null;
+  const parts = code.trim().split("-");
+  const num = Number.parseInt(parts[1], 10);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function extractMemberYearAndSerial(code) {
+  if (typeof code !== "string") return null;
+  const trimmed = code.trim();
+  if (!NEW_MEMBER_ID_REGEX.test(trimmed)) return null;
+  const parts = trimmed.split("-");
+  const year = Number.parseInt(parts[1], 10);
+  const serial = Number.parseInt(parts[3], 10);
+  if (!Number.isFinite(year) || !Number.isFinite(serial) || serial <= 0) return null;
+  return { year, serial };
+}
+
 function extractFirstToken(raw) {
   if (typeof raw !== "string") return "";
   const tokens = raw
@@ -176,8 +194,41 @@ exports.allocateFamilyId = onCall({ region: "us-central1" }, async (request) => 
       return idempSnap.data().allocatedId;
     }
 
-    // Never overwrite an already-assigned valid Family ID
+    // Never overwrite an already-assigned valid Family ID; also register it & keep counter floor safe
     if (isValidFamilyId(existingFamilyCode)) {
+      const existingSerial = extractFamilySerial(existingFamilyCode);
+      const counterSnap = await tx.get(counterRef);
+      const currentLast = counterSnap.exists ? Number(counterSnap.data().lastSerial || 0) : 0;
+      const existingRegRef = db.collection("id_registry_families").doc(existingFamilyCode);
+      const existingRegSnap = await tx.get(existingRegRef);
+      if (!existingRegSnap.exists) {
+        tx.set(
+          existingRegRef,
+          {
+            familyIdCode: existingFamilyCode,
+            familyDocId,
+            familyName,
+            serial: existingSerial || 0,
+            status: "ACTIVE",
+            preservedExisting: true,
+            createdBy: caller.uid,
+            requestId,
+            createdAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      if (existingSerial && existingSerial > currentLast) {
+        tx.set(
+          counterRef,
+          {
+            lastSerial: existingSerial,
+            lastGeneratedId: existingFamilyCode,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
       tx.set(idempRef, {
         type: "FAMILY",
         allocatedId: existingFamilyCode,
@@ -304,8 +355,61 @@ exports.allocateMemberId = onCall({ region: "us-central1" }, async (request) => 
       return idempSnap.data().allocatedId;
     }
 
-    // Never overwrite an already-assigned valid Member ID (new or legacy)
+    // Never overwrite an already-assigned valid Member ID (new or legacy); reserve it so it can never be reused
     if (isValidMemberId(existingMemberCode)) {
+      const parsed = extractMemberYearAndSerial(existingMemberCode);
+      const existingRegRef = db.collection("id_registry_members").doc(existingMemberCode);
+      const existingRegSnap = await tx.get(existingRegRef);
+      if (parsed) {
+        const existingCounterRef = db.collection("id_counters").doc(`members_${parsed.year}`);
+        const existingCounterSnap = await tx.get(existingCounterRef);
+        const currentLast = existingCounterSnap.exists
+          ? Number(existingCounterSnap.data().lastSerial || 0)
+          : 0;
+        const serialLockRef = db
+          .collection("id_registry_member_serials")
+          .doc(`${parsed.year}_${parsed.serial}`);
+        tx.set(
+          serialLockRef,
+          {
+            year: parsed.year,
+            serial: parsed.serial,
+            memberIdCode: existingMemberCode,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        if (parsed.serial > currentLast) {
+          tx.set(
+            existingCounterRef,
+            {
+              year: parsed.year,
+              lastSerial: parsed.serial,
+              lastGeneratedId: existingMemberCode,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+      }
+      if (!existingRegSnap.exists) {
+        tx.set(
+          existingRegRef,
+          {
+            memberIdCode: existingMemberCode,
+            memberDocId,
+            familyIdCode: isValidFamilyId(familyCode) ? familyCode : "",
+            year: parsed ? parsed.year : 0,
+            serial: parsed ? parsed.serial : 0,
+            status: "ACTIVE",
+            preservedExisting: true,
+            createdBy: caller.uid,
+            requestId,
+            createdAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
       tx.set(idempRef, {
         type: "MEMBER",
         allocatedId: existingMemberCode,
@@ -319,13 +423,25 @@ exports.allocateMemberId = onCall({ region: "us-central1" }, async (request) => 
     let nextSerial = (counterSnap.exists ? Number(counterSnap.data().lastSerial || 0) : 0) + 1;
     let candidate = formatMemberId(registrationYear, initials, nextSerial);
     let registryRef = db.collection("id_registry_members").doc(candidate);
-    let registrySnap = await tx.get(registryRef);
+    let serialLockRef = db
+      .collection("id_registry_member_serials")
+      .doc(`${registrationYear}_${nextSerial}`);
+    let [registrySnap, serialLockSnap] = await Promise.all([
+      tx.get(registryRef),
+      tx.get(serialLockRef),
+    ]);
 
-    while (registrySnap.exists) {
+    while (registrySnap.exists || serialLockSnap.exists) {
       nextSerial += 1;
       candidate = formatMemberId(registrationYear, initials, nextSerial);
       registryRef = db.collection("id_registry_members").doc(candidate);
-      registrySnap = await tx.get(registryRef);
+      serialLockRef = db
+        .collection("id_registry_member_serials")
+        .doc(`${registrationYear}_${nextSerial}`);
+      [registrySnap, serialLockSnap] = await Promise.all([
+        tx.get(registryRef),
+        tx.get(serialLockRef),
+      ]);
     }
 
     tx.set(
@@ -349,6 +465,14 @@ exports.allocateMemberId = onCall({ region: "us-central1" }, async (request) => 
       status: "ACTIVE",
       createdBy: caller.uid,
       requestId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    tx.create(serialLockRef, {
+      year: registrationYear,
+      serial: nextSerial,
+      memberIdCode: candidate,
+      createdBy: caller.uid,
       createdAt: FieldValue.serverTimestamp(),
     });
 
@@ -432,29 +556,93 @@ exports.validateIdRegistry = onCall({ region: "us-central1" }, async (request) =
   const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
   const currentYear = nowIst.getUTCFullYear();
 
-  const [famCounterSnap, memCounterSnap, famRegSnap, memRegSnap, histSnap] = await Promise.all([
+  const globalRef = db.collection("families").doc(GLOBAL_FAMILY_ID);
+  const [
+    famCounterSnap,
+    memCounterSnap,
+    famRegSnap,
+    memRegSnap,
+    histSnap,
+    liveFamiliesSnap,
+    liveMembersSnap,
+  ] = await Promise.all([
     db.collection("id_counters").doc("families").get(),
     db.collection("id_counters").doc(`members_${currentYear}`).get(),
     db.collection("id_registry_families").get(),
     db.collection("id_registry_members").get(),
     db.collection("id_generation_history").orderBy("createdAt", "desc").limit(50).get(),
+    globalRef.collection("family_profiles").get(),
+    globalRef.collection("members").get(),
   ]);
+
+  const seenFamilyCodes = new Set();
+  const duplicateFamilyIds = new Set();
+  liveFamiliesSnap.docs.forEach((doc) => {
+    const code = String(doc.data().familyCode || "").trim();
+    if (!code) return;
+    if (seenFamilyCodes.has(code)) duplicateFamilyIds.add(code);
+    seenFamilyCodes.add(code);
+  });
+
+  const seenMemberCodes = new Set();
+  const duplicateMemberIds = new Set();
+  let currentYearLiveCount = 0;
+  liveMembersSnap.docs.forEach((doc) => {
+    const code = String(doc.data().memberCode || "").trim();
+    if (!code) return;
+    if (seenMemberCodes.has(code)) duplicateMemberIds.add(code);
+    seenMemberCodes.add(code);
+    const parsed = extractMemberYearAndSerial(code);
+    if (parsed && parsed.year === currentYear) {
+      currentYearLiveCount += 1;
+    }
+  });
+
+  const deletedFamiliesReserved = famRegSnap.docs.filter(
+    (d) => d.data().status === "DELETED"
+  ).length;
+  const deletedMembersReserved = memRegSnap.docs.filter(
+    (d) => d.data().status === "DELETED"
+  ).length;
+
+  const dupFams = Array.from(duplicateFamilyIds).sort();
+  const dupMems = Array.from(duplicateMemberIds).sort();
 
   return {
     currentYear,
-    totalFamiliesRegistered: famRegSnap.size,
-    totalMembersRegistered: memRegSnap.size,
-    currentYearMembersRegistered: memCounterSnap.exists
-      ? Number(memCounterSnap.data().lastSerial || 0)
-      : 0,
+    totalFamiliesRegistered: Math.max(famRegSnap.size, liveFamiliesSnap.size),
+    totalMembersRegistered: Math.max(memRegSnap.size, liveMembersSnap.size),
+    currentYearMembersRegistered: Math.max(
+      memCounterSnap.exists ? Number(memCounterSnap.data().lastSerial || 0) : 0,
+      currentYearLiveCount
+    ),
     lastGeneratedFamilyId: famCounterSnap.exists
       ? String(famCounterSnap.data().lastGeneratedId || "")
       : "",
     lastGeneratedMemberId: memCounterSnap.exists
       ? String(memCounterSnap.data().lastGeneratedId || "")
       : "",
-    duplicateFamilyIds: [],
-    duplicateMemberIds: [],
-    history: histSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    deletedFamiliesReserved,
+    deletedMembersReserved,
+    duplicateFamilyIds: dupFams,
+    duplicateMemberIds: dupMems,
+    isHealthy: dupFams.length === 0 && dupMems.length === 0,
+    history: histSnap.docs.map((d) => {
+      const data = d.data();
+      const createdAtMs =
+        data.createdAt && typeof data.createdAt.toMillis === "function"
+          ? data.createdAt.toMillis()
+          : 0;
+      return {
+        id: d.id,
+        type: String(data.type || "MEMBER"),
+        allocatedId: String(data.allocatedId || ""),
+        targetDocId: String(data.targetDocId || ""),
+        displayName: String(data.displayName || ""),
+        actorUid: String(data.actorUid || ""),
+        actorName: String(data.actorName || ""),
+        createdAtMillis: createdAtMs,
+      };
+    }),
   };
 });

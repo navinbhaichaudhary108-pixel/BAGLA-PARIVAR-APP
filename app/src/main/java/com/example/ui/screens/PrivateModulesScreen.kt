@@ -84,7 +84,6 @@ import com.example.data.VyavaharEntry
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.ui.theme.RoyalMaroon
-import java.time.LocalDate
 
 enum class PrivateModuleType {
     HEALTH_VAULT,
@@ -709,7 +708,7 @@ private fun AddHealthRecordDialog(isGu: Boolean, onDismiss: () -> Unit, onSave: 
     var doctor by remember { mutableStateOf("") }
     var docPhone by remember { mutableStateOf("") }
     var blood by remember { mutableStateOf("UNKNOWN") }
-    var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var date by remember { mutableStateOf(ContactAndExportHelpers.todayIsoDate()) }
     var notes by remember { mutableStateOf("") }
     var photoUri by remember { mutableStateOf("") }
 
@@ -785,7 +784,7 @@ private fun AddEditVyavaharDialog(
     var event by remember { mutableStateOf(initial?.eventName.orEmpty()) }
     var amountStr by remember { mutableStateOf(if (initial != null && initial.amount > 0) initial.amount.toLong().toString() else "") }
     var type by remember { mutableStateOf(initial?.transactionType ?: "GIVEN") }
-    var date by remember { mutableStateOf(initial?.entryDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString()) }
+    var date by remember { mutableStateOf(initial?.entryDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() } ?: ContactAndExportHelpers.todayIsoDate()) }
     var notes by remember { mutableStateOf(initial?.notes.orEmpty()) }
 
     AlertDialog(

@@ -141,6 +141,20 @@ object BaglaIdSystem {
         return value
     }
 
+    @Volatile
+    private var pendingSubmissionRequestId: String? = null
+
+    fun setPendingSubmissionRequestId(requestId: String?) {
+        val cleaned = requestId?.trim()
+        pendingSubmissionRequestId = cleaned?.takeIf { it.length in 4..128 }
+    }
+
+    fun consumePendingSubmissionRequestId(): String? {
+        val value = pendingSubmissionRequestId
+        pendingSubmissionRequestId = null
+        return value
+    }
+
     fun currentYear(calendar: Calendar = Calendar.getInstance()): Int = calendar.get(Calendar.YEAR)
 
     fun isValidFamilyId(code: String?): Boolean {

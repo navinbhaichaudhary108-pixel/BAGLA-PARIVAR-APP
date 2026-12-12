@@ -87,6 +87,11 @@ object ContactAndExportHelpers {
     }
 
     /**
+     * Returns today's date in ISO-8601 format (`yyyy-MM-dd`) safely across all supported Android API levels (API 24+).
+     */
+    fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    /**
      * Opens a validated external http/https web URL in the system browser/handler.
      */
     fun openExternalWebUrl(context: Context, raw: String, allowBareDomain: Boolean = false): Boolean {

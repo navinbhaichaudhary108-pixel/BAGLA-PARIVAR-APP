@@ -936,6 +936,31 @@ class BaglaDomainUnitTest {
         assertEquals("BF-0002", report.lastGeneratedFamilyId)
         assertEquals("BF-2027-HB-0001", report.lastGeneratedMemberId)
         assertTrue(report.history.isNotEmpty())
+
+        // TEST CASE 13: Concurrent Family ID allocation across 8 threads produces 0 duplicates + idempotent retry returns exact same Family ID
+        val famEngine = com.example.domain.BaglaIdRegistryEngine()
+        val famExec = java.util.concurrent.Executors.newFixedThreadPool(8)
+        val famLatch = java.util.concurrent.CountDownLatch(1)
+        val famFutures = (1..20).map { idx ->
+            famExec.submit(java.util.concurrent.Callable {
+                famLatch.await()
+                famEngine.allocateFamilyId(
+                    familyDocId = "cfam_$idx",
+                    familyName = "Family $idx",
+                    requestId = "cfam_req_$idx"
+                )
+            })
+        }
+        famLatch.countDown()
+        val concurrentFamIds = famFutures.map { it.get() }
+        famExec.shutdown()
+        assertEquals(20, concurrentFamIds.toSet().size)
+        assertEquals(concurrentFamIds.first(), famEngine.allocateFamilyId("cfam_1", "Family 1", requestId = "cfam_req_1"))
+
+        // Pending submission requestId consumes once cleanly
+        com.example.domain.BaglaIdSystem.setPendingSubmissionRequestId("mem_idempotent_key_1")
+        assertEquals("mem_idempotent_key_1", com.example.domain.BaglaIdSystem.consumePendingSubmissionRequestId())
+        assertEquals(null, com.example.domain.BaglaIdSystem.consumePendingSubmissionRequestId())
     }
 
     @Test

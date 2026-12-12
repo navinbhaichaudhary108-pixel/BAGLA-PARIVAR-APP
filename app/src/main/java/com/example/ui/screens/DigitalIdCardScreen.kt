@@ -940,7 +940,7 @@ fun DigitalIdCardScreen(
         )
     }
 
-    // Searchable Member Picker Dialog
+    // Searchable Member & ID Picker Dialog (supports Family ID & Member ID search)
     if (showMemberPicker) {
         SearchableIdMemberPickerDialog(
             members = members,
@@ -951,7 +951,8 @@ fun DigitalIdCardScreen(
                 isBackSide = false
                 showMemberPicker = false
             },
-            onDismiss = { showMemberPicker = false }
+            onDismiss = { showMemberPicker = false },
+            familyProfiles = familyProfiles
         )
     }
 

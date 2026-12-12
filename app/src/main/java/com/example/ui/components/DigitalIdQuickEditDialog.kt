@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
+import com.example.domain.BaglaIdSystem
 import com.example.domain.MemberIdGenerator
 import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.RoyalMaroon
@@ -157,25 +159,28 @@ fun SearchableIdMemberPickerDialog(
     selectedId: String,
     language: AppLanguage,
     onSelect: (FamilyMember) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    familyProfiles: List<FamilyProfile> = emptyList()
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var query by remember { mutableStateOf("") }
 
-    val filtered = remember(members, query, language) {
+    val filtered = remember(members, familyProfiles, query, language) {
         val q = query.trim().lowercase()
         val sorted = members.sortedWith(compareBy({ it.generation }, { it.displayName(language) }))
         if (q.isEmpty()) {
             sorted
         } else {
             sorted.filter { m ->
-                val code = MemberIdGenerator.resolveDisplayCode(m, members).lowercase()
+                val memberCode = MemberIdGenerator.resolveDisplayCode(m, members).lowercase()
+                val familyCode = BaglaIdSystem.resolveFamilyCodeForMember(m, familyProfiles).lowercase()
                 m.gujaratiName.lowercase().contains(q) ||
                     m.fullName.lowercase().contains(q) ||
                     m.branchName.lowercase().contains(q) ||
                     m.village.lowercase().contains(q) ||
                     m.city.lowercase().contains(q) ||
-                    code.contains(q)
+                    memberCode.contains(q) ||
+                    familyCode.contains(q)
             }
         }
     }
@@ -184,7 +189,7 @@ fun SearchableIdMemberPickerDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (isGu) "સભ્ય પસંદ કરો" else "Select Family Member",
+                text = if (isGu) "સભ્ય અથવા ID શોધો" else "Search Member, Family ID or Member ID",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -198,7 +203,10 @@ fun SearchableIdMemberPickerDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = {
-                        Text(if (isGu) "નામ, શાખા, ગામ અથવા ID શોધો..." else "Search name, branch, village or ID...")
+                        Text(
+                            if (isGu) "નામ, Family ID (BF-0001) અથવા Member ID શોધો..."
+                            else "Search name, Family ID (BF-0001) or Member ID..."
+                        )
                     },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
@@ -233,7 +241,8 @@ fun SearchableIdMemberPickerDialog(
                     } else {
                         items(filtered, key = { it.id }) { m ->
                             val isSelected = m.id == selectedId
-                            val code = MemberIdGenerator.resolveDisplayCode(m, members)
+                            val memberCode = MemberIdGenerator.resolveDisplayCode(m, members)
+                            val famCode = BaglaIdSystem.resolveFamilyCodeForMember(m, familyProfiles)
                             Surface(
                                 onClick = { onSelect(m) },
                                 shape = RoundedCornerShape(12.dp),
@@ -265,7 +274,13 @@ fun SearchableIdMemberPickerDialog(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${m.branchName} • ${if (isGu) "પેઢી" else "Gen"} ${m.generation} • $code",
+                                            text = "Family: $famCode • Member: $memberCode",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${m.branchName} • ${if (isGu) "પેઢી" else "Gen"} ${m.generation}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

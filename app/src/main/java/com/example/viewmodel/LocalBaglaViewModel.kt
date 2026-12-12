@@ -169,11 +169,13 @@ class LocalBaglaViewModel(
         val permanentCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
             existingRecord.memberCode.trim()
         } else {
+            val reqId = BaglaIdSystem.consumePendingSubmissionRequestId().orEmpty()
             idRegistryEngine.allocateMemberId(
                 member = baseCandidate,
                 allMembers = _members.value,
                 registrationYear = BaglaIdSystem.currentYear(),
                 confirmedInitials = confirmedInitials,
+                requestId = reqId,
                 actorName = "લોકલ વપરાશકર્તા"
             ).also { persistIdRegistryState() }
         }
@@ -230,6 +232,7 @@ class LocalBaglaViewModel(
                 familyDocId = safeId,
                 familyName = safeName,
                 existingFamilyCode = profile.familyCode,
+                requestId = BaglaIdSystem.consumePendingSubmissionRequestId().orEmpty(),
                 actorName = "લોકલ વપરાશકર્તા"
             ).also { persistIdRegistryState() }
         }

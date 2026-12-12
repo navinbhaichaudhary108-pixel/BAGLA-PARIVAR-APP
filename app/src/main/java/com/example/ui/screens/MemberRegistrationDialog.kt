@@ -97,6 +97,8 @@ fun MemberRegistrationDialog(
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
+    val submissionRequestId = remember(initial?.id) { "mem_${java.util.UUID.randomUUID()}" }
+    var isSubmitting by remember(initial?.id) { mutableStateOf(false) }
 
     val parsedInitialRel = remember(initial?.contributions) {
         MemberRelationshipNotes.parse(initial?.contributions.orEmpty())
@@ -939,7 +941,9 @@ fun MemberRegistrationDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSubmitting,
                 onClick = {
+                    if (isSubmitting) return@Button
                     if (gujaratiFullName.isBlank()) {
                         validationError = if (isGu) {
                             "કૃપા કરીને પૂરું નામ (ગુજરાતીમાં) દાખલ કરો."
@@ -977,6 +981,8 @@ fun MemberRegistrationDialog(
                         duplicateMatches = duplicates
                         pendingSaveCandidate = candidate
                     } else {
+                        isSubmitting = true
+                        BaglaIdSystem.setPendingSubmissionRequestId(submissionRequestId)
                         onSave(candidate)
                     }
                 },
@@ -1036,10 +1042,14 @@ fun MemberRegistrationDialog(
             },
             confirmButton = {
                 Button(
+                    enabled = !isSubmitting,
                     onClick = {
+                        if (isSubmitting) return@Button
+                        isSubmitting = true
                         val toSave = pendingSaveCandidate!!
                         duplicateMatches = emptyList()
                         pendingSaveCandidate = null
+                        BaglaIdSystem.setPendingSubmissionRequestId(submissionRequestId)
                         onSave(toSave)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)

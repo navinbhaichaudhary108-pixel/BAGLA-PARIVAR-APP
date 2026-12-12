@@ -88,7 +88,6 @@ import com.example.data.SKILL_CATEGORIES
 import com.example.data.SUPPORT_CATEGORIES
 import com.example.domain.ContactAndExportHelpers
 import com.example.ui.theme.RoyalMaroon
-import java.time.LocalDate
 
 enum class EcosystemHubType {
     FAMILY_PRIDE,
@@ -501,7 +500,7 @@ private fun AddCommunityRecordDialog(
     var category by remember { mutableStateOf(categories.firstOrNull().orEmpty()) }
     var subtitle by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
-    var eventDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var eventDate by remember { mutableStateOf(ContactAndExportHelpers.todayIsoDate()) }
     var contact by remember { mutableStateOf("") }
     var amountOrSeats by remember { mutableStateOf("") }
     var upiId by remember { mutableStateOf("") }

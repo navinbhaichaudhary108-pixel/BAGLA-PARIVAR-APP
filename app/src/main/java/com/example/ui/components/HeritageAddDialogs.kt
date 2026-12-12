@@ -62,9 +62,9 @@ import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
+import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.ui.theme.RoyalMaroon
-import java.time.LocalDate
 
 val HERITAGE_CATEGORIES_GU = listOf(
     "કુળદેવી & મંદિર",
@@ -342,7 +342,7 @@ fun AddEditHeritageDialog(
                                 gujaratiTitle = cleanTitle,
                                 subtitle = subtitle.trim(),
                                 location = location.trim(),
-                                eventDate = initial?.eventDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString(),
+                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() } ?: ContactAndExportHelpers.todayIsoDate(),
                                 details = details.trim(),
                                 photoUri = photoUri.trim(),
                                 status = "ACTIVE",
@@ -579,7 +579,7 @@ fun AddEditBalGokulDialog(
                                 title = cleanTitle,
                                 gujaratiTitle = cleanTitle,
                                 subtitle = selectedChildName.trim(),
-                                eventDate = initial?.eventDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString(),
+                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() } ?: ContactAndExportHelpers.todayIsoDate(),
                                 amountOrSeats = initial?.amountOrSeats?.takeIf { it.toIntOrNull() != null } ?: "0",
                                 details = details.trim(),
                                 photoUri = photoUri.trim(),

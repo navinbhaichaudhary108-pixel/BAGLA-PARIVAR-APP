@@ -71,7 +71,6 @@ import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.ui.components.FamilyCensusAndBookTab
-import java.time.LocalDate
 
 enum class HubSection(val index: Int) {
     BLOOD_SOS(0),
@@ -746,7 +745,7 @@ fun BloodAndBusinessScreen(
                             gujaratiTitle = guTitle,
                             details = sosDetailsNote.trim(),
                             location = loc,
-                            eventDate = LocalDate.now().toString(),
+                            eventDate = ContactAndExportHelpers.todayIsoDate(),
                             status = "ACTIVE",
                             consentGiven = consentShareLocation
                         )

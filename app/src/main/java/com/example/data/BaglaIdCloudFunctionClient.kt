@@ -134,4 +134,79 @@ class BaglaIdCloudFunctionClient(
         }
         return invokeCallable("markIdRecordDeleted", payload).map { Unit }
     }
+
+    suspend fun validateIdRegistryRemote(): Result<RemoteIdRegistryAudit> {
+        return invokeCallable("validateIdRegistry", JSONObject()).mapCatching { json ->
+            val dupFams = mutableListOf<String>()
+            val famArr = json.optJSONArray("duplicateFamilyIds")
+            if (famArr != null) {
+                for (i in 0 until famArr.length()) {
+                    famArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { dupFams.add(it) }
+                }
+            }
+            val dupMems = mutableListOf<String>()
+            val memArr = json.optJSONArray("duplicateMemberIds")
+            if (memArr != null) {
+                for (i in 0 until memArr.length()) {
+                    memArr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { dupMems.add(it) }
+                }
+            }
+            val historyEntries = mutableListOf<com.example.domain.IdGenerationHistoryEntry>()
+            val histArr = json.optJSONArray("history")
+            if (histArr != null) {
+                for (i in 0 until histArr.length()) {
+                    val obj = histArr.optJSONObject(i) ?: continue
+                    val type = if (obj.optString("type").equals("FAMILY", ignoreCase = true)) {
+                        com.example.domain.IdRecordType.FAMILY
+                    } else {
+                        com.example.domain.IdRecordType.MEMBER
+                    }
+                    val allocatedId = obj.optString("allocatedId").trim()
+                    if (allocatedId.isNotEmpty()) {
+                        historyEntries.add(
+                            com.example.domain.IdGenerationHistoryEntry(
+                                id = obj.optString("id").ifBlank { "${type.name}_$allocatedId" },
+                                type = type,
+                                allocatedId = allocatedId,
+                                targetDocId = obj.optString("targetDocId"),
+                                displayName = obj.optString("displayName"),
+                                actorUid = obj.optString("actorUid"),
+                                actorName = obj.optString("actorName"),
+                                createdAtMillis = obj.optLong("createdAtMillis", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+            RemoteIdRegistryAudit(
+                currentYear = json.optInt("currentYear", com.example.domain.BaglaIdSystem.currentYear()),
+                totalFamiliesRegistered = json.optInt("totalFamiliesRegistered", 0),
+                totalMembersRegistered = json.optInt("totalMembersRegistered", 0),
+                currentYearMembersRegistered = json.optInt("currentYearMembersRegistered", 0),
+                lastGeneratedFamilyId = json.optString("lastGeneratedFamilyId").trim(),
+                lastGeneratedMemberId = json.optString("lastGeneratedMemberId").trim(),
+                deletedFamiliesReserved = json.optInt("deletedFamiliesReserved", 0),
+                deletedMembersReserved = json.optInt("deletedMembersReserved", 0),
+                duplicateFamilyIds = dupFams,
+                duplicateMemberIds = dupMems,
+                isHealthy = json.optBoolean("isHealthy", dupFams.isEmpty() && dupMems.isEmpty()),
+                history = historyEntries
+            )
+        }
+    }
 }
+
+data class RemoteIdRegistryAudit(
+    val currentYear: Int,
+    val totalFamiliesRegistered: Int,
+    val totalMembersRegistered: Int,
+    val currentYearMembersRegistered: Int,
+    val lastGeneratedFamilyId: String,
+    val lastGeneratedMemberId: String,
+    val deletedFamiliesReserved: Int,
+    val deletedMembersReserved: Int,
+    val duplicateFamilyIds: List<String>,
+    val duplicateMemberIds: List<String>,
+    val isHealthy: Boolean,
+    val history: List<com.example.domain.IdGenerationHistoryEntry>
+)
