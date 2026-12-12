@@ -756,9 +756,9 @@ internal fun GeminiApiKeySettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = "Sarthi AI", tint = sarthiGreen, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.AutoAwesome, contentDescription = "Navin AI", tint = sarthiGreen, modifier = Modifier.size(20.dp))
                 Text(
-                    text = if (isGu) "Sarthi AI • એડમિન API Key ઓવરરાઈડ" else "Sarthi AI • Admin API Key Override",
+                    text = if (isGu) "Navin AI • એડમિન API Key ઓવરરાઈડ" else "Navin AI • Admin API Key Override",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )

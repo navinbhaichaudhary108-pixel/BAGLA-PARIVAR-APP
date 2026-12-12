@@ -358,8 +358,8 @@ fun HeritageAndBalGokulScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (subTab == 0) {
-                                    if (isGu) "કુળદેવી, મૂળ ગામ, ગોત્ર અને વડીલોની જીવનગાથા સાચવો — Sarthi AI પણ આ માહિતીથી જવાબ આપશે."
-                                    else "Preserve Kuldevi, Gotra, traditions & elder stories — Sarthi AI also learns from this Heritage Base."
+                                    if (isGu) "કુળદેવી, મૂળ ગામ, ગોત્ર અને વડીલોની જીવનગાથા સાચવો — Navin AI પણ આ માહિતીથી જવાબ આપશે."
+                                    else "Preserve Kuldevi, Gotra, traditions & elder stories — Navin AI also learns from this Heritage Base."
                                 } else {
                                     if (isGu) "પરિવારના બાળકોની ચિત્રકળા, શ્લોક, અભ્યાસ અને રમતગમતની પ્રતિભાને 👏 આશીર્વાદ આપો!"
                                     else "Celebrate our kids' drawings, shlokas, studies & sports with 👏 blessings!"
@@ -376,7 +376,7 @@ fun HeritageAndBalGokulScreen(
                                     Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = if (isGu) "Sarthi AI ને વારસા વિશે પૂછો" else "Ask Sarthi AI about heritage",
+                                        text = if (isGu) "Navin AI ને વારસા વિશે પૂછો" else "Ask Navin AI about heritage",
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }

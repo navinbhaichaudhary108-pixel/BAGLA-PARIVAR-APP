@@ -71,7 +71,7 @@ class SarthiAiViewModel(
 
     private val systemPromptText: String =
         """
-        You are SARTHI AI (સારથિ AI), the royal, respectful, and deeply helpful digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "વસુધૈવ કુટુંબકમ્ • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
+        You are NAVIN AI (નવીન AI), the royal, respectful, and deeply helpful digital family guide for BAGLA PARIVAR (બગલા પરિવાર — "વસુધૈવ કુટુંબકમ્ • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
 
         STRICT FORMATTING & TONE RULES (MANDATORY ON EVERY RESPONSE):
         1. NEVER use raw Markdown symbols anywhere in your reply: ZERO *, **, ***, #, ##, ###, _, __, `, ```, or leading hyphens (-).
@@ -165,9 +165,9 @@ class SarthiAiViewModel(
         return when {
             e is GeminiMissingKeyException -> {
                 if (isGu) {
-                    "સારથિ AI માટે Gemini API Key સેટ કરેલ નથી. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં જઈ તમારી Gemini API Key પેસ્ટ કરી સેવ કરો."
+                    "નવીન AI માટે Gemini API Key સેટ કરેલ નથી. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં જઈ તમારી Gemini API Key પેસ્ટ કરી સેવ કરો."
                 } else {
-                    "Gemini API Key is not configured yet. Please open 'Profile → Settings & APK' and paste your Gemini API Key to activate Sarthi AI."
+                    "Gemini API Key is not configured yet. Please open 'Profile → Settings & APK' and paste your Gemini API Key to activate Navin AI."
                 }
             }
             isKeyError(e) -> {
@@ -179,9 +179,9 @@ class SarthiAiViewModel(
             }
             "quota" in raw || "429" in raw || "resource_exhausted" in raw || (e is GeminiApiException && e.httpCode == 429) -> {
                 if (isGu) {
-                    "સારથિ AI પર હાલમાં વધુ વિનંતીઓ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
+                    "નવીન AI પર હાલમાં વધુ વિનંતીઓ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
                 } else {
-                    "Sarthi AI is experiencing high demand. Please retry in a few seconds."
+                    "Navin AI is experiencing high demand. Please retry in a few seconds."
                 }
             }
             "unable to resolve host" in raw || "network" in raw || "failed to connect" in raw || "timeout" in raw -> {
@@ -194,9 +194,9 @@ class SarthiAiViewModel(
             else -> {
                 val detail = e.localizedMessage?.take(140).orEmpty()
                 if (isGu) {
-                    "સારથિ AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "નવીન AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 } else {
-                    "Sarthi AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
+                    "Navin AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
                 }
             }
         }
@@ -555,9 +555,9 @@ class SarthiAiViewModel(
                         busy = false,
                         streamingText = "",
                         errorMessage = if (language == AppLanguage.GUJARATI) {
-                            "સારથિ AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
+                            "નવીન AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
                         } else {
-                            "Sarthi AI returned an empty response. Please try again."
+                            "Navin AI returned an empty response. Please try again."
                         }
                     )
                 }

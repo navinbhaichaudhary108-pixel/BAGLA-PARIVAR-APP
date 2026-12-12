@@ -289,7 +289,7 @@ fun SarthiAiScreen(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             putExtra(
                 RecognizerIntent.EXTRA_PROMPT,
-                if (isGu) "સારથિ AI ને ગુજરાતીમાં બોલીને પૂછો..." else "Speak to Sarthi AI..."
+                if (isGu) "નવીન AI ને ગુજરાતીમાં બોલીને પૂછો..." else "Speak to Navin AI..."
             )
         }
         runCatching { voiceLauncher.launch(intent) }.onFailure {
@@ -348,7 +348,7 @@ fun SarthiAiScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = if (isGu) "સારથિ AI 3-સ્ટાર આઇકન" else "Sarthi AI 3-Star Icon",
+                        contentDescription = if (isGu) "નવીન AI 3-સ્ટાર આઇકન" else "Navin AI 3-Star Icon",
                         tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
@@ -356,7 +356,7 @@ fun SarthiAiScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isGu) "સારથિ AI" else "Sarthi AI",
+                        text = if (isGu) "નવીન AI" else "Navin AI",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
@@ -449,7 +449,7 @@ fun SarthiAiScreen(
                     )
                     Spacer(Modifier.height(20.dp))
                     Text(
-                        text = if (isGu) "જય શ્રી કૃષ્ણ! હું સારથિ AI છું" else "Jay Shree Krishna! I am Sarthi AI",
+                        text = if (isGu) "જય શ્રી કૃષ્ણ! હું નવીન AI છું" else "Jay Shree Krishna! I am Navin AI",
                         style = MaterialTheme.typography.headlineSmall.copy(
                             fontSize = 22.sp,
                             lineHeight = 30.sp
@@ -493,7 +493,7 @@ fun SarthiAiScreen(
                         onStopSpeak = { stopSpeaking() },
                         onShare = {
                             val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
-                            ContactAndExportHelpers.shareText(context, "સારથિ AI", clean)
+                            ContactAndExportHelpers.shareText(context, "નવીન AI", clean)
                         },
                         onOpenMember = onOpenMember,
                         onOpenInTree = onOpenInTree,
@@ -520,7 +520,7 @@ fun SarthiAiScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = "Sarthi AI",
+                                        contentDescription = "Navin AI",
                                         tint = SarthiVibrantGreen,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -532,7 +532,7 @@ fun SarthiAiScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = if (isGu) "સારથિ AI જવાબ તૈયાર કરી રહ્યું છે..." else "Sarthi AI is preparing your answer...",
+                                        text = if (isGu) "નવીન AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is preparing your answer...",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = SarthiEmeraldGreen,
                                         fontWeight = FontWeight.SemiBold
@@ -772,7 +772,7 @@ fun SarthiAiScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send to Sarthi AI",
+                            contentDescription = "Send to Navin AI",
                             tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
@@ -908,7 +908,7 @@ private fun SarthiChatBubble(
                         if (!msg.fromUser) {
                             Icon(
                                 imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Sarthi AI",
+                                contentDescription = "Navin AI",
                                 tint = SarthiEmeraldGreen,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -917,7 +917,7 @@ private fun SarthiChatBubble(
                             text = if (msg.fromUser) {
                                 if (isGu) "તમે" else "You"
                             } else {
-                                if (isGu) "સારથિ AI" else "Sarthi AI"
+                                if (isGu) "નવીન AI" else "Navin AI"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (msg.fromUser) BrightGold else SarthiEmeraldGreen,

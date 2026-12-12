@@ -203,7 +203,7 @@ fun SarthiRoyalWelcomeAndDailyCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Sarthi AI",
+                                contentDescription = "Navin AI",
                                 tint = DeepMaroon,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -211,7 +211,7 @@ fun SarthiRoyalWelcomeAndDailyCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isGu) "જય શ્રી કૃષ્ણ! હું સારથિ AI છું" else "Jay Shree Krishna! I am Sarthi AI",
+                            text = if (isGu) "જય શ્રી કૃષ્ણ! હું નવીન AI છું" else "Jay Shree Krishna! I am Navin AI",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
@@ -765,7 +765,7 @@ fun SarthiDraftShareBar(
         OutlinedButton(
             onClick = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("Sarthi AI", cleanText))
+                cm?.setPrimaryClip(ClipData.newPlainText("Navin AI", cleanText))
                 copied = true
             },
             modifier = Modifier
@@ -806,7 +806,7 @@ fun SarthiDraftShareBar(
                 if (!sentDirect) {
                     ContactAndExportHelpers.shareText(
                         context = context,
-                        title = if (isGu) "સારથિ AI સંદેશ" else "Sarthi AI Message",
+                        title = if (isGu) "નવીન AI સંદેશ" else "Navin AI Message",
                         text = cleanText
                     )
                 }

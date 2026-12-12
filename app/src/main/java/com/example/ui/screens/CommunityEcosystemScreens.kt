@@ -257,12 +257,12 @@ fun CommunityEcosystemScreen(
                             else "Share available seats on routes like Ranesari -> Junagadh or Palanpur -> Ahmedabad."
                             "FAMILY_SUPPORT" -> if (isGu) "મેડિકલ, અકસ્માત, શિક્ષણ અને લગ્ન સહાય માટે વેરિફાઇડ UPI વિગતો અને પારદર્શક રસીદ."
                             else "Verified family support campaigns for medical, accident, education & marriage aid with UPI copy."
-                            "FARMER_UPDATE" -> if (isGu) "બજાર ભાવ, પાક સલાહ, હવામાન અને ખેડૂત સરકારી સબસિડીની નોંધો — SARTHI AI થી પણ પૂછી શકો છો."
-                            else "Crop tips, market notes, weather & Gujarat farmer subsidies — also ask SARTHI AI directly."
+                            "FARMER_UPDATE" -> if (isGu) "બજાર ભાવ, પાક સલાહ, હવામાન અને ખેડૂત સરકારી સબસિડીની નોંધો — નવીન AI થી પણ પૂછી શકો છો."
+                            else "Crop tips, market notes, weather & Gujarat farmer subsidies — also ask Navin AI directly."
                             "LOCAL_SKILL" -> if (isGu) "પરિવારના વિશ્વાસુ ઇલેક્ટ્રિશિયન, પ્લમ્બર, ડ્રાઇવર, મિકેનિક, ટ્રેક્ટર અને બાંધકામ કારીગરો."
                             else "Trusted family electricians, plumbers, drivers, mechanics, tractor services & craftsmen."
-                            "HERITAGE_STORY" -> if (isGu) "કુળદેવી, મૂળ ગામ, પરિવારનો ઇતિહાસ, પરંપરા અને દાદા-દાદીની જીવનગાથા અહીં ઉમેરો — SARTHI AI આપમેળે આ માહિતીથી જવાબ આપશે!"
-                            else "Add Kuldevi, ancestral village, family history & traditions — SARTHI AI automatically answers from this Knowledge Base!"
+                            "HERITAGE_STORY" -> if (isGu) "કુળદેવી, મૂળ ગામ, પરિવારનો ઇતિહાસ, પરંપરા અને દાદા-દાદીની જીવનગાથા અહીં ઉમેરો — નવીન AI આપમેળે આ માહિતીથી જવાબ આપશે!"
+                            else "Add Kuldevi, ancestral village, family history & traditions — Navin AI automatically answers from this Knowledge Base!"
                             else -> if (isGu) "પરિવારના બાળકોના ચિત્રો, શિક્ષણ/રમત એવોર્ડ્સ અને પ્રતિભાની યાદગાર ક્ષણો (એડમિન મોડરેશન સાથે)."
                             else "Celebrate kids' drawings, academic/sports awards and talents with moderation."
                         }
@@ -271,7 +271,7 @@ fun CommunityEcosystemScreen(
                             TextButton(onClick = onOpenSarthiAi, contentPadding = PaddingValues(0.dp)) {
                                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (isGu) "સારથી AI પાસેથી વધુ માર્ગદર્શન લો" else "Ask SARTHI AI for guidance")
+                                Text(if (isGu) "નવીન AI પાસેથી વધુ માર્ગદર્શન લો" else "Ask Navin AI for guidance")
                             }
                         }
                     }

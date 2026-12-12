@@ -218,7 +218,7 @@ private enum class MainTab(
 ) {
     HOME("હોમ", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     TREE("વંશવૃક્ષ", "Tree", VamshvrukshIcons.TreesFilled, VamshvrukshIcons.TreesOutlined, "nav_tree"),
-    SARTHI_AI("Sarthi AI", "Sarthi AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_sarthi_ai"),
+    SARTHI_AI("Navin AI", "Navin AI", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_sarthi_ai"),
     BUSINESS("બિઝનેસ", "Business", Icons.Filled.BusinessCenter, Icons.Outlined.BusinessCenter, "nav_business"),
     PROFILE("પ્રોફાઈલ", "Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile")
 }
@@ -922,11 +922,11 @@ private fun BaglaAppScaffold(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Sarthi AI",
+                                contentDescription = "Navin AI",
                                 tint = Color(0xFF1B873F),
                                 modifier = Modifier.size(22.dp)
                             )
-                            Text(if (isGu) "સારથિ AI" else "Sarthi AI")
+                            Text(if (isGu) "નવીન AI" else "Navin AI")
                         }
                     },
                     navigationIcon = {

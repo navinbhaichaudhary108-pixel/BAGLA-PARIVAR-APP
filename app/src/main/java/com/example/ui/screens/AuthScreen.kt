@@ -200,7 +200,7 @@ fun AuthScreen(
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.AutoAwesome,
-                            title = "સારથી AI – SARTHI AI (ગુજરાતી & English)",
+                            title = "નવીન AI – NAVIN AI (ગુજરાતી & English)",
                             subtitle = "બુદ્ધિશાળી પરિવાર માર્ગદર્શક • માહિતી તરત મેળવો"
                         )
                         FeatureHighlightRow(

@@ -81,10 +81,10 @@ internal val CREATOR_FAQ_ITEMS = listOf(
     ),
     CreatorFaqItem(
         id = "sarthi_ai",
-        questionGu = "સારથિ AI નો ઉપયોગ કેવી રીતે કરવો?",
-        answerGu = "નીચેના મેનૂમાં લીલા રંગના 'Sarthi AI' ટેબ પર જાઓ અને ગુજરાતીમાં બોલીને અથવા લખીને કોઈપણ સભ્ય, બ્લડ ડોનર, બિઝનેસ કે પ્રસંગ વિશે તરત માહિતી મેળવો.",
-        questionEn = "How do I use Sarthi AI?",
-        answerEn = "Open the green 'Sarthi AI' tab in the bottom bar and speak or type in Gujarati or English to find family members, blood donors, businesses, or events."
+        questionGu = "નવીન AI નો ઉપયોગ કેવી રીતે કરવો?",
+        answerGu = "નીચેના મેનૂમાં લીલા રંગના 'Navin AI' ટેબ પર જાઓ અને ગુજરાતીમાં બોલીને અથવા લખીને કોઈપણ સભ્ય, બ્લડ ડોનર, બિઝનેસ કે પ્રસંગ વિશે તરત માહિતી મેળવો.",
+        questionEn = "How do I use Navin AI?",
+        answerEn = "Open the green 'Navin AI' tab in the bottom bar and speak or type in Gujarati or English to find family members, blood donors, businesses, or events."
     ),
     CreatorFaqItem(
         id = "app_update",

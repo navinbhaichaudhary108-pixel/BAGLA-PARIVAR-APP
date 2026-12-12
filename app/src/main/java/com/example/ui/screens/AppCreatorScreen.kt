@@ -1291,14 +1291,14 @@ fun AppCreatorScreen(
                             "જય શ્રી કૃષ્ણ! 🙏\n\n" +
                                 "આપણા બગલા પરિવારની સત્તાવાર ડિજિટલ એપ — 'બગલા પરિવાર એપ (v${BuildConfig.VERSION_NAME})' (એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો) સાથે જોડાઓ!\n" +
                                 "• પરિવારનું વંશવૃક્ષ અને સભ્ય યાદી\n" +
-                                "• ડિજિટલ પરિવાર આઈડી કાર્ડ અને સારથિ AI\n" +
+                                "• ડિજિટલ પરિવાર આઈડી કાર્ડ અને નવીન AI\n" +
                                 "• બિઝનેસ ડિરેક્ટરી, બ્લડ ડોનેટ અને પ્રસંગો\n\n" +
                                 "એપ મેળવવા માટે પરિવારના ગ્રુપ અથવા એપ નિર્માતા ($CREATOR_NAME_GU) નો સંપર્ક કરો."
                         } else {
                             "Jay Shree Krishna! 🙏\n\n" +
                                 "Join our official Bagla Parivar App (v${BuildConfig.VERSION_NAME}) — One Family – One Identity – One Digital Heritage!\n" +
                                 "• Family Tree (Vanshvruksh) & Member Directory\n" +
-                                "• Digital Parivar ID Card & Sarthi AI\n" +
+                                "• Digital Parivar ID Card & Navin AI\n" +
                                 "• Business Directory, Blood Donors & Events\n\n" +
                                 "Contact our family group or App Creator ($CREATOR_NAME_EN) to install."
                         }

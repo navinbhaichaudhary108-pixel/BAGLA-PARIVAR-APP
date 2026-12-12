@@ -223,7 +223,7 @@ fun HomeScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Sarthi AI",
+                            contentDescription = "Navin AI",
                             tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
@@ -248,8 +248,8 @@ fun HomeScreen(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             Text(
-                                text = if (isGu) "સારથી AI શુભેચ્છા સંદેશ બનાવી રહ્યું છે..."
-                                else "SARTHI AI is crafting a heartfelt wish...",
+                                text = if (isGu) "નવીન AI શુભેચ્છા સંદેશ બનાવી રહ્યું છે..."
+                                else "Navin AI is crafting a heartfelt wish...",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -274,7 +274,7 @@ fun HomeScreen(
             confirmButton = {
                 if (wishState is WishUiState.Success) {
                     Button(
-                        onClick = { ContactAndExportHelpers.shareText(context, "SARTHI AI Wish", wishState.text) },
+                        onClick = { ContactAndExportHelpers.shareText(context, "Navin AI Wish", wishState.text) },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
                         modifier = Modifier.testTag("share_ai_wish_button")
                     ) {
@@ -552,8 +552,8 @@ fun HomeScreen(
                         )
                         if (totalHits == 0) {
                             Text(
-                                text = if (isGu) "કોઈ મેળ ખાતી માહિતી મળી નથી. સારથી AI ને પણ પૂછી શકો છો."
-                                else "No direct matches found. Try asking SARTHI AI.",
+                                text = if (isGu) "કોઈ મેળ ખાતી માહિતી મળી નથી. નવીન AI ને પણ પૂછી શકો છો."
+                                else "No direct matches found. Try asking Navin AI.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -777,7 +777,7 @@ fun HomeScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = "Sarthi AI",
+                                        contentDescription = "Navin AI",
                                         tint = Color.White,
                                         modifier = Modifier.size(22.dp)
                                     )
@@ -785,7 +785,7 @@ fun HomeScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sarthi AI",
+                                    text = "Navin AI",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
