@@ -570,31 +570,10 @@ private fun FamilyProfileEditorDialog(
                     pinCode = profilePinCode,
                     onPinCodeChange = { profilePinCode = it },
                     language = language,
-                    showNativeVsCurrentToggle = true,
+                    showNativeVsCurrentToggle = false,
                     testTagPrefix = "family_profile_pincode",
-                    onAddressAutoFilled = { result ->
-                        val summary = listOf(result.taluka, result.district)
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(", ")
-                        if (mainVillage.isBlank() && summary.isNotBlank()) {
-                            mainVillage = summary
-                        }
-                    },
-                    onPostOfficeSelected = { postOffice, fillNative ->
-                        val areaText = listOf(postOffice.name, postOffice.district)
-                            .filter { it.isNotBlank() }
-                            .distinct()
-                            .joinToString(", ")
-                        if (fillNative) {
-                            mainVillage = postOffice.name
-                            if (currentLocation.isBlank()) {
-                                currentLocation = areaText
-                            }
-                        } else {
-                            currentLocation = areaText
-                        }
-                    }
+                    onAddressAutoFilled = { },
+                    onPostOfficeSelected = { _, _ -> }
                 )
                 OutlinedTextField(
                     value = mainVillage,

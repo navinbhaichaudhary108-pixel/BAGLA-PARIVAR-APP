@@ -44,13 +44,22 @@ data class AiChatMessage(
     val followUpChips: List<String> = emptyList()
 )
 
+data class AiChatSession(
+    val id: String,
+    val title: String,
+    val timestampMillis: Long,
+    val messages: List<AiChatMessage>
+)
+
 data class SarthiAiUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val streamingText: String = "",
     val busy: Boolean = false,
     val errorMessage: String? = null,
     val needsApiKeySetup: Boolean = false,
-    val lastUserPrompt: String? = null
+    val lastUserPrompt: String? = null,
+    val activeSessionId: String? = null,
+    val savedSessions: List<AiChatSession> = emptyList()
 )
 
 sealed interface WishUiState {
@@ -671,7 +680,57 @@ class SarthiAiViewModel(
     }
 
     fun clearChat() {
+        val current = _uiState.value
+        val updatedSessions = archiveCurrentConversation(current)
         chatHistory.clear()
-        _uiState.value = SarthiAiUiState()
+        _uiState.value = SarthiAiUiState(savedSessions = updatedSessions)
+    }
+
+    fun restoreSession(sessionId: String) {
+        val current = _uiState.value
+        if (current.busy) return
+        val target = current.savedSessions.firstOrNull { it.id == sessionId } ?: return
+        val archived = if (current.messages.isNotEmpty() && current.activeSessionId != sessionId) {
+            archiveCurrentConversation(current)
+        } else {
+            current.savedSessions
+        }
+        chatHistory.clear()
+        target.messages.takeLast(16).forEach { msg ->
+            chatHistory.add(
+                GeminiChatTurn(
+                    role = if (msg.fromUser) "user" else "model",
+                    text = msg.text
+                )
+            )
+        }
+        _uiState.value = SarthiAiUiState(
+            messages = target.messages,
+            activeSessionId = target.id,
+            lastUserPrompt = target.messages.lastOrNull { it.fromUser }?.text,
+            savedSessions = archived
+        )
+    }
+
+    fun deleteSession(sessionId: String) {
+        val current = _uiState.value
+        _uiState.value = current.copy(
+            savedSessions = current.savedSessions.filterNot { it.id == sessionId },
+            activeSessionId = if (current.activeSessionId == sessionId) null else current.activeSessionId
+        )
+    }
+
+    private fun archiveCurrentConversation(state: SarthiAiUiState): List<AiChatSession> {
+        if (state.messages.isEmpty()) return state.savedSessions
+        val firstUserText = state.messages.firstOrNull { it.fromUser }?.text?.trim().orEmpty()
+        val sessionTitle = firstUserText.ifBlank { "Navin AI Chat" }.take(64)
+        val sessionId = state.activeSessionId ?: "session_${System.currentTimeMillis()}"
+        val entry = AiChatSession(
+            id = sessionId,
+            title = sessionTitle,
+            timestampMillis = System.currentTimeMillis(),
+            messages = state.messages
+        )
+        return (listOf(entry) + state.savedSessions.filterNot { it.id == sessionId }).take(20)
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -404,7 +405,7 @@ fun FamilyTreeScreen(
             val genText = if (isGu) "${toGujaratiDigits(treeGraph.totalGenerations)} પેઢીઓ" else "${treeGraph.totalGenerations} Gens"
             val memText = if (isGu) "${toGujaratiDigits(treeGraph.totalMembers)} સભ્યો" else "${treeGraph.totalMembers} Members"
             val brText = if (isGu) "${toGujaratiDigits(treeGraph.totalBranches)} શાખા" else "${treeGraph.totalBranches} Branch"
-            val relText = if (isGu) "🔗 સંબંધ શોધો" else "🔗 Relation"
+            val relText = if (isGu) "સંબંધ શોધક" else "Relation Finder"
 
             Surface(
                 modifier = Modifier
@@ -448,7 +449,7 @@ fun FamilyTreeScreen(
                     )
                     Box(
                         modifier = Modifier
-                            .weight(1.25f)
+                            .weight(1.3f)
                             .fillMaxHeight()
                             .clickable {
                                 coroutineScope.launch {
@@ -460,17 +461,28 @@ fun FamilyTreeScreen(
                             .testTag("tree_find_relation_btn"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = relText,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.CompareArrows,
+                                contentDescription = relText,
+                                tint = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = relText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }

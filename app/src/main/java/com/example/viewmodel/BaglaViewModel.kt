@@ -82,6 +82,10 @@ class BaglaViewModel(
     private val _forceSyncResult = MutableStateFlow<ForceSyncResult?>(null)
     val forceSyncResult: StateFlow<ForceSyncResult?> = _forceSyncResult.asStateFlow()
 
+    private val _likedBusinessIds = MutableStateFlow(localEcosystemStore.loadLikedBusinessIds(currentUserId))
+    val likedBusinessIds: StateFlow<Set<String>> = _likedBusinessIds.asStateFlow()
+    private val inFlightBusinessLikes = mutableSetOf<String>()
+
     fun dismissForceSyncResult() {
         _forceSyncResult.value = null
     }
@@ -786,13 +790,29 @@ class BaglaViewModel(
 
     fun recommendBusiness(business: FamilyBusiness) {
         if (rejectReadOnlyIfNeeded()) return
+        val id = business.id.trim()
+        if (id.isBlank() || !inFlightBusinessLikes.add(id)) return
+        val wasLiked = id in _likedBusinessIds.value
+        val delta = if (wasLiked) -1L else 1L
+        val nextLiked = if (wasLiked) _likedBusinessIds.value - id else _likedBusinessIds.value + id
+        _likedBusinessIds.value = nextLiked
+        localEcosystemStore.saveLikedBusinessIds(currentUserId, nextLiked)
         viewModelScope.launch {
-            ecosystemRepository.recommendBusinessAtomic(currentScope(), business.id)
-                .onSuccess {
-                    syncService.clearWriteError()
-                    syncService.triggerImmediateRestRefreshIfActive()
-                }
-                .onFailure { handleWriteFailure(it, "Recommend Business") }
+            try {
+                ecosystemRepository.recommendBusinessAtomic(currentScope(), id, delta)
+                    .onSuccess {
+                        syncService.clearWriteError()
+                        syncService.triggerImmediateRestRefreshIfActive()
+                    }
+                    .onFailure { err ->
+                        val reverted = if (wasLiked) _likedBusinessIds.value + id else _likedBusinessIds.value - id
+                        _likedBusinessIds.value = reverted
+                        localEcosystemStore.saveLikedBusinessIds(currentUserId, reverted)
+                        handleWriteFailure(err, "Like Business")
+                    }
+            } finally {
+                inFlightBusinessLikes.remove(id)
+            }
         }
     }
 

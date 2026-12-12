@@ -96,6 +96,9 @@ import com.example.data.VyavaharEntry
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.initializeFirebase
 import com.example.sync.GlobalBaglaSyncService
+import com.example.ui.components.NavinAiBanyanEmblem
+import com.example.ui.components.NavinAiNavBadgeIcon
+import com.example.ui.components.NavinSageDeep
 import com.example.ui.components.VamshvrukshIcons
 import com.example.ui.screens.ApkPortalAndAdminScreen
 import com.example.ui.screens.AuthScreen
@@ -372,6 +375,7 @@ private fun LocalBaglaApp(
     val events by localViewModel.events.collectAsStateWithLifecycle()
     val gallery by localViewModel.gallery.collectAsStateWithLifecycle()
     val businesses by localViewModel.businesses.collectAsStateWithLifecycle()
+    val likedBusinessIds by localViewModel.likedBusinessIds.collectAsStateWithLifecycle()
     val communityRecords by localViewModel.communityRecords.collectAsStateWithLifecycle()
     val healthRecords by localViewModel.healthRecords.collectAsStateWithLifecycle()
     val vyavaharEntries by localViewModel.vyavaharEntries.collectAsStateWithLifecycle()
@@ -444,7 +448,8 @@ private fun LocalBaglaApp(
         onRecordBuild = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
         onApproveMember = { id, status -> localViewModel.approveMember(id, status) },
         onSignOut = onOpenGoogleSignIn,
-        idGenerationHistory = idGenerationHistory
+        idGenerationHistory = idGenerationHistory,
+        likedBusinessIds = likedBusinessIds
     )
 }
 
@@ -530,6 +535,7 @@ private fun AuthenticatedBaglaApp(
     val updateDismissed by viewModel.updateDismissed.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val idGenerationHistory by viewModel.idGenerationHistory.collectAsStateWithLifecycle()
+    val likedBusinessIds by viewModel.likedBusinessIds.collectAsStateWithLifecycle()
 
     // Apply cloud-synced UI preferences when loaded on a new/reinstalled device
     val cloudProfile = (userProfileState as? UiState.Success)?.data
@@ -674,7 +680,8 @@ private fun AuthenticatedBaglaApp(
         onTriggerGlobalSyncCheck = { viewModel.triggerGlobalAutoSyncMigration() },
         forceSyncResult = forceSyncResult,
         onDismissForceSyncResult = { viewModel.dismissForceSyncResult() },
-        idGenerationHistory = idGenerationHistory
+        idGenerationHistory = idGenerationHistory,
+        likedBusinessIds = likedBusinessIds
     )
 }
 
@@ -754,7 +761,8 @@ private fun BaglaAppScaffold(
     onTriggerGlobalSyncCheck: () -> Unit = {},
     forceSyncResult: ForceSyncResult? = null,
     onDismissForceSyncResult: () -> Unit = {},
-    idGenerationHistory: List<com.example.domain.IdGenerationHistoryEntry> = emptyList()
+    idGenerationHistory: List<com.example.domain.IdGenerationHistoryEntry> = emptyList(),
+    likedBusinessIds: Set<String> = emptySet()
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -920,13 +928,12 @@ private fun BaglaAppScaffold(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Navin AI",
-                                tint = Color(0xFF1B873F),
-                                modifier = Modifier.size(22.dp)
+                            NavinAiBanyanEmblem(
+                                size = 26.dp,
+                                showGoldenLeafAccents = false,
+                                contentDescriptionText = "Navin AI"
                             )
-                            Text(if (isGu) "નવીન AI" else "Navin AI")
+                            Text("Navin AI")
                         }
                     },
                     navigationIcon = {
@@ -1216,13 +1223,14 @@ private fun BaglaAppScaffold(
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
                         val vanshvrukshActiveGreen = Color(0xFF15803D)
+                        val navinNavTextColor = if (darkTheme) Color(0xFFE8C86A) else NavinSageDeep
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = sarthiGreen,
-                                indicatorColor = sarthiGreen,
-                                unselectedIconColor = sarthiGreen,
-                                unselectedTextColor = sarthiGreen
+                                selectedIconColor = Color.Unspecified,
+                                selectedTextColor = navinNavTextColor,
+                                indicatorColor = if (darkTheme) NavinSageDeep.copy(alpha = 0.50f) else NavinSageDeep.copy(alpha = 0.14f),
+                                unselectedIconColor = Color.Unspecified,
+                                unselectedTextColor = navinNavTextColor
                             )
                             MainTab.TREE -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = vanshvrukshActiveGreen,
@@ -1236,10 +1244,14 @@ private fun BaglaAppScaffold(
                             onClick = { selectedTab = tab },
                             colors = itemColors,
                             icon = {
-                                Icon(
-                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.enLabel
-                                )
+                                if (tab == MainTab.SARTHI_AI) {
+                                    NavinAiNavBadgeIcon(selected = isSelected)
+                                } else {
+                                    Icon(
+                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.enLabel
+                                    )
+                                }
                             },
                             label = {
                                 Text(
@@ -1356,7 +1368,8 @@ private fun BaglaAppScaffold(
                     currentUserId = userId,
                     currentUserName = userName,
                     currentUserRole = userRole,
-                    isAdmin = isAdmin
+                    isAdmin = isAdmin,
+                    likedBusinessIds = likedBusinessIds
                 )
 
                 MainTab.PROFILE -> ApkPortalAndAdminScreen(

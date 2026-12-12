@@ -377,7 +377,7 @@ fun HomeScreen(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1440f / 799f)
+                        .aspectRatio(1360f / 729f)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_home_hero_banner),
@@ -387,9 +387,9 @@ fun HomeScreen(
                     )
 
                     // 1A. Top-Left Round Main App Logo Badge directly before "બગલા પરિવાર" & "જય શ્રી કૃષ્ણ"
-                    val logoDiameter = (maxHeight * 0.234f).coerceAtLeast(42.dp)
-                    val logoStartOffset = (maxWidth * 0.1021f - logoDiameter / 2f).coerceAtLeast(6.dp)
-                    val logoTopOffset = (maxHeight * 0.1690f - logoDiameter / 2f).coerceAtLeast(6.dp)
+                    val logoDiameter = (maxHeight * 0.256f).coerceAtLeast(42.dp)
+                    val logoStartOffset = (maxWidth * 0.0787f - logoDiameter / 2f).coerceAtLeast(6.dp)
+                    val logoTopOffset = (maxHeight * 0.1481f - logoDiameter / 2f).coerceAtLeast(6.dp)
 
                     Surface(
                         shape = CircleShape,
@@ -419,11 +419,11 @@ fun HomeScreen(
                     }
 
                     // 1B. Top-Right Frosted Glass Light/Dark Mode Circle & Language Switcher Pill
-                    val controlHeight = (maxHeight * 0.168f).coerceAtLeast(32.dp)
-                    val controlsTopOffset = (maxHeight * 0.169f - controlHeight / 2f).coerceAtLeast(8.dp)
-                    val controlsEndOffset = (maxWidth * 0.024f).coerceAtLeast(8.dp)
+                    val controlHeight = (maxHeight * 0.184f).coerceAtLeast(32.dp)
+                    val controlsTopOffset = (maxHeight * 0.1481f - controlHeight / 2f).coerceAtLeast(8.dp)
+                    val controlsEndOffset = (maxWidth * 0.022f).coerceAtLeast(8.dp)
                     val controlsGap = (maxWidth * 0.008f).coerceAtLeast(4.dp)
-                    val langPillWidth = (maxWidth * 0.134f).coerceAtLeast(54.dp)
+                    val langPillWidth = (maxWidth * 0.142f).coerceAtLeast(54.dp)
                     val frostedGlassBrush = Brush.verticalGradient(
                         colors = listOf(
                             Color(0xFF6B533F).copy(alpha = 0.88f),

@@ -81,7 +81,6 @@ import com.example.domain.ContactAndExportHelpers
 import com.example.domain.CurrentLocationHelper
 import com.example.domain.CurrentLocationResult
 import com.example.ui.components.BusinessVisitingCardModal
-import com.example.ui.components.DirectoryProfessionalCard
 import com.example.ui.components.ExecutiveBusinessCard
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.PinCodeAutoFillField
@@ -114,7 +113,8 @@ fun BusinessHubScreen(
     currentUserId: String = "",
     currentUserName: String = "",
     currentUserRole: UserRole = UserRole.FAMILY_MEMBER,
-    isAdmin: Boolean = false
+    isAdmin: Boolean = false,
+    likedBusinessIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -145,15 +145,14 @@ fun BusinessHubScreen(
         DEFAULT_SELECTABLE_BUSINESS_CATEGORIES + firestoreCustomCategories
     }
 
-    // Unique City / Village options across Businesses + Directory Professionals (excluding generic "India")
-    val availableCities = remember(businesses, members) {
-        val raw = businesses.map { it.city.trim() } +
-            members.map { it.city.trim().ifBlank { it.village.trim() } }
-        raw.filter { c ->
-            c.isNotBlank() &&
-                !c.equals("India", ignoreCase = true) &&
-                !c.equals("ભારત", ignoreCase = true)
-        }
+    // Unique City / Village options across registered businesses (excluding generic "India")
+    val availableCities = remember(businesses) {
+        businesses.map { it.city.trim() }
+            .filter { c ->
+                c.isNotBlank() &&
+                    !c.equals("India", ignoreCase = true) &&
+                    !c.equals("ભારત", ignoreCase = true)
+            }
             .distinctBy { it.lowercase() }
             .sorted()
     }
@@ -187,34 +186,6 @@ fun BusinessHubScreen(
                 b.address.lowercase().contains(q) ||
                 b.description.lowercase().contains(q)
             catOk && cityOk && qOk
-        }
-    }
-
-    val memberProfessionals = remember(members, searchQuery, selectedCategory, selectedCity) {
-        val q = searchQuery.trim().lowercase()
-        val catTokens = selectedCategory
-            ?.lowercase()
-            ?.split(" ", "(", ")", "&", "/", ",", "-")
-            ?.map { it.trim() }
-            ?.filter { it.length >= 3 }
-            .orEmpty()
-        members.filter { m ->
-            val hasWork = m.businessName.isNotBlank() || m.profession.isNotBlank()
-            val workBlob = "${m.profession} ${m.businessName}".lowercase()
-            val catOk = selectedCategory == null ||
-                catTokens.any { token -> workBlob.contains(token) }
-            val cityOk = selectedCity == null ||
-                m.city.trim().equals(selectedCity, ignoreCase = true) ||
-                m.village.trim().equals(selectedCity, ignoreCase = true) ||
-                m.currentLocation.lowercase().contains(selectedCity!!.lowercase())
-            val qOk = q.isEmpty() ||
-                m.businessName.lowercase().contains(q) ||
-                m.profession.lowercase().contains(q) ||
-                m.fullName.lowercase().contains(q) ||
-                m.gujaratiName.lowercase().contains(q) ||
-                m.city.lowercase().contains(q) ||
-                m.village.lowercase().contains(q)
-            hasWork && catOk && cityOk && qOk
         }
     }
 
@@ -546,6 +517,7 @@ fun BusinessHubScreen(
                     ownerPhotoUri = findOwnerPhotoUri(biz.ownerName),
                     isGu = isGu,
                     canManage = canManage,
+                    isLiked = biz.id in likedBusinessIds,
                     onCall = {
                         ContactAndExportHelpers.dialPhone(context, biz.phone.ifBlank { biz.whatsappNumber })
                     },
@@ -565,36 +537,6 @@ fun BusinessHubScreen(
                     onRecommend = { onRecommendBusiness(biz) },
                     onEdit = { editingBusiness = biz },
                     onDelete = { pendingDeleteBusiness = biz }
-                )
-            }
-        }
-
-        // 5. Clean "પરિવાર ડિરેક્ટરીમાંથી વ્યવસાયિક સભ્યો" Cards
-        if (memberProfessionals.isNotEmpty()) {
-            item(key = "directory_pros_heading") {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (isGu) "પરિવાર ડિરેક્ટરીમાંથી વ્યવસાયિક સભ્યો (${memberProfessionals.size})"
-                    else "Professionals from Family Directory (${memberProfessionals.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-            items(memberProfessionals, key = { "m_biz_${it.id}" }) { m ->
-                val callNum = m.phone.ifBlank { m.whatsappNumber }
-                val waNum = m.whatsappNumber.ifBlank { m.phone }
-                DirectoryProfessionalCard(
-                    member = m,
-                    language = language,
-                    onCall = { ContactAndExportHelpers.dialPhone(context, callNum) },
-                    onWhatsApp = {
-                        ContactAndExportHelpers.openWhatsApp(
-                            context,
-                            waNum,
-                            if (isGu) "જય શ્રી કૃષ્ણ, ${m.displayName(language)}!" else "Namaste ${m.displayName(language)}!"
-                        )
-                    }
                 )
             }
         }
@@ -1104,44 +1046,8 @@ private fun AddEditBusinessDialog(
                     language = if (isGu) AppLanguage.GUJARATI else AppLanguage.ENGLISH,
                     showNativeVsCurrentToggle = false,
                     testTagPrefix = "business_pincode",
-                    onAddressAutoFilled = { result ->
-                        if (result.taluka.isNotBlank()) taluka = result.taluka
-                        if (result.district.isNotBlank()) district = result.district
-                        if (result.state.isNotBlank()) state = result.state
-                        country = result.country.ifBlank { "India" }
-                        if (city.isBlank()) {
-                            city = result.taluka.ifBlank { result.district }
-                        }
-                        val formatted = buildString {
-                            val parts = listOf(result.taluka, result.district, result.state)
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                            append(parts.joinToString(", "))
-                            if (result.pinCode.isNotBlank()) append(" - ${result.pinCode}")
-                        }
-                        if (address.isBlank() || address == lastAutoFilledAddress) {
-                            address = formatted
-                            lastAutoFilledAddress = formatted
-                        }
-                    },
-                    onPostOfficeSelected = { postOffice, _ ->
-                        city = postOffice.name
-                        if (postOffice.taluka.isNotBlank()) taluka = postOffice.taluka
-                        if (postOffice.district.isNotBlank()) district = postOffice.district
-                        if (postOffice.state.isNotBlank()) state = postOffice.state
-                        country = postOffice.country.ifBlank { "India" }
-                        val formatted = buildString {
-                            val parts = listOf(postOffice.name, postOffice.taluka, postOffice.district, postOffice.state)
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                            append(parts.joinToString(", "))
-                            if (pinCode.length == 6) append(" - $pinCode")
-                        }
-                        if (address.isBlank() || address == lastAutoFilledAddress) {
-                            address = formatted
-                            lastAutoFilledAddress = formatted
-                        }
-                    }
+                    onAddressAutoFilled = { },
+                    onPostOfficeSelected = { _, _ -> }
                 )
                 OutlinedTextField(
                     value = city,

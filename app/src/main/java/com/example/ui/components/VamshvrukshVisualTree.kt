@@ -517,16 +517,12 @@ fun ClassicTopDownVisualTreeCanvas(
     var treeHeightPx by remember { mutableIntStateOf(0) }
     var hasAutoFitted by remember(roots) { mutableStateOf(false) }
 
-    val generationCount = remember(roots) {
-        computeMaxTreeDepth(roots).coerceAtLeast(1)
-    }
-
     // Auto-fit entire tree cleanly into available canvas width/height on first measurement
     fun computeFitScale(): Float {
         if (viewportWidthPx <= 0 || treeWidthPx <= 0) return 0.55f
-        val leftGutterPx = with(density) { 48.dp.toPx() }
+        val horizontalPadPx = with(density) { 24.dp.toPx() }
         val bottomReservedPx = with(density) { 64.dp.toPx() }
-        val availW = (viewportWidthPx - leftGutterPx - with(density) { 16.dp.toPx() }).coerceAtLeast(120f)
+        val availW = (viewportWidthPx - horizontalPadPx).coerceAtLeast(120f)
         val availH = (viewportHeightPx - bottomReservedPx - with(density) { 24.dp.toPx() }).coerceAtLeast(120f)
         val scaleW = availW / treeWidthPx.toFloat()
         val scaleH = if (treeHeightPx > 0) availH / treeHeightPx.toFloat() else 1f
@@ -536,18 +532,13 @@ fun ClassicTopDownVisualTreeCanvas(
     LaunchedEffect(viewportWidthPx, viewportHeightPx, treeWidthPx, treeHeightPx, roots) {
         if (!hasAutoFitted && viewportWidthPx > 0 && treeWidthPx > 0) {
             scale = computeFitScale()
-            panOffset = Offset(x = with(density) { 18.dp.toPx() }, y = 0f)
+            panOffset = Offset.Zero
             hasAutoFitted = true
         }
     }
 
     val canvasTopPadDp = 16.dp
     val treeInnerPadTopDp = 8.dp
-    val canvasTopPadPx = with(density) { canvasTopPadDp.toPx() }
-    val treeInnerPadTopPx = with(density) { treeInnerPadTopDp.toPx() }
-    val nodeHeightPx = with(density) { TREE_NODE_HEIGHT.toPx() }
-    val verticalGapPx = with(density) { TREE_VERTICAL_GEN_GAP.toPx() }
-    val bottomSafeCutoffPx = viewportHeightPx - with(density) { 62.dp.toPx() }
 
     Box(
         modifier = modifier
@@ -628,28 +619,6 @@ fun ClassicTopDownVisualTreeCanvas(
             }
         }
 
-        // Clean Left-Edge Generation Side-Markers (૧લી પેઢી, ૨જી પેઢી, ૩જી પેઢી, ૪થી પેઢી)
-        for (genIndex in 0 until generationCount) {
-            val unscaledCenterY = treeInnerPadTopPx + genIndex * (nodeHeightPx + verticalGapPx) + nodeHeightPx / 2f
-            val screenCenterY = canvasTopPadPx + unscaledCenterY * scale + panOffset.y
-            val badgeHalfHeightPx = with(density) { 18.dp.toPx() }
-            if (screenCenterY > with(density) { 12.dp.toPx() } && screenCenterY < bottomSafeCutoffPx) {
-                GenerationSideMarkerBadge(
-                    generationNumber = genIndex + 1,
-                    isGu = isGu,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset {
-                            IntOffset(
-                                x = with(density) { 6.dp.roundToPx() },
-                                y = (screenCenterY - badgeHalfHeightPx).roundToInt()
-                            )
-                        }
-                        .testTag("gen_side_marker_${genIndex + 1}")
-                )
-            }
-        }
-
         // Symmetrical Bottom Floating Controls: Left Legend Pill + Right Zoom Bar (same 40dp height)
         TreeBottomFloatingControls(
             scale = scale,
@@ -659,73 +628,13 @@ fun ClassicTopDownVisualTreeCanvas(
             onZoomOut = { scale = (scale - 0.14f).coerceAtLeast(0.25f) },
             onResetFit = {
                 scale = computeFitScale()
-                panOffset = Offset(x = with(density) { 18.dp.toPx() }, y = 0f)
+                panOffset = Offset.Zero
             },
             onToggleFullScreen = onToggleFullScreen,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 10.dp, vertical = 10.dp)
         )
-    }
-}
-
-@Composable
-private fun GenerationSideMarkerBadge(
-    generationNumber: Int,
-    isGu: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val labelTop = if (isGu) {
-        when (generationNumber) {
-            1 -> "૧લી"
-            2 -> "૨જી"
-            3 -> "૩જી"
-            4 -> "૪થી"
-            5 -> "૫મી"
-            else -> "${toGujaratiDigits(generationNumber)}મી"
-        }
-    } else {
-        when (generationNumber) {
-            1 -> "1st"
-            2 -> "2nd"
-            3 -> "3rd"
-            else -> "${generationNumber}th"
-        }
-    }
-    val labelBottom = if (isGu) "પેઢી" else "Gen"
-
-    Surface(
-        modifier = modifier.width(36.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = if (isDark) Color(0xFF2B1D14).copy(alpha = 0.94f) else Color(0xFFFBF0D9).copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, if (isDark) Color(0xFFB48640) else Color(0xFFD4AF37)),
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 3.dp, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = labelTop,
-                fontSize = 9.5.sp,
-                lineHeight = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (isDark) Color(0xFFFDE68A) else Color(0xFF721022),
-                textAlign = TextAlign.Center,
-                maxLines = 1
-            )
-            Text(
-                text = labelBottom,
-                fontSize = 8.5.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isDark) Color(0xFFE5C185) else Color(0xFF6B4226),
-                textAlign = TextAlign.Center,
-                maxLines = 1
-            )
-        }
     }
 }
 

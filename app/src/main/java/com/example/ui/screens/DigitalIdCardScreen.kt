@@ -398,89 +398,94 @@ fun DigitalIdCardScreen(
                     }
                 }
 
-                // 2c. Status Hint on Left + 4-Theme Selector Pill & Profile % Pill on Right
+                // 2c. Equal-Width & Equal-Height Row matching "🔄 કાર્ડ ફેરવો" & "✏️ વિગત પૂર્ણ કરો" above (height = 40.dp, weight = 1f)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isGu) {
-                            if (isBackSide) "પાછળની બાજુ • ફેરવવા ટચ કરો"
-                            else "આગળની બાજુ • ફેરવવા ટચ કરો"
-                        } else {
-                            if (isBackSide) "Back Side • Tap card to flip"
-                            else "Front Side • Tap card to flip"
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else LuxuryInkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        onClick = { showThemePickerDialog = true },
+                        shape = RoundedCornerShape(11.dp),
+                        color = if (isDark) Color(0xFF352817) else LuxuryCreamGoldFill,
+                        border = BorderStroke(1.1.dp, LuxuryMetallicGold),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .testTag("digital_id_card_theme_pill")
                     ) {
-                        Surface(
-                            onClick = { showThemePickerDialog = true },
-                            shape = RoundedCornerShape(99.dp),
-                            color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
-                            border = BorderStroke(1.dp, LuxuryMetallicGold),
+                        Row(
                             modifier = Modifier
-                                .height(26.dp)
-                                .testTag("digital_id_card_theme_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(activeTheme.headerEndArgb))
-                                        .border(0.8.dp, Color(activeTheme.outerBorderArgb), CircleShape)
-                                )
-                                Text(
-                                    text = if (isGu) "🪪 કાર્ડ થીમ ▾" else "🪪 Theme ▾",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = { if (onSaveMember != null) showCompleteDetailsModal = true },
-                            shape = RoundedCornerShape(99.dp),
-                            color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
-                            border = BorderStroke(1.dp, LuxuryMetallicGold),
-                            modifier = Modifier
-                                .height(26.dp)
-                                .testTag("digital_id_profile_percent_badge")
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isGu) "પ્રોફાઈલ ${toGujaratiDigits(completion)}%" else "Profile $completion%",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(activeTheme.headerEndArgb))
+                                    .border(0.9.dp, Color(activeTheme.outerBorderArgb), CircleShape)
+                            )
+                            Text(
+                                text = if (isGu) "🪪 કાર્ડ થીમ" else "🪪 Card Theme",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { if (onSaveMember != null) showCompleteDetailsModal = true },
+                        shape = RoundedCornerShape(11.dp),
+                        color = if (isDark) Color(0xFF352817) else LuxuryCreamGoldFill,
+                        border = BorderStroke(1.1.dp, LuxuryMetallicGold),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .testTag("digital_id_profile_percent_badge")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isGu) "પ્રોફાઈલ ${toGujaratiDigits(completion)}%" else "Profile $completion%",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
+
+                // Subtle centered card-flip hint directly above the preview card
+                Text(
+                    text = if (isGu) {
+                        if (isBackSide) "પાછળની બાજુ • ફેરવવા કાર્ડ પર ટચ કરો"
+                        else "આગળની બાજુ • ફેરવવા કાર્ડ પર ટચ કરો"
+                    } else {
+                        if (isBackSide) "Back Side • Tap card to flip"
+                        else "Front Side • Tap card to flip"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else LuxuryInkMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // 3. 3D Flippable Digital Family ID Card (Identical Fixed Dimensions on Front & Back)
                 Box(
@@ -528,7 +533,7 @@ fun DigitalIdCardScreen(
                     }
                 }
 
-                // 3b. Permanent Family ID & Member ID Separate Display + 1-Tap Copy Strip
+                // 3b. Permanent Family ID & Member ID Left-Aligned Separate Display + 1-Tap Copy Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -539,7 +544,7 @@ fun DigitalIdCardScreen(
                             cm?.setPrimaryClip(ClipData.newPlainText("Family ID", familyCode))
                             Toast.makeText(
                                 context,
-                                if (isGu) "Family ID કોપી થયું: $familyCode" else "Family ID copied: $familyCode",
+                                if (isGu) "ફેમિલી ID કોપી થયું: $familyCode" else "Family ID copied: $familyCode",
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
@@ -548,24 +553,29 @@ fun DigitalIdCardScreen(
                         border = BorderStroke(1.dp, LuxuryMetallicGold),
                         modifier = Modifier
                             .weight(0.42f)
-                            .height(40.dp)
+                            .height(42.dp)
                             .testTag("copy_family_id_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.Start
+                            ) {
                                 Text(
-                                    text = "Family ID",
+                                    text = if (isGu) "ફેમિલી ID" else "Family ID",
                                     fontSize = 8.5.sp,
                                     lineHeight = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
-                                    maxLines = 1
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
                                     text = familyCode,
@@ -573,13 +583,15 @@ fun DigitalIdCardScreen(
                                     lineHeight = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                    textAlign = TextAlign.Start,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Filled.ContentCopy,
-                                contentDescription = if (isGu) "Family ID કોપી કરો" else "Copy Family ID",
+                                contentDescription = if (isGu) "ફેમિલી ID કોપી કરો" else "Copy Family ID",
                                 tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -592,7 +604,7 @@ fun DigitalIdCardScreen(
                             cm?.setPrimaryClip(ClipData.newPlainText("Member ID", memberCode))
                             Toast.makeText(
                                 context,
-                                if (isGu) "Member ID કોપી થયું: $memberCode" else "Member ID copied: $memberCode",
+                                if (isGu) "મેમ્બર ID કોપી થયું: $memberCode" else "Member ID copied: $memberCode",
                                 Toast.LENGTH_SHORT
                             ).show()
                         },
@@ -601,24 +613,29 @@ fun DigitalIdCardScreen(
                         border = BorderStroke(1.dp, LuxuryMetallicGold),
                         modifier = Modifier
                             .weight(0.58f)
-                            .height(40.dp)
+                            .height(42.dp)
                             .testTag("copy_member_id_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                horizontalAlignment = Alignment.Start
+                            ) {
                                 Text(
-                                    text = "Member ID",
+                                    text = if (isGu) "મેમ્બર ID" else "Member ID",
                                     fontSize = 8.5.sp,
                                     lineHeight = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
-                                    maxLines = 1
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
                                     text = memberCode,
@@ -626,77 +643,18 @@ fun DigitalIdCardScreen(
                                     lineHeight = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
+                                    textAlign = TextAlign.Start,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Filled.ContentCopy,
-                                contentDescription = if (isGu) "Member ID કોપી કરો" else "Copy Member ID",
+                                contentDescription = if (isGu) "મેમ્બર ID કોપી કરો" else "Copy Member ID",
                                 tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                 modifier = Modifier.size(15.dp)
                             )
-                        }
-                    }
-                }
-
-                // 4. Compact 4-Signature Theme Quick Switcher Strip (1-tap live preview on Front & Back)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("digital_id_theme_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    allThemes.forEachIndexed { idx, themeItem ->
-                        val isChosen = idx == selectedThemeIndex
-                        Surface(
-                            onClick = { selectedThemeIndex = idx },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isChosen) {
-                                Color(themeItem.headerEndArgb)
-                            } else if (isDark) {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            } else {
-                                Color.White
-                            },
-                            border = BorderStroke(
-                                width = if (isChosen) 1.5.dp else 1.dp,
-                                color = if (isChosen) Color(themeItem.outerBorderArgb) else LuxuryMetallicGold.copy(alpha = 0.42f)
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .testTag("digital_id_theme_chip_$idx")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(themeItem.cardBgEndArgb))
-                                        .border(1.dp, Color(themeItem.outerBorderArgb), CircleShape)
-                                )
-                                Text(
-                                    text = when (themeItem) {
-                                        DigitalIdCardTheme.ROYAL_CREAM_MAROON -> if (isGu) "ક્રીમ-મરૂન" else "Cream"
-                                        DigitalIdCardTheme.ROYAL_MAROON_GOLD -> if (isGu) "મરૂન-ગોલ્ડ" else "Maroon"
-                                        DigitalIdCardTheme.CLASSIC_SILVER_WHITE -> if (isGu) "સિલ્વર" else "Silver"
-                                        DigitalIdCardTheme.NATURE_LOVER -> if (isGu) "પ્રકૃતિ" else "Nature"
-                                    },
-                                    fontSize = 9.5.sp,
-                                    fontWeight = if (isChosen) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isChosen) Color(themeItem.headerTitleArgb) else if (isDark) MaterialTheme.colorScheme.onSurface else LuxuryRoyalMaroon,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
                 }
@@ -1128,7 +1086,7 @@ private fun LuxurySmartCardShell(
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Consistent Themed Header Bar (Identical height on Front & Back)
+                // Consistent Themed Header Bar (Identical Unified Banner on Front & Back)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1138,13 +1096,13 @@ private fun LuxurySmartCardShell(
                                 listOf(headerStart, headerEnd, headerStart)
                             )
                         )
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         // Circular BAGLA PARIVAR Official Logo
                         Image(
@@ -1152,18 +1110,21 @@ private fun LuxurySmartCardShell(
                             contentDescription = "Bagla Parivar Official Logo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
-                                .border(1.4.dp, innerBorderColor, CircleShape)
+                                .border(1.3.dp, innerBorderColor, CircleShape)
                         )
 
-                        // Center Header Text Block (Front or Back specific)
-                        Box(modifier = Modifier.weight(1f)) {
+                        // Center Unified Header Text Block (Identical on Front & Back)
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
                             headerTitleContent()
                         }
 
-                        // Separate Family ID & Member ID Stacked Metallic Pill
+                        // Separate Family ID & Member ID Stacked Metallic Pill (Strictly Left-Aligned)
                         Surface(
                             color = Color(theme.pillBgArgb),
                             shape = RoundedCornerShape(6.dp),
@@ -1171,24 +1132,26 @@ private fun LuxurySmartCardShell(
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.5.dp),
-                                horizontalAlignment = Alignment.End,
+                                horizontalAlignment = Alignment.Start,
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = "Family ID: $familyCode",
-                                    fontSize = 7.sp,
+                                    fontSize = 6.7.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
                                     fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Start,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                                 Text(
                                     text = "Member ID: $memberCode",
-                                    fontSize = 7.sp,
+                                    fontSize = 6.7.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
                                     fontWeight = FontWeight.ExtraBold,
+                                    textAlign = TextAlign.Start,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -1239,6 +1202,58 @@ private fun LuxurySmartCardShell(
 }
 
 /**
+ * Unified 3-line centered header banner displayed identically on BOTH Front & Back sides:
+ * 1. "✨ બગલા પરિવાર • BAGLA PARIVAR ✨" (equal font size for Gujarati & English)
+ * 2. "ડિજિટલ પરિવાર ઓળખપત્ર"
+ * 3. "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
+ */
+@Composable
+private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+    ) {
+        Text(
+            text = "✨ બગલા પરિવાર • BAGLA PARIVAR ✨",
+            fontSize = 7.9.sp,
+            lineHeight = 9.5.sp,
+            color = Color(theme.headerTitleArgb),
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = "ડિજિટલ પરિવાર ઓળખપત્ર",
+            fontSize = 7.3.sp,
+            lineHeight = 9.sp,
+            color = Color(theme.headerSubtitleArgb),
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
+            fontSize = 6.3.sp,
+            lineHeight = 8.sp,
+            color = Color(theme.headerTitleArgb).copy(alpha = 0.92f),
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/**
  * 1. FRONT SIDE – આગળની બાજુ
  * Exact Header: Logo + બગલા પરિવાર – BAGLA PARIVAR + ડિજિટલ પરિવાર ઓળખપત્ર + DIGITAL FAMILY IDENTITY CARD + Smart ID
  * Exact Left: Double Golden Ring Photograph + Short Name below (NO "ચકાસાયેલ સભ્ય")
@@ -1279,37 +1294,7 @@ private fun LuxuryDigitalIdFrontCard(
         theme = theme,
         testTagName = "digital_id_front_card",
         headerTitleContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "બગલા પરિવાર – BAGLA PARIVAR",
-                    fontSize = 9.4.sp,
-                    lineHeight = 11.sp,
-                    color = Color(theme.headerTitleArgb),
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "ડિજિટલ પરિવાર ઓળખપત્ર",
-                    fontSize = 8.4.sp,
-                    lineHeight = 10.sp,
-                    color = Color(theme.headerSubtitleArgb),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "DIGITAL FAMILY IDENTITY CARD",
-                    fontSize = 6.7.sp,
-                    lineHeight = 8.5.sp,
-                    letterSpacing = 0.5.sp,
-                    color = Color(theme.headerTitleArgb).copy(alpha = 0.90f),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            UnifiedDigitalCardHeaderTitles(theme = theme)
         }
     ) {
         Row(
@@ -1478,29 +1463,7 @@ private fun LuxuryDigitalIdBackCard(
         theme = theme,
         testTagName = "digital_id_back_card",
         headerTitleContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "બગલા પરિવાર",
-                    fontSize = 13.sp,
-                    lineHeight = 15.sp,
-                    color = Color(theme.headerTitleArgb),
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "वसुधैव कुटुम्बकम्",
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    letterSpacing = 0.8.sp,
-                    fontFamily = FontFamily.Serif,
-                    color = Color(theme.headerSubtitleArgb),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("digital_id_back_sanskrit_motto")
-                )
-            }
+            UnifiedDigitalCardHeaderTitles(theme = theme)
         }
     ) {
         Row(
@@ -1508,21 +1471,27 @@ private fun LuxuryDigitalIdBackCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Column: Professionally Structured ADDRESS DETAILS Section ("સરનામું")
+            // Left Column: Centered "સરનામું" Heading + Compactly Spaced Address Fields
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     Text(
                         text = "સરનામું",
                         fontSize = 12.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = accentInk,
-                        maxLines = 1
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Box(
                         modifier = Modifier
@@ -1530,7 +1499,13 @@ private fun LuxuryDigitalIdBackCard(
                             .height(1.2.dp)
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(borderAccent, Color(theme.innerBorderArgb), Color.Transparent)
+                                    listOf(
+                                        Color.Transparent,
+                                        borderAccent,
+                                        Color(theme.innerBorderArgb),
+                                        borderAccent,
+                                        Color.Transparent
+                                    )
                                 )
                             )
                     )

@@ -781,52 +781,55 @@ object ContactAndExportHelpers {
         }
         canvas.drawCircle(logoCx, logoCy, logoR, logoBorder)
 
-        // 6. Header Titles (Front: 3 lines; Back: 2 elegant lines)
-        val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.headerTitleArgb
-            textSize = if (headerLine3 != null) 31f else 40f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.headerSubtitleArgb
-            textSize = if (headerLine3 != null) 24f else 31f
-            typeface = Typeface.create(if (headerLine3 != null) Typeface.DEFAULT else Typeface.SERIF, Typeface.BOLD)
-            if (headerLine3 == null) letterSpacing = 0.06f
-        }
-        if (headerLine3 != null) {
-            val line3Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.headerTitleArgb
-                alpha = 230
-                textSize = 18.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                letterSpacing = 0.08f
-            }
-            canvas.drawText(headerLine1, 154f, 64f, line1Paint)
-            canvas.drawText(headerLine2, 154f, 104f, line2Paint)
-            canvas.drawText(headerLine3, 154f, 140f, line3Paint)
-        } else {
-            canvas.drawText(headerLine1, 156f, 80f, line1Paint)
-            canvas.drawText(headerLine2, 156f, 132f, line2Paint)
-        }
-
-        // 7. Separate Family ID & Member ID Stacked Metallic Pill on Top-Right
+        // 6. Unified Centered 3-Line Header Banner (Identical on Front & Back)
         val famLine = "Family ID: $familyCode"
         val memLine = "Member ID: $memberCode"
         val famTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.pillTextArgb
-            textSize = 19.5f
+            textSize = 19f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
         }
         val memTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.pillTextArgb
-            textSize = 19.5f
+            textSize = 19f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
         }
         val measuredW = maxOf(famTextPaint.measureText(famLine), memTextPaint.measureText(memLine)).coerceAtLeast(220f)
         val pillW = (measuredW + 36f).coerceAtMost(360f)
-        val pillRect = RectF(width - pillW - 30f, 36f, width - 30f, 142f)
+        val pillRect = RectF(width - pillW - 28f, 36f, width - 28f, 142f)
+
+        val centerAreaLeft = logoCx + logoR + 14f
+        val centerAreaRight = pillRect.left - 14f
+        val centerAreaCx = (centerAreaLeft + centerAreaRight) / 2f
+
+        val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.headerTitleArgb
+            textSize = 27.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.headerSubtitleArgb
+            textSize = 23f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val line3Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.headerTitleArgb
+            alpha = 235
+            textSize = 18.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(headerLine1, centerAreaCx, 62f, line1Paint)
+        canvas.drawText(headerLine2, centerAreaCx, 102f, line2Paint)
+        if (!headerLine3.isNullOrBlank()) {
+            canvas.drawText(headerLine3, centerAreaCx, 138f, line3Paint)
+        }
+
+        // 7. Separate Family ID & Member ID Stacked Metallic Pill on Top-Right (Strictly Left-Aligned)
         val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.pillBgArgb }
         canvas.drawRoundRect(pillRect, 16f, 16f, pillFill)
         val dividerInPill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -835,8 +838,8 @@ object ContactAndExportHelpers {
             strokeWidth = 1.5f
         }
         canvas.drawLine(pillRect.left + 14f, pillRect.centerY(), pillRect.right - 14f, pillRect.centerY(), dividerInPill)
-        canvas.drawText(famLine, pillRect.centerX(), pillRect.top + 38f, famTextPaint)
-        canvas.drawText(memLine, pillRect.centerX(), pillRect.top + 86f, memTextPaint)
+        canvas.drawText(famLine, pillRect.left + 16f, pillRect.top + 38f, famTextPaint)
+        canvas.drawText(memLine, pillRect.left + 16f, pillRect.top + 86f, memTextPaint)
     }
 
     private fun drawDoubleThemeBorder(
@@ -915,15 +918,15 @@ object ContactAndExportHelpers {
         val isGu = language == AppLanguage.GUJARATI
         val notRecorded = "નોંધાયેલ નથી"
 
-        // 1. Header: Logo + બગલા પરિવાર – BAGLA PARIVAR + ડિજિટલ પરિવાર ઓળખપત્ર + DIGITAL FAMILY IDENTITY CARD + Family ID & Member ID
+        // 1. Unified Header: Logo + ✨ બગલા પરિવાર • BAGLA PARIVAR ✨ + ડિજિટલ પરિવાર ઓળખપત્ર + એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerLine1 = "બગલા પરિવાર – BAGLA PARIVAR",
+            headerLine1 = "✨ બગલા પરિવાર • BAGLA PARIVAR ✨",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
-            headerLine3 = "DIGITAL FAMILY IDENTITY CARD",
+            headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
             familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
@@ -1077,21 +1080,21 @@ object ContactAndExportHelpers {
     ) {
         val notRecorded = "નોંધાયેલ નથી"
 
-        // 1. Header: Logo + બગલા પરિવાર + વસુધૈવ કુટુંબકમ્ ("वसुधैव कुटुम्बकम्") + Family ID & Member ID
+        // 1. Unified Header: Identical Maroon Banner on Front & Back (NO "वसुधैव कुटुम्बकम्")
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerLine1 = "બગલા પરિવાર",
-            headerLine2 = "वसुधैव कुटुम्बकम्",
-            headerLine3 = null,
+            headerLine1 = "✨ બગલા પરિવાર • BAGLA PARIVAR ✨",
+            headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
+            headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
             familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
         )
 
-        // 2. Left Section: ADDRESS DETAILS ("સરનામું" -> 1. કાયમી સરનામું -> 2. હાલનું સરનામું -> 3. પિનકોડ નંબર)
+        // 2. Left Section: Centered "સરનામું" + Compactly Spaced Address Fields
         val leftX = 56f
         val addressMaxW = width - 392f
 
@@ -1099,15 +1102,16 @@ object ContactAndExportHelpers {
             color = theme.accentInkArgb
             textSize = 34f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("સરનામું", leftX, 246f, sectionTitlePaint)
+        canvas.drawText("સરનામું", leftX + addressMaxW / 2f, 242f, sectionTitlePaint)
 
         val sectionLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.outerBorderArgb
             alpha = 180
             strokeWidth = 3f
         }
-        canvas.drawLine(leftX, 264f, leftX + addressMaxW, 264f, sectionLinePaint)
+        canvas.drawLine(leftX, 258f, leftX + addressMaxW, 258f, sectionLinePaint)
 
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
@@ -1116,7 +1120,7 @@ object ContactAndExportHelpers {
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
-            textSize = 29f
+            textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
@@ -1124,15 +1128,15 @@ object ContactAndExportHelpers {
         val currentAddr = member.currentAddress.trim().ifBlank { notRecorded }
         val pinCodeValue = member.pinCode.trim().ifBlank { notRecorded }
 
-        var curY = 314f
+        var curY = 296f
         canvas.drawText("૧. કાયમી સરનામું:", leftX, curY, labelPaint)
-        curY = drawWrappedText(canvas, permanentAddr, leftX, curY + 36f, addressMaxW, 36f, 2, valuePaint) + 22f
+        curY = drawWrappedText(canvas, permanentAddr, leftX, curY + 34f, addressMaxW, 34f, 2, valuePaint) + 12f
 
         canvas.drawText("૨. હાલનું સરનામું:", leftX, curY, labelPaint)
-        curY = drawWrappedText(canvas, currentAddr, leftX, curY + 36f, addressMaxW, 36f, 2, valuePaint) + 22f
+        curY = drawWrappedText(canvas, currentAddr, leftX, curY + 34f, addressMaxW, 34f, 2, valuePaint) + 12f
 
         canvas.drawText("૩. પિનકોડ નંબર:", leftX, curY, labelPaint)
-        drawWrappedText(canvas, pinCodeValue, leftX + 216f, curY, addressMaxW - 216f, 36f, 1, valuePaint)
+        drawWrappedText(canvas, pinCodeValue, leftX + 216f, curY, addressMaxW - 216f, 34f, 1, valuePaint)
 
         // 3. Right Section: Crisp High-Contrast QR Code + Unique Family ID (No overlap with address)
         val qrBoxSize = 266f

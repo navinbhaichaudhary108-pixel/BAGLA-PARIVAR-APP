@@ -93,8 +93,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val CREATOR_NAME_GU = "નવીન ચૌધરી"
-private const val CREATOR_NAME_EN = "Navin Chaudhary"
+private const val CREATOR_NAME_DISPLAY = "Navin Chaudhari"
 private const val CREATOR_EMAIL = "navinbhaichaudhary108@gmail.com"
 private const val DEFAULT_WHATSAPP_GREETING_GU =
     "જય શ્રી કૃષ્ણ, બગલા પરિવાર એપ બાબતે મદદ/માહિતી માટે સંપર્ક કરું છું."
@@ -196,13 +195,8 @@ fun AppCreatorScreen(
         val village = creatorMember?.village?.trim().orEmpty()
             .ifBlank { primaryFamilyProfile?.mainVillage?.trim().orEmpty() }
             .ifBlank { if (isGu) "રાણેસરી" else "Ranesari" }
-        if (isGu) "📍 મૂળ ગામ: $village"
-        else "📍 Native Village: $village"
-    }
-    val creatorBranchLine = remember(creatorMember, isGu) {
-        val branch = creatorMember?.branchName?.trim().orEmpty()
-            .ifBlank { if (isGu) "ગોવદાભાઈ શાખા" else "Govdabhai Branch" }
-        if (isGu) "શાખા: $branch" else "Branch: $branch"
+        if (isGu) "📍 ગામ: $village"
+        else "📍 Village: $village"
     }
     val creatorPhotoUri = remember(creatorMember) {
         creatorMember?.profilePhotoUri?.trim().orEmpty()
@@ -490,7 +484,7 @@ fun AppCreatorScreen(
                                         if (creatorPhotoUri.isNotBlank()) {
                                             AsyncImage(
                                                 model = creatorPhotoUri,
-                                                contentDescription = CREATOR_NAME_GU,
+                                                contentDescription = CREATOR_NAME_DISPLAY,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -509,7 +503,7 @@ fun AppCreatorScreen(
                                             ) {
                                                 Image(
                                                     painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                                    contentDescription = CREATOR_NAME_GU,
+                                                    contentDescription = CREATOR_NAME_DISPLAY,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .fillMaxSize()
@@ -538,9 +532,9 @@ fun AppCreatorScreen(
                                 }
                             }
 
-                            // Creator Name in Bold White Gujarati Typography: "નવીન ચૌધરી"
+                            // Creator Name in Bold White Typography: "Navin Chaudhari"
                             Text(
-                                text = CREATOR_NAME_GU,
+                                text = CREATOR_NAME_DISPLAY,
                                 style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -562,26 +556,14 @@ fun AppCreatorScreen(
                                 )
                             }
 
-                            // Clean Location & Branch Details
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = creatorVillageLine,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFFFF4DC),
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = creatorBranchLine,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFEED9B3),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
+                            // Clean Village Detail (branch line removed)
+                            Text(
+                                text = creatorVillageLine,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFFFF4DC),
+                                textAlign = TextAlign.Center
+                            )
 
                             // Fine Subtle Gold Divider Line
                             HorizontalDivider(
@@ -668,9 +650,9 @@ fun AppCreatorScreen(
                         HorizontalDivider(color = LuxuryMetallicGold.copy(alpha = 0.38f))
                         Text(
                             text = if (isGu) {
-                                "— આપનો સ્નેહી, નવીનભાઈ કાનજીભાઈ ચૌધરી (રાણેસરી)"
+                                "— આપનો સ્નેહી, નવીનભાઈ કાનાભાઈ ચૌધરી (રાણેસરી)"
                             } else {
-                                "— With warm regards, Navinbhai Kanjibhai Chaudhary (Ranesari)"
+                                "— With warm regards, Navinbhai Kanabhai Chaudhari (Ranesari)"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontStyle = FontStyle.Italic
@@ -1293,14 +1275,14 @@ fun AppCreatorScreen(
                                 "• પરિવારનું વંશવૃક્ષ અને સભ્ય યાદી\n" +
                                 "• ડિજિટલ પરિવાર આઈડી કાર્ડ અને નવીન AI\n" +
                                 "• બિઝનેસ ડિરેક્ટરી, બ્લડ ડોનેટ અને પ્રસંગો\n\n" +
-                                "એપ મેળવવા માટે પરિવારના ગ્રુપ અથવા એપ નિર્માતા ($CREATOR_NAME_GU) નો સંપર્ક કરો."
+                                "એપ મેળવવા માટે પરિવારના ગ્રુપ અથવા એપ નિર્માતા ($CREATOR_NAME_DISPLAY) નો સંપર્ક કરો."
                         } else {
                             "Jay Shree Krishna! 🙏\n\n" +
                                 "Join our official Bagla Parivar App (v${BuildConfig.VERSION_NAME}) — One Family – One Identity – One Digital Heritage!\n" +
                                 "• Family Tree (Vanshvruksh) & Member Directory\n" +
                                 "• Digital Parivar ID Card & Navin AI\n" +
                                 "• Business Directory, Blood Donors & Events\n\n" +
-                                "Contact our family group or App Creator ($CREATOR_NAME_EN) to install."
+                                "Contact our family group or App Creator ($CREATOR_NAME_DISPLAY) to install."
                         }
                         ContactAndExportHelpers.shareText(
                             context = context,

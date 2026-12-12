@@ -94,6 +94,9 @@ class LocalBaglaViewModel(
     private val _businesses = MutableStateFlow(ecosystemStore.loadBusinesses())
     val businesses: StateFlow<List<FamilyBusiness>> = _businesses.asStateFlow()
 
+    private val _likedBusinessIds = MutableStateFlow(ecosystemStore.loadLikedBusinessIds("local_device"))
+    val likedBusinessIds: StateFlow<Set<String>> = _likedBusinessIds.asStateFlow()
+
     private val _communityRecords = MutableStateFlow(ecosystemStore.loadCommunityRecords())
     val communityRecords: StateFlow<List<CommunityRecord>> = _communityRecords.asStateFlow()
 
@@ -347,13 +350,33 @@ class LocalBaglaViewModel(
     }
 
     fun recommendBusiness(business: FamilyBusiness) {
-        saveBusiness(business.copy(recommendations = business.recommendations + 1L))
+        val id = business.id.trim()
+        if (id.isBlank()) return
+        val wasLiked = id in _likedBusinessIds.value
+        val nextLiked = if (wasLiked) _likedBusinessIds.value - id else _likedBusinessIds.value + id
+        _likedBusinessIds.value = nextLiked
+        ecosystemStore.saveLikedBusinessIds("local_device", nextLiked)
+        val delta = if (wasLiked) -1L else 1L
+        val updated = _businesses.value.map { item ->
+            if (item.id == id) {
+                item.copy(recommendations = (item.recommendations + delta).coerceIn(0L, 100000L))
+            } else {
+                item
+            }
+        }
+        _businesses.value = updated
+        ecosystemStore.saveBusinesses(updated)
     }
 
     fun deleteBusiness(businessId: String) {
         val updated = _businesses.value.filterNot { it.id == businessId }
         _businesses.value = updated
         ecosystemStore.saveBusinesses(updated)
+        if (businessId in _likedBusinessIds.value) {
+            val nextLiked = _likedBusinessIds.value - businessId
+            _likedBusinessIds.value = nextLiked
+            ecosystemStore.saveLikedBusinessIds("local_device", nextLiked)
+        }
     }
 
     fun saveCommunityRecord(record: CommunityRecord, onComplete: () -> Unit = {}) {

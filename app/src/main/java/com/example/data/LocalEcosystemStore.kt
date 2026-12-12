@@ -139,6 +139,17 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putString(KEY_BUSINESSES, arr.toString()).apply()
     }
 
+    // --- PER-USER SINGLE-VOTE LIKED BUSINESS IDS ---
+    fun loadLikedBusinessIds(userKey: String): Set<String> {
+        val safeKey = KEY_LIKED_BUSINESSES_PREFIX + userKey.trim().ifBlank { "default" }
+        return prefs.getStringSet(safeKey, emptySet())?.toSet().orEmpty()
+    }
+
+    fun saveLikedBusinessIds(userKey: String, ids: Set<String>) {
+        val safeKey = KEY_LIKED_BUSINESSES_PREFIX + userKey.trim().ifBlank { "default" }
+        prefs.edit().putStringSet(safeKey, ids.toSet()).apply()
+    }
+
     // --- COMMUNITY RECORDS ---
     fun loadCommunityRecords(): List<CommunityRecord> = runCatching {
         val raw = prefs.getString(KEY_COMMUNITY, null) ?: return emptyList()
@@ -293,6 +304,7 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_LOW_DATA = "ui_low_data_mode"
         private const val KEY_REMINDERS = "ui_morning_reminders"
         private const val KEY_BUSINESSES = "eco_businesses_json"
+        private const val KEY_LIKED_BUSINESSES_PREFIX = "eco_liked_businesses_"
         private const val KEY_COMMUNITY = "eco_community_json"
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"

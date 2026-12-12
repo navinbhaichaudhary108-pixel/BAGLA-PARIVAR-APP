@@ -5,7 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.location.Geocoder
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
@@ -107,6 +110,7 @@ fun ExecutiveBusinessCard(
     ownerPhotoUri: String,
     isGu: Boolean,
     canManage: Boolean,
+    isLiked: Boolean = false,
     onCall: () -> Unit,
     onWhatsApp: () -> Unit,
     onMap: () -> Unit,
@@ -213,30 +217,40 @@ fun ExecutiveBusinessCard(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(6.dp))
-                        // Top-right neat Recommendation Pill ("ભલામણ • N")
+                        // Top-right compact single-vote Like Pill ("👍 પસંદ • N")
                         Surface(
                             onClick = onRecommend,
                             shape = RoundedCornerShape(99.dp),
-                            color = WarmGoldContainer,
-                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.45f)),
+                            color = if (isLiked) RoyalMaroon else WarmGoldContainer,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isLiked) BrightGold else SaffronGold.copy(alpha = 0.45f)
+                            ),
                             modifier = Modifier.testTag("business_recommend_pill_${business.id}")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ThumbUp,
-                                    contentDescription = if (isGu) "ભલામણ કરો" else "Recommend",
-                                    tint = RoyalMaroon,
-                                    modifier = Modifier.size(13.dp)
+                                    contentDescription = if (isGu) {
+                                        if (isLiked) "પસંદ દૂર કરો" else "પસંદ કરો"
+                                    } else {
+                                        if (isLiked) "Unlike" else "Like"
+                                    },
+                                    tint = if (isLiked) BrightGold else RoyalMaroon,
+                                    modifier = Modifier.size(11.dp)
                                 )
                                 Text(
-                                    text = if (isGu) "ભલામણ • ${business.recommendations}" else "Rec • ${business.recommendations}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = if (isGu) "પસંદ • ${business.recommendations}" else "Like • ${business.recommendations}",
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 13.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = DeepMaroon
+                                    color = if (isLiked) Color.White else DeepMaroon,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -961,16 +975,19 @@ fun ShopInteractiveMapPickerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Default centered in Gujarat (Palanpur / Ahmedabad region) if no prior coordinates
-    var selectedLat by remember { mutableDoubleStateOf(initialLat?.takeIf { it in -90.0..90.0 && it != 0.0 } ?: 23.5225) }
-    var selectedLng by remember { mutableDoubleStateOf(initialLng?.takeIf { it in -180.0..180.0 && it != 0.0 } ?: 72.4386) }
+    // Default centered in Gujarat (23.522500, 72.438600) if no prior coordinates
+    val startLat = remember { initialLat?.takeIf { it in -90.0..90.0 && it != 0.0 } ?: 23.522500 }
+    val startLng = remember { initialLng?.takeIf { it in -180.0..180.0 && it != 0.0 } ?: 72.438600 }
+    var selectedLat by remember { mutableDoubleStateOf(startLat) }
+    var selectedLng by remember { mutableDoubleStateOf(startLng) }
     var manualCoordInput by remember {
-        mutableStateOf(String.format(Locale.US, "%.6f, %.6f", selectedLat, selectedLng))
+        mutableStateOf(String.format(Locale.US, "%.6f, %.6f", startLat, startLng))
     }
     var resolvingAddress by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    val mapHtml = remember(selectedLat, selectedLng) {
-        buildInteractiveLeafletHtml(selectedLat, selectedLng)
+    val mapHtml = remember(startLat, startLng) {
+        buildInteractiveSlippyMapHtml(startLat, startLng)
     }
 
     Dialog(
@@ -1014,23 +1031,33 @@ fun ShopInteractiveMapPickerDialog(
                     }
                 }
 
-                // Interactive Leaflet + OpenStreetMap WebView
+                // Self-contained Interactive Slippy-Tile Map WebView (Carto Voyager + OSM + ESRI fallback)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(340.dp)
                         .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFE7EFE8))
                         .border(1.2.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                 ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                setBackgroundColor(android.graphics.Color.parseColor("#E7EFE8"))
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.blockNetworkImage = false
                                 settings.allowFileAccess = false
                                 settings.allowContentAccess = false
-                                settings.userAgentString = "BaglaParivarAndroidApp/1.3"
+                                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                webChromeClient = WebChromeClient()
                                 webViewClient = WebViewClient()
                                 addJavascriptInterface(
                                     object {
@@ -1048,18 +1075,19 @@ fun ShopInteractiveMapPickerDialog(
                                     "AndroidMapBridge"
                                 )
                                 loadDataWithBaseURL(
-                                    "https://tile.openstreetmap.org",
+                                    "https://baglaparivar.app/",
                                     mapHtml,
                                     "text/html",
                                     "UTF-8",
                                     null
                                 )
+                                webViewRef = this
                             }
                         }
                     )
                 }
 
-                // Live Coordinate Display & Direct Manual Override (works even offline)
+                // Live Coordinate Display & Direct Manual Override (syncs map pin live)
                 OutlinedTextField(
                     value = manualCoordInput,
                     onValueChange = { raw ->
@@ -1067,6 +1095,8 @@ fun ShopInteractiveMapPickerDialog(
                         BusinessLocationHelper.parseCoordinatesFromInput(raw)?.let { (la, ln) ->
                             selectedLat = la
                             selectedLng = ln
+                            val js = String.format(Locale.US, "if(window.setPinFromNative){window.setPinFromNative(%.6f,%.6f);}", la, ln)
+                            webViewRef?.evaluateJavascript(js, null)
                         }
                     },
                     label = {
@@ -1152,72 +1182,310 @@ private suspend fun reverseGeocodeSimple(context: Context, lat: Double, lng: Dou
         }.getOrNull()
     }
 
-private fun buildInteractiveLeafletHtml(lat: Double, lng: Double): String {
+/**
+ * 100% self-contained interactive slippy-tile map (zero external JS/CSS CDN dependencies).
+ * Streams Carto Voyager road tiles with per-tile fallback to OpenStreetMap & ESRI Street Map,
+ * supports smooth pan, zoom (+/-), tap-to-place, and a directly draggable red location pin.
+ */
+private fun buildInteractiveSlippyMapHtml(lat: Double, lng: Double): String {
     val latStr = String.format(Locale.US, "%.6f", lat)
     val lngStr = String.format(Locale.US, "%.6f", lng)
     return """
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #f6efe4; }
-    .pin-badge {
-      background: #721022;
-      color: #fff;
-      border: 2.5px solid #F2C94C;
-      border-radius: 50% 50% 50% 0;
-      width: 28px;
-      height: 28px;
-      transform: rotate(-45deg);
-      box-shadow: 0 3px 8px rgba(0,0,0,0.38);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background-color: #e7efe8;
+      background-image:
+        linear-gradient(to right, rgba(74, 14, 23, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(74, 14, 23, 0.06) 1px, transparent 1px);
+      background-size: 32px 32px;
+      font-family: -apple-system, Roboto, sans-serif;
+      touch-action: none;
     }
-    .pin-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #F2C94C;
-      transform: rotate(45deg);
+    #mapWrap { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    #tileLayer { position: absolute; inset: 0; pointer-events: none; }
+    .tile {
+      position: absolute; width: 256px; height: 256px;
+      image-rendering: auto; pointer-events: none;
+    }
+    #pinContainer {
+      position: absolute; width: 44px; height: 52px;
+      margin-left: -22px; margin-top: -48px;
+      cursor: grab; z-index: 20;
+      display: flex; align-items: flex-end; justify-content: center;
+      filter: drop-shadow(0 4px 6px rgba(0,0,0,0.42));
+      transition: transform 0.08s ease-out;
+    }
+    #pinContainer.dragging {
+      cursor: grabbing;
+      transform: scale(1.16) translateY(-4px);
+    }
+    #coordPill {
+      position: absolute; left: 10px; bottom: 10px; z-index: 30;
+      background: rgba(74, 14, 23, 0.88); color: #FFF8EC;
+      border: 1px solid rgba(242, 201, 76, 0.75);
+      border-radius: 99px; padding: 4px 10px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.2px;
+      pointer-events: none;
+    }
+    #controls {
+      position: absolute; right: 10px; top: 10px; z-index: 30;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .ctrl-btn {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.96); color: #4A0E17;
+      border: 1px solid rgba(74, 14, 23, 0.28);
+      font-size: 19px; font-weight: 800; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      cursor: pointer;
+    }
+    .ctrl-btn:active { background: #F7E8D0; }
+    #attrib {
+      position: absolute; right: 8px; bottom: 8px; z-index: 25;
+      background: rgba(255,255,255,0.82); color: #333;
+      border-radius: 6px; padding: 2px 6px; font-size: 9px;
+      pointer-events: none;
     }
   </style>
 </head>
 <body>
-  <div id="map"></div>
+  <div id="mapWrap">
+    <div id="tileLayer"></div>
+    <div id="pinContainer" aria-label="Shop Location Pin">
+      <svg width="38" height="48" viewBox="0 0 38 48" xmlns="http://www.w3.org/2000/svg">
+        <path d="M19 2C10.16 2 3 9.16 3 18c0 11.4 14.1 26.2 15.1 27.2a1.25 1.25 0 0 0 1.8 0C20.9 44.2 35 29.4 35 18 35 9.16 27.84 2 19 2z"
+              fill="#D92D20" stroke="#FFFFFF" stroke-width="2.5"/>
+        <circle cx="19" cy="17.5" r="6.2" fill="#FFFFFF"/>
+        <circle cx="19" cy="17.5" r="2.8" fill="#B42318"/>
+      </svg>
+    </div>
+    <div id="controls">
+      <button class="ctrl-btn" id="btnZoomIn" type="button">+</button>
+      <button class="ctrl-btn" id="btnZoomOut" type="button">&minus;</button>
+      <button class="ctrl-btn" id="btnCenter" type="button" style="font-size:15px;">&#8982;</button>
+    </div>
+    <div id="coordPill">$latStr, $lngStr</div>
+    <div id="attrib">&copy; OpenStreetMap &bull; CARTO</div>
+  </div>
+
   <script>
-    var map = L.map('map', { zoomControl: true }).setView([$latStr, $lngStr], 14);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(map);
+    (function() {
+      var TILE = 256;
+      var centerLat = $latStr;
+      var centerLng = $lngStr;
+      var pinLat = $latStr;
+      var pinLng = $lngStr;
+      var zoom = 14;
+      var MIN_Z = 4, MAX_Z = 18;
 
-    var shopIcon = L.divIcon({
-      className: '',
-      html: '<div class="pin-badge"><div class="pin-dot"></div></div>',
-      iconSize: [28, 28],
-      iconAnchor: [14, 28]
-    });
+      var wrap = document.getElementById('mapWrap');
+      var tileLayer = document.getElementById('tileLayer');
+      var pinEl = document.getElementById('pinContainer');
+      var coordPill = document.getElementById('coordPill');
+      var tileCache = {};
 
-    var marker = L.marker([$latStr, $lngStr], { draggable: true, icon: shopIcon }).addTo(map);
+      function clampLat(la) { return Math.max(-85.0511, Math.min(85.0511, la)); }
+      function normLng(ln) { return ((ln + 180) % 360 + 360) % 360 - 180; }
 
-    function notify(ll) {
-      if (window.AndroidMapBridge && window.AndroidMapBridge.onPinMoved) {
-        window.AndroidMapBridge.onPinMoved(ll.lat, ll.lng);
+      function latLngToWorld(la, ln, z) {
+        var scale = TILE * Math.pow(2, z);
+        var x = (ln + 180) / 360 * scale;
+        var sinLat = Math.sin(clampLat(la) * Math.PI / 180);
+        var y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+        return { x: x, y: y };
       }
-    }
 
-    marker.on('dragend', function(e) {
-      notify(e.target.getLatLng());
-    });
+      function worldToLatLng(wx, wy, z) {
+        var scale = TILE * Math.pow(2, z);
+        var ln = wx / scale * 360 - 180;
+        var n = Math.PI - 2 * Math.PI * wy / scale;
+        var la = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+        return { lat: clampLat(la), lng: normLng(ln) };
+      }
 
-    map.on('click', function(e) {
-      marker.setLatLng(e.latlng);
-      notify(e.latlng);
-    });
+      function tileUrls(z, tx, ty) {
+        var subs = ['a', 'b', 'c', 'd'];
+        var sub = subs[Math.abs(tx + ty) % subs.length];
+        return [
+          'https://' + sub + '.basemaps.cartocdn.com/rastertiles/voyager/' + z + '/' + tx + '/' + ty + '.png',
+          'https://tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png',
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/' + z + '/' + ty + '/' + tx
+        ];
+      }
+
+      function render() {
+        var w = wrap.clientWidth || window.innerWidth || 320;
+        var h = wrap.clientHeight || window.innerHeight || 340;
+        var cWorld = latLngToWorld(centerLat, centerLng, zoom);
+        var topLeftX = cWorld.x - w / 2;
+        var topLeftY = cWorld.y - h / 2;
+
+        var minTx = Math.floor(topLeftX / TILE) - 1;
+        var maxTx = Math.floor((topLeftX + w) / TILE) + 1;
+        var minTy = Math.floor(topLeftY / TILE) - 1;
+        var maxTy = Math.floor((topLeftY + h) / TILE) + 1;
+        var maxIdx = Math.pow(2, zoom);
+
+        var needed = {};
+        for (var tx = minTx; tx <= maxTx; tx++) {
+          for (var ty = minTy; ty <= maxTy; ty++) {
+            if (ty < 0 || ty >= maxIdx) continue;
+            var wrappedTx = ((tx % maxIdx) + maxIdx) % maxIdx;
+            var key = zoom + '_' + tx + '_' + ty;
+            needed[key] = true;
+            var img = tileCache[key];
+            if (!img) {
+              img = document.createElement('img');
+              img.className = 'tile';
+              img.draggable = false;
+              var urls = tileUrls(zoom, wrappedTx, ty);
+              img.dataset.providerIdx = '0';
+              img.onerror = (function(el, list) {
+                return function() {
+                  var next = parseInt(el.dataset.providerIdx || '0', 10) + 1;
+                  if (next < list.length) {
+                    el.dataset.providerIdx = String(next);
+                    el.src = list[next];
+                  }
+                };
+              })(img, urls);
+              img.src = urls[0];
+              tileLayer.appendChild(img);
+              tileCache[key] = img;
+            }
+            img.style.left = Math.round(tx * TILE - topLeftX) + 'px';
+            img.style.top = Math.round(ty * TILE - topLeftY) + 'px';
+          }
+        }
+
+        Object.keys(tileCache).forEach(function(k) {
+          if (!needed[k]) {
+            var old = tileCache[k];
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            delete tileCache[k];
+          }
+        });
+
+        var pWorld = latLngToWorld(pinLat, pinLng, zoom);
+        pinEl.style.left = (pWorld.x - topLeftX) + 'px';
+        pinEl.style.top = (pWorld.y - topLeftY) + 'px';
+        coordPill.textContent = pinLat.toFixed(6) + ', ' + pinLng.toFixed(6);
+      }
+
+      function notifyNative() {
+        if (window.AndroidMapBridge && window.AndroidMapBridge.onPinMoved) {
+          window.AndroidMapBridge.onPinMoved(pinLat, pinLng);
+        }
+      }
+
+      function setPinAtScreen(clientX, clientY) {
+        var rect = wrap.getBoundingClientRect();
+        var sx = clientX - rect.left;
+        var sy = clientY - rect.top;
+        var w = wrap.clientWidth || 320;
+        var h = wrap.clientHeight || 340;
+        var cWorld = latLngToWorld(centerLat, centerLng, zoom);
+        var wx = cWorld.x - w / 2 + sx;
+        var wy = cWorld.y - h / 2 + sy;
+        var ll = worldToLatLng(wx, wy, zoom);
+        pinLat = ll.lat;
+        pinLng = ll.lng;
+        render();
+        notifyNative();
+      }
+
+      var mode = null; // 'pin' or 'pan'
+      var startX = 0, startY = 0, moved = false;
+      var panStartWorld = null;
+
+      function getPoint(e) {
+        if (e.touches && e.touches.length > 0) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        if (e.changedTouches && e.changedTouches.length > 0) return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+        return { x: e.clientX, y: e.clientY };
+      }
+
+      function onDown(e) {
+        if (e.target && e.target.closest && e.target.closest('#controls')) return;
+        var pt = getPoint(e);
+        startX = pt.x; startY = pt.y; moved = false;
+        if (e.target && e.target.closest && e.target.closest('#pinContainer')) {
+          mode = 'pin';
+          pinEl.classList.add('dragging');
+        } else {
+          mode = 'pan';
+          panStartWorld = latLngToWorld(centerLat, centerLng, zoom);
+        }
+      }
+
+      function onMove(e) {
+        if (!mode) return;
+        var pt = getPoint(e);
+        var dx = pt.x - startX;
+        var dy = pt.y - startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+        if (mode === 'pin') {
+          setPinAtScreen(pt.x, pt.y);
+        } else if (mode === 'pan' && moved && panStartWorld) {
+          var ll = worldToLatLng(panStartWorld.x - dx, panStartWorld.y - dy, zoom);
+          centerLat = ll.lat;
+          centerLng = ll.lng;
+          render();
+        }
+        if (e.cancelable) e.preventDefault();
+      }
+
+      function onUp(e) {
+        if (!mode) return;
+        var pt = getPoint(e);
+        if (mode === 'pin') {
+          pinEl.classList.remove('dragging');
+          if (moved) setPinAtScreen(pt.x, pt.y);
+        } else if (mode === 'pan' && !moved) {
+          setPinAtScreen(pt.x, pt.y);
+        }
+        mode = null;
+        panStartWorld = null;
+      }
+
+      wrap.addEventListener('touchstart', onDown, { passive: false });
+      wrap.addEventListener('touchmove', onMove, { passive: false });
+      wrap.addEventListener('touchend', onUp, { passive: false });
+      wrap.addEventListener('mousedown', onDown);
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+
+      document.getElementById('btnZoomIn').addEventListener('click', function() {
+        if (zoom < MAX_Z) { zoom++; render(); }
+      });
+      document.getElementById('btnZoomOut').addEventListener('click', function() {
+        if (zoom > MIN_Z) { zoom--; render(); }
+      });
+      document.getElementById('btnCenter').addEventListener('click', function() {
+        centerLat = pinLat; centerLng = pinLng; render();
+      });
+
+      window.setPinFromNative = function(la, ln) {
+        if (isFinite(la) && isFinite(ln)) {
+          pinLat = clampLat(la);
+          pinLng = normLng(ln);
+          centerLat = pinLat;
+          centerLng = pinLng;
+          render();
+        }
+      };
+
+      window.addEventListener('resize', render);
+      render();
+      setTimeout(render, 180);
+    })();
   </script>
 </body>
 </html>

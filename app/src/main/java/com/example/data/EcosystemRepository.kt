@@ -184,19 +184,28 @@ class EcosystemRepository(
         }
     }
 
-    suspend fun recommendBusinessAtomic(scope: FamilyDataScope, businessId: String): Result<Unit> {
+    suspend fun recommendBusinessAtomic(
+        scope: FamilyDataScope,
+        businessId: String,
+        delta: Long = 1L
+    ): Result<Unit> {
         val path = "${scope.rootPath()}/businesses/$businessId"
         return try {
             requireAuthorizedForScope(scope)
             require(businessId.isNotBlank()) { "Business ID required" }
-            scope.rootDoc(db).collection("businesses").document(businessId)
-                .update(
+            val docRef = scope.rootDoc(db).collection("businesses").document(businessId)
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                val current = (snap.getLong("recommendations") ?: 0L).coerceAtLeast(0L)
+                val next = (current + delta).coerceIn(0L, 100000L)
+                tx.update(
+                    docRef,
                     mapOf(
-                        "recommendations" to FieldValue.increment(1L),
+                        "recommendations" to next,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                .await()
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

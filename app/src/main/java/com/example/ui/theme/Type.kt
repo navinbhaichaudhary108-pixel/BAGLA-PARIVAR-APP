@@ -13,7 +13,16 @@ val GujaratiSansFamily: FontFamily = FontFamily.SansSerif
 
 val HeritageDisplayFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.SemiBold),
     Font(R.font.playfair_display, FontWeight.Bold)
+)
+
+val NavinAiGujaratiSerifFamily = FontFamily(
+    Font(R.font.noto_serif_gujarati, FontWeight.Normal),
+    Font(R.font.noto_serif_gujarati, FontWeight.Medium),
+    Font(R.font.noto_serif_gujarati, FontWeight.SemiBold),
+    Font(R.font.noto_serif_gujarati, FontWeight.Bold)
 )
 
 val CleanSansFamily = FontFamily(
