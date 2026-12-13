@@ -96,8 +96,11 @@ data class AgentTurnResult(
  * Completely independent Agentic Brain for the BAGLA PARIVAR "AI Agent" module.
  *
  * - Runs 100% client-side on the Firebase Spark (Free) plan (zero Cloud Functions).
- * - Uses `gemini-2.5-flash` with automatic retry (exponential backoff on 429/503)
- *   and automatic fallback to `gemini-2.5-flash-lite`.
+ * - Uses `gemini-3.5-flash-lite` as primary model with smart fallback chain:
+ *   `gemini-3.5-flash-lite` -> `gemini-3-flash` -> `gemini-2.5-flash-lite`.
+ * - Includes an instant offline/local fallback engine for family database queries
+ *   (blood group, village, name, occupation, ID cards, relationships, WhatsApp drafts)
+ *   so users immediately get interactive cards even if the Gemini API is unavailable.
  * - Registers native Gemini Function Calling tools exclusive to the AI Agent:
  *   1. `search_members`
  *   2. `find_relationship`
@@ -119,6 +122,22 @@ class AiAgentService(
         language: AppLanguage
     ): AgentTurnResult = withContext(Dispatchers.IO) {
         val isGu = language == AppLanguage.GUJARATI
+
+        // If no API key is set, immediately attempt local family engine before failing
+        if (apiKey.isBlank()) {
+            tryRunLocalOfflineFallback(
+                userMessage = userMessage,
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )?.let { return@withContext it }
+            throw GeminiApiException(
+                httpCode = 401,
+                status = "API_KEY_MISSING",
+                message = "Gemini API Key is missing."
+            )
+        }
+
         val systemInstruction = buildAgentSystemInstruction(members, familyProfiles, language)
         val toolsJson = buildToolDeclarations()
 
@@ -146,84 +165,105 @@ class AiAgentService(
         var modelUsed = PRIMARY_MODEL
         var finalText = ""
 
-        // Up to 2 tool-calling rounds per user message
-        for (round in 0 until 2) {
-            val (responseJson, usedModel) = callGenerateContentWithFallback(
-                apiKey = apiKey,
-                systemInstruction = systemInstruction,
-                contents = contents,
-                tools = toolsJson
-            )
-            modelUsed = usedModel
+        try {
+            // Up to 2 tool-calling rounds per user message
+            for (round in 0 until 2) {
+                val (responseJson, usedModel) = callGenerateContentWithFallback(
+                    apiKey = apiKey,
+                    systemInstruction = systemInstruction,
+                    contents = contents,
+                    tools = toolsJson
+                )
+                modelUsed = usedModel
 
-            val candidate = responseJson.optJSONArray("candidates")?.optJSONObject(0)
-            val modelContent = candidate?.optJSONObject("content")
-            val parts = modelContent?.optJSONArray("parts") ?: JSONArray()
+                val candidate = responseJson.optJSONArray("candidates")?.optJSONObject(0)
+                val modelContent = candidate?.optJSONObject("content")
+                val parts = modelContent?.optJSONArray("parts") ?: JSONArray()
 
-            val roundText = StringBuilder()
-            val functionCalls = mutableListOf<Pair<String, JSONObject>>()
+                val roundText = StringBuilder()
+                val functionCalls = mutableListOf<Pair<String, JSONObject>>()
 
-            for (i in 0 until parts.length()) {
-                val part = parts.optJSONObject(i) ?: continue
-                val txt = part.optString("text", "")
-                if (txt.isNotBlank()) {
-                    if (roundText.isNotEmpty()) roundText.append("\n")
-                    roundText.append(txt.trim())
-                }
-                val fc = part.optJSONObject("functionCall")
-                if (fc != null) {
-                    val fnName = fc.optString("name", "").trim()
-                    val fnArgs = fc.optJSONObject("args") ?: JSONObject()
-                    if (fnName.isNotEmpty()) {
-                        functionCalls.add(fnName to fnArgs)
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    val txt = part.optString("text", "")
+                    if (txt.isNotBlank()) {
+                        if (roundText.isNotEmpty()) roundText.append("\n")
+                        roundText.append(txt.trim())
+                    }
+                    val fc = part.optJSONObject("functionCall")
+                    if (fc != null) {
+                        val fnName = fc.optString("name", "").trim()
+                        val fnArgs = fc.optJSONObject("args") ?: JSONObject()
+                        if (fnName.isNotEmpty()) {
+                            functionCalls.add(fnName to fnArgs)
+                        }
                     }
                 }
-            }
 
-            if (functionCalls.isEmpty()) {
-                finalText = roundText.toString().trim()
-                break
-            }
-
-            // Append model's functionCall turn verbatim to conversation contents
-            if (modelContent != null) {
-                contents.put(modelContent)
-            }
-
-            // Execute each requested tool locally against live Firestore-synced family data
-            val responseParts = JSONArray()
-            for ((toolName, args) in functionCalls) {
-                executedToolNames.add(toolName)
-                val toolOutput = executeLocalTool(
-                    toolName = toolName,
-                    args = args,
-                    members = members,
-                    familyProfiles = familyProfiles,
-                    language = language
-                )
-                toolOutput.card?.let { collectedCards.add(it) }
-
-                responseParts.put(
-                    JSONObject().put(
-                        "functionResponse",
-                        JSONObject().apply {
-                            put("name", toolName)
-                            put("response", toolOutput.jsonPayload)
-                        }
-                    )
-                )
-            }
-
-            // Send tool results back to Gemini for a clean, respectful Gujarati/English wrap-up
-            contents.put(
-                JSONObject().apply {
-                    put("role", "user")
-                    put("parts", responseParts)
+                if (functionCalls.isEmpty()) {
+                    finalText = roundText.toString().trim()
+                    break
                 }
-            )
-            if (roundText.isNotBlank()) {
-                finalText = roundText.toString().trim()
+
+                // Append model's functionCall turn verbatim (preserves Gemini 3 thoughtSignature)
+                if (modelContent != null) {
+                    contents.put(modelContent)
+                }
+
+                // Execute each requested tool locally against live Firestore-synced family data
+                val responseParts = JSONArray()
+                for ((toolName, args) in functionCalls) {
+                    executedToolNames.add(toolName)
+                    val toolOutput = executeLocalTool(
+                        toolName = toolName,
+                        args = args,
+                        members = members,
+                        familyProfiles = familyProfiles,
+                        language = language
+                    )
+                    toolOutput.card?.let { collectedCards.add(it) }
+
+                    responseParts.put(
+                        JSONObject().put(
+                            "functionResponse",
+                            JSONObject().apply {
+                                put("name", toolName)
+                                put("response", toolOutput.jsonPayload)
+                            }
+                        )
+                    )
+                }
+
+                // Send tool results back to Gemini for a clean, respectful Gujarati/English wrap-up
+                contents.put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", responseParts)
+                    }
+                )
+                if (roundText.isNotBlank()) {
+                    finalText = roundText.toString().trim()
+                }
             }
+        } catch (apiOrNetworkErr: Exception) {
+            // If tools already produced cards in round 1, return them cleanly instead of failing
+            if (collectedCards.isNotEmpty()) {
+                return@withContext AgentTurnResult(
+                    replyText = buildFallbackSummaryForCards(collectedCards, isGu),
+                    cards = collectedCards,
+                    modelUsed = modelUsed,
+                    toolCallsExecuted = executedToolNames
+                )
+            }
+            // Instant offline/local fallback for family database queries (blood group, village, name, ID card, relation, WhatsApp)
+            tryRunLocalOfflineFallback(
+                userMessage = userMessage,
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )?.let { return@withContext it }
+
+            throw apiOrNetworkErr
         }
 
         if (finalText.isBlank()) {
@@ -270,30 +310,47 @@ class AiAgentService(
             )
         }
 
-        val retryDelaysMs = longArrayOf(1_500L, 3_000L)
-        var lastTransientError: Exception? = null
+        var lastError: Exception? = null
 
-        // 1. Primary model (`gemini-2.5-flash`) with up to 2 automatic retries on 429/503
-        for (attempt in 0..retryDelaysMs.size) {
-            try {
-                val res = executeSingleCall(apiKey, PRIMARY_MODEL, requestBody)
-                return res to PRIMARY_MODEL
-            } catch (e: GeminiApiException) {
-                if (!isRetryableStatus(e)) throw e
-                lastTransientError = e
-                if (attempt < retryDelaysMs.size) {
-                    delay(retryDelaysMs[attempt])
+        for ((index, modelName) in MODEL_FALLBACK_CHAIN.withIndex()) {
+            // Brief retry on transient rate-limit (429/503) for the primary model before stepping down the chain
+            val retryDelaysMs = if (index == 0) longArrayOf(1_200L) else longArrayOf()
+            var moveToNextModel = false
+
+            for (attempt in 0..retryDelaysMs.size) {
+                try {
+                    val res = executeSingleCall(apiKey, modelName, requestBody)
+                    return res to modelName
+                } catch (e: GeminiApiException) {
+                    lastError = e
+                    if (isAuthFailure(e)) {
+                        throw e
+                    }
+                    if (isModelUnsupportedOrDeprecated(e)) {
+                        moveToNextModel = true
+                        break
+                    }
+                    if (isRetryableStatus(e)) {
+                        if (attempt < retryDelaysMs.size) {
+                            delay(retryDelaysMs[attempt])
+                            continue
+                        }
+                        moveToNextModel = true
+                        break
+                    }
+                    // Any other model-level error: try remaining fallback models before surfacing error
+                    moveToNextModel = true
+                    break
                 }
             }
+            if (!moveToNextModel) break
         }
 
-        // 2. Automatic fallback to `gemini-2.5-flash-lite`
-        try {
-            val fallbackRes = executeSingleCall(apiKey, FALLBACK_MODEL, requestBody)
-            return fallbackRes to FALLBACK_MODEL
-        } catch (fallbackErr: Exception) {
-            throw lastTransientError ?: fallbackErr
-        }
+        throw lastError ?: GeminiApiException(
+            httpCode = 503,
+            status = "UNAVAILABLE",
+            message = "All Gemini models in fallback chain failed."
+        )
     }
 
     private fun executeSingleCall(
@@ -328,10 +385,31 @@ class AiAgentService(
         }
     }
 
-    private fun isRetryableStatus(err: GeminiApiException): Boolean =
+    internal fun isRetryableStatus(err: GeminiApiException): Boolean =
         err.httpCode == 429 || err.httpCode == 503 || err.httpCode == 504 ||
             err.status.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
             err.status.equals("UNAVAILABLE", ignoreCase = true)
+
+    internal fun isModelUnsupportedOrDeprecated(err: GeminiApiException): Boolean {
+        if (err.httpCode == 404 || err.httpCode == 410) return true
+        val msg = err.message.lowercase(Locale.ROOT)
+        return msg.contains("no longer available") ||
+            msg.contains("deprecated") ||
+            msg.contains("not found") ||
+            msg.contains("not supported") ||
+            msg.contains("is not available") ||
+            err.status.equals("NOT_FOUND", ignoreCase = true)
+    }
+
+    internal fun isAuthFailure(err: GeminiApiException): Boolean {
+        if (err.httpCode == 401) return true
+        val msg = err.message.lowercase(Locale.ROOT)
+        return err.httpCode == 403 && (
+            msg.contains("api key") ||
+                msg.contains("permission denied") ||
+                err.status.equals("UNAUTHENTICATED", ignoreCase = true)
+            )
+    }
 
     private fun buildAgentSystemInstruction(
         members: List<FamilyMember>,
@@ -924,9 +1002,320 @@ class AiAgentService(
         }
     }
 
+    /**
+     * Instant offline/local fallback engine for direct family database queries.
+     * Ensures blood group searches, village/name/occupation lookups, ID cards,
+     * relationship calculations, and WhatsApp drafts work reliably with zero error
+     * even when the Gemini API is unavailable or rate-limited.
+     */
+    fun tryRunLocalOfflineFallback(
+        userMessage: String,
+        members: List<FamilyMember>,
+        familyProfiles: List<FamilyProfile>,
+        language: AppLanguage
+    ): AgentTurnResult? {
+        val raw = userMessage.trim()
+        if (raw.isEmpty()) return null
+        val lower = raw.lowercase(Locale.ROOT)
+        val latLower = GujaratiTransliterator.transliterateToEnglish(raw).lowercase(Locale.ROOT)
+        val isGu = language == AppLanguage.GUJARATI
+
+        // 1. Relationship lookup (when query asks about relation & mentions 2 distinct members)
+        val asksRelation = lower.contains("સંબંધ") || lower.contains("relation") ||
+            lower.contains("rishta") || lower.contains("સગાઈ") || lower.contains("શું થાય") ||
+            latLower.contains("sambandh")
+        if (asksRelation && members.size >= 2) {
+            val matched = findMentionedMembersInText(raw, members)
+            if (matched.size >= 2) {
+                val out = executeLocalToolFromMap(
+                    toolName = TOOL_FIND_RELATIONSHIP,
+                    args = mapOf(
+                        "person1Name" to matched[0].fullName.ifBlank { matched[0].gujaratiName },
+                        "person2Name" to matched[1].fullName.ifBlank { matched[1].gujaratiName }
+                    ),
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    language = language
+                )
+                val cards = listOfNotNull(out.card)
+                if (cards.isNotEmpty()) {
+                    return AgentTurnResult(
+                        replyText = buildFallbackSummaryForCards(cards, isGu),
+                        cards = cards,
+                        modelUsed = LOCAL_OFFLINE_MODEL,
+                        toolCallsExecuted = listOf(TOOL_FIND_RELATIONSHIP)
+                    )
+                }
+            }
+        }
+
+        // 2. Digital Member ID Card request
+        val asksIdCard = lower.contains("id card") || lower.contains("id કાર્ડ") ||
+            lower.contains("આઈડી") || lower.contains("આઇડી") ||
+            lower.contains("ઓળખપત્ર") || lower.contains("bpm-")
+        if (asksIdCard) {
+            val matched = findMentionedMembersInText(raw, members).firstOrNull()
+            if (matched != null) {
+                val out = executeLocalToolFromMap(
+                    toolName = TOOL_GENERATE_MEMBER_ID_CARD,
+                    args = mapOf("memberName" to matched.fullName.ifBlank { matched.gujaratiName }),
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    language = language
+                )
+                val cards = listOfNotNull(out.card)
+                if (cards.isNotEmpty()) {
+                    return AgentTurnResult(
+                        replyText = buildFallbackSummaryForCards(cards, isGu),
+                        cards = cards,
+                        modelUsed = LOCAL_OFFLINE_MODEL,
+                        toolCallsExecuted = listOf(TOOL_GENERATE_MEMBER_ID_CARD)
+                    )
+                }
+            }
+        }
+
+        // 3. WhatsApp draft request
+        val asksWhatsApp = lower.contains("whatsapp") || lower.contains("વોટ્સએપ") ||
+            (lower.contains("મેસેજ") && (lower.contains("લખ") || lower.contains("બનાવ") || lower.contains("આમંત્રણ") || lower.contains("શુભેચ્છા")))
+        if (asksWhatsApp) {
+            val occasion = when {
+                lower.contains("લગ્ન") || lower.contains("wedding") -> "WEDDING"
+                lower.contains("જન્મદિવસ") || lower.contains("birthday") -> "BIRTHDAY"
+                lower.contains("સ્નેહ") || lower.contains("મિલન") || lower.contains("gathering") -> "SNEH_MILAN"
+                lower.contains("બેસણું") || lower.contains("besna") -> "BESNA"
+                lower.contains("બ્લડ") || lower.contains("blood") -> "BLOOD_REQUEST"
+                else -> "INVITATION"
+            }
+            val recipient = findMentionedMembersInText(raw, members).firstOrNull()?.displayName(language).orEmpty()
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_DRAFT_WHATSAPP_MESSAGE,
+                args = mapOf(
+                    "occasionType" to occasion,
+                    "recipientName" to recipient,
+                    "eventDetails" to raw
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_DRAFT_WHATSAPP_MESSAGE)
+            )
+        }
+
+        // 4. Direct local family database search (blood group, village, occupation, member name, or list all)
+        val detectedBloodGroup = extractBloodGroupFromQuery(raw)
+        val detectedVillage = extractKnownVillageFromQuery(raw, members)
+        val detectedOccupation = extractKnownOccupationFromQuery(raw, members)
+        val asksAllMembers = lower.contains("બધા સભ્યો") || lower.contains("તમામ સભ્યો") ||
+            lower.contains("all members") || lower.contains("કુલ સભ્યો") ||
+            lower.contains("સભ્યોની યાદી") || lower.contains("member list")
+
+        if (detectedBloodGroup.isNotEmpty() || detectedVillage.isNotEmpty() || detectedOccupation.isNotEmpty()) {
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_SEARCH_MEMBERS,
+                args = mapOf(
+                    "bloodGroup" to detectedBloodGroup,
+                    "village" to detectedVillage,
+                    "occupation" to detectedOccupation
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            val reply = if (cards.isNotEmpty()) {
+                buildFallbackSummaryForCards(cards, isGu)
+            } else {
+                val filterLabel = listOfNotNull(
+                    detectedBloodGroup.takeIf { it.isNotBlank() },
+                    detectedVillage.takeIf { it.isNotBlank() },
+                    detectedOccupation.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (isGu) {
+                    "માફ કરશો, '$filterLabel' મુજબ હાલ પરિવાર ડેટાબેઝમાં કોઈ સભ્ય મળ્યા નથી."
+                } else {
+                    "No family members matched '$filterLabel' in the database right now."
+                }
+            }
+            return AgentTurnResult(
+                replyText = reply,
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_SEARCH_MEMBERS)
+            )
+        }
+
+        if (asksAllMembers && members.isNotEmpty()) {
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_SEARCH_MEMBERS,
+                args = emptyMap(),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_SEARCH_MEMBERS)
+            )
+        }
+
+        // 5. Fallback member name / member code lookup when user mentions specific family member(s)
+        val mentionedMembers = findMentionedMembersInText(raw, members)
+        if (mentionedMembers.isNotEmpty()) {
+            val summary = if (isGu) "પરિવાર સભ્ય શોધ: ${raw.take(40)}" else "Member Search: ${raw.take(40)}"
+            val card = AgentCardPayload.MemberSearchResults(
+                querySummary = summary,
+                members = mentionedMembers.take(12)
+            )
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(listOf(card), isGu),
+                cards = listOf(card),
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_SEARCH_MEMBERS)
+            )
+        }
+
+        return null
+    }
+
+    private fun extractBloodGroupFromQuery(raw: String): String {
+        val upper = raw.uppercase(Locale.US)
+        // Explicit symbol patterns like O+, AB-, B+, A-
+        val regex = Regex("(?<![A-Z])(AB|A|B|O)\\s*([+-]|POSITIVE|NEGATIVE|POS|NEG)(?![A-Z])")
+        regex.find(upper)?.let { match ->
+            val group = match.groupValues[1]
+            val signRaw = match.groupValues[2]
+            val sign = if (signRaw == "-" || signRaw.startsWith("NEG")) "-" else "+"
+            return "$group$sign"
+        }
+        // Gujarati spoken forms like "ઓ પોઝિટિવ", "બી નેગેટિવ", "એબી પોઝિટિવ"
+        val lower = raw.lowercase(Locale.ROOT)
+        val isPos = lower.contains("પોઝિટિવ") || lower.contains("પોઝીટીવ") || lower.contains("positive")
+        val isNeg = lower.contains("નેગેટિવ") || lower.contains("નેગેટીવ") || lower.contains("negative")
+        if (isPos || isNeg) {
+            val sign = if (isNeg) "-" else "+"
+            return when {
+                lower.contains("એબી") || lower.contains("ab") -> "AB$sign"
+                lower.contains("ઓ") || Regex("(?<![a-z])o(?![a-z])").containsMatchIn(lower) -> "O$sign"
+                lower.contains("બી") || Regex("(?<![a-z])b(?![a-z])").containsMatchIn(lower) -> "B$sign"
+                lower.contains("એ") || Regex("(?<![a-z])a(?![a-z])").containsMatchIn(lower) -> "A$sign"
+                else -> ""
+            }
+        }
+        return ""
+    }
+
+    private fun extractKnownVillageFromQuery(raw: String, members: List<FamilyMember>): String {
+        val lower = raw.lowercase(Locale.ROOT)
+        val latLower = GujaratiTransliterator.transliterateToEnglish(raw).lowercase(Locale.ROOT)
+        val knownLocations = members
+            .flatMap { listOf(it.village, it.city, it.taluka) }
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+            .sortedByDescending { it.length }
+
+        for (loc in knownLocations) {
+            val locLower = loc.lowercase(Locale.ROOT)
+            val locLat = GujaratiTransliterator.transliterateToEnglish(loc).lowercase(Locale.ROOT)
+            if (lower.contains(locLower) || (locLat.length >= 3 && latLower.contains(locLat))) {
+                return loc
+            }
+        }
+        return ""
+    }
+
+    private fun extractKnownOccupationFromQuery(raw: String, members: List<FamilyMember>): String {
+        val lower = raw.lowercase(Locale.ROOT)
+        val latLower = GujaratiTransliterator.transliterateToEnglish(raw).lowercase(Locale.ROOT)
+        val knownOccs = members
+            .flatMap { listOf(it.profession, it.businessName, it.designation) }
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+            .sortedByDescending { it.length }
+
+        for (occ in knownOccs) {
+            val occLower = occ.lowercase(Locale.ROOT)
+            val occLat = GujaratiTransliterator.transliterateToEnglish(occ).lowercase(Locale.ROOT)
+            if (lower.contains(occLower) || (occLat.length >= 3 && latLower.contains(occLat))) {
+                return occ
+            }
+            // Also check distinct words inside profession (e.g., "LIC" inside "LIC Advisor")
+            val words = occLower.split(Regex("[\\s,/\\-]+")).filter { it.length >= 3 }
+            for (w in words) {
+                if (lower.contains(w) || latLower.contains(w)) return w
+            }
+        }
+        return ""
+    }
+
+    private fun findMentionedMembersInText(raw: String, members: List<FamilyMember>): List<FamilyMember> {
+        val lower = raw.lowercase(Locale.ROOT)
+        val latLower = GujaratiTransliterator.transliterateToEnglish(raw).lowercase(Locale.ROOT)
+        val stopWords = setOf(
+            "bagla", "parivar", "patel", "chaudhary", "bhai", "ben", "show", "find", "search",
+            "member", "members", "blood", "group", "village", "phone", "number", "card", "relation",
+            "બગલા", "પરિવાર", "પટેલ", "ચૌધરી", "ભાઈ", "બેન", "સભ્ય", "સભ્યો", "બતાવો", "શોધો",
+            "બ્લડ", "ગ્રુપ", "ગામ", "ગામના", "વાળા", "બધા", "અને", "વચ્ચે", "સંબંધ", "કાર્ડ", "બનાવો"
+        )
+
+        val scored = mutableListOf<Pair<FamilyMember, Int>>()
+        for (m in members) {
+            var score = 0
+            val code = m.memberCode.trim().lowercase(Locale.ROOT)
+            if (code.length >= 5 && lower.contains(code)) score += 20
+
+            val guFull = m.gujaratiName.trim().lowercase(Locale.ROOT)
+            val enFull = m.fullName.trim().lowercase(Locale.ROOT)
+            if (guFull.length >= 3 && lower.contains(guFull)) score += 15
+            if (enFull.length >= 3 && (lower.contains(enFull) || latLower.contains(enFull))) score += 15
+
+            val nameTokens = (guFull.split(Regex("[\\s,]+")) + enFull.split(Regex("[\\s,]+")) +
+                m.nickname.trim().lowercase(Locale.ROOT).split(Regex("[\\s,]+")))
+                .map { it.trim() }
+                .filter { it.length >= 3 && it !in stopWords }
+                .distinct()
+
+            for (tok in nameTokens) {
+                val tokLat = GujaratiTransliterator.transliterateToEnglish(tok).lowercase(Locale.ROOT)
+                // Strip common honorific suffix for root-name matching (e.g., નવીનભાઈ -> નવીન / navin)
+                val tokRoot = tok.removeSuffix("ભાઈ").removeSuffix("બેન").removeSuffix("bhai").removeSuffix("ben")
+                val tokLatRoot = tokLat.removeSuffix("bhai").removeSuffix("ben")
+
+                if (lower.contains(tok)) score += 8
+                else if (tokRoot.length >= 3 && lower.contains(tokRoot)) score += 6
+                else if (tokLat.length >= 3 && latLower.contains(tokLat)) score += 6
+                else if (tokLatRoot.length >= 3 && latLower.contains(tokLatRoot)) score += 5
+            }
+
+            if (score >= 5) {
+                scored.add(m to score)
+            }
+        }
+        return scored.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }
+    }
+
     companion object {
-        const val PRIMARY_MODEL = "gemini-2.5-flash"
+        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
         const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
+        const val LOCAL_OFFLINE_MODEL = "local-family-engine"
+
+        val MODEL_FALLBACK_CHAIN: List<String> = listOf(
+            PRIMARY_MODEL,
+            SECONDARY_FALLBACK_MODEL,
+            FALLBACK_MODEL
+        )
 
         const val TOOL_SEARCH_MEMBERS = "search_members"
         const val TOOL_FIND_RELATIONSHIP = "find_relationship"

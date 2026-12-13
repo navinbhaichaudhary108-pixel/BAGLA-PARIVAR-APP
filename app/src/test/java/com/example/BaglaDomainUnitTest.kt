@@ -1200,6 +1200,114 @@ class BaglaDomainUnitTest {
         assertEquals("9825022222", waCard!!.recipientPhone)
         assertTrue(waCard.messageText.contains("જય શ્રી કૃષ્ણ"))
     }
+
+    @Test
+    fun aiAgentService_modelChainAndInstantOfflineFallbackWorkWithoutApi() {
+        assertEquals("gemini-3.5-flash-lite", com.example.ai.AiAgentService.PRIMARY_MODEL)
+        assertEquals(
+            listOf("gemini-3.5-flash-lite", "gemini-3-flash", "gemini-2.5-flash-lite"),
+            com.example.ai.AiAgentService.MODEL_FALLBACK_CHAIN
+        )
+
+        val service = com.example.ai.AiAgentService()
+        val deprecatedErr = com.example.ai.GeminiApiException(
+            httpCode = 404,
+            status = "NOT_FOUND",
+            message = "models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite"
+        )
+        assertTrue(service.isModelUnsupportedOrDeprecated(deprecatedErr))
+        assertFalse(service.isAuthFailure(deprecatedErr))
+
+        val father = FamilyMember(
+            id = "m_kana",
+            fullName = "Kanabhai Bagla",
+            gujaratiName = "કાનાભાઈ બગલા",
+            village = "Tharad",
+            bloodGroup = "O+",
+            profession = "Farming",
+            phone = "9825011111",
+            memberCode = "BPM-26-KGB-0001",
+            familyCode = "BF-0001",
+            generation = 1L,
+            gender = "MALE"
+        )
+        val son = FamilyMember(
+            id = "m_navin",
+            fullName = "Navinbhai Kanabhai Chaudhary",
+            gujaratiName = "નવીનભાઈ કાનાભાઈ ચૌધરી",
+            fatherId = "m_kana",
+            fatherName = "Kanabhai Bagla",
+            village = "Tharad",
+            bloodGroup = "B+",
+            profession = "LIC Advisor",
+            phone = "9825022222",
+            memberCode = "BPM-26-NKC-0002",
+            familyCode = "BF-0001",
+            generation = 2L,
+            gender = "MALE"
+        )
+        val members = listOf(father, son)
+
+        // 1. Gujarati blood group query (exact prompt example)
+        val bgRes = service.tryRunLocalOfflineFallback(
+            userMessage = "O+ બ્લડ ગ્રુપ વાળા બધા સભ્યો બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertNotNull(bgRes)
+        assertEquals(com.example.ai.AiAgentService.LOCAL_OFFLINE_MODEL, bgRes!!.modelUsed)
+        val bgCard = bgRes.cards.firstOrNull() as? com.example.ai.AgentCardPayload.MemberSearchResults
+        assertNotNull(bgCard)
+        assertEquals(1, bgCard!!.members.size)
+        assertEquals("m_kana", bgCard.members.first().id)
+
+        // 2. Gujarati village query
+        val villageRes = service.tryRunLocalOfflineFallback(
+            userMessage = "થરાદ ગામના સભ્યો બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertNotNull(villageRes)
+        val villageCard = villageRes!!.cards.firstOrNull() as? com.example.ai.AgentCardPayload.MemberSearchResults
+        assertNotNull(villageCard)
+        assertEquals(2, villageCard!!.members.size)
+
+        // 3. Digital ID Card query
+        val idRes = service.tryRunLocalOfflineFallback(
+            userMessage = "નવીનભાઈ નું ID કાર્ડ બનાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertNotNull(idRes)
+        val idCard = idRes!!.cards.firstOrNull() as? com.example.ai.AgentCardPayload.MemberIdCardWidget
+        assertNotNull(idCard)
+        assertEquals("BPM-26-NKC-0002", idCard!!.memberCode)
+
+        // 4. Relationship query
+        val relRes = service.tryRunLocalOfflineFallback(
+            userMessage = "નવીનભાઈ અને કાનાભાઈ વચ્ચે શું સંબંધ છે?",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertNotNull(relRes)
+        val relCard = relRes!!.cards.firstOrNull() as? com.example.ai.AgentCardPayload.RelationshipCard
+        assertNotNull(relCard)
+        assertTrue(relCard!!.result.connected)
+
+        // 5. WhatsApp draft query
+        val waRes = service.tryRunLocalOfflineFallback(
+            userMessage = "સ્નેહ મિલન માટે WhatsApp મેસેજ લખો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertNotNull(waRes)
+        assertTrue(waRes!!.cards.firstOrNull() is com.example.ai.AgentCardPayload.WhatsAppDraftCard)
+    }
 }
 
 

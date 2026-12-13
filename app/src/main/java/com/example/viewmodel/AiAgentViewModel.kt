@@ -98,6 +98,30 @@ class AiAgentViewModel(
 
         val apiKey = GeminiApiKeyResolver.resolveKey(ecosystemStore)
         if (apiKey.isBlank()) {
+            val localResult = agentService.tryRunLocalOfflineFallback(
+                userMessage = text,
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            if (localResult != null) {
+                val userMsg = AiAgentMessage(isUser = true, text = text)
+                val agentMsg = AiAgentMessage(
+                    isUser = false,
+                    text = localResult.replyText,
+                    cards = localResult.cards,
+                    modelTag = localResult.modelUsed
+                )
+                val nextMessages = _uiState.value.messages + userMsg + agentMsg
+                _uiState.value = _uiState.value.copy(
+                    messages = nextMessages,
+                    isThinking = false,
+                    activeStepLabel = "",
+                    errorMessage = null
+                )
+                saveTextHistory(nextMessages)
+                return
+            }
             _uiState.value = _uiState.value.copy(
                 missingApiKey = true,
                 errorMessage = if (isGu) {
