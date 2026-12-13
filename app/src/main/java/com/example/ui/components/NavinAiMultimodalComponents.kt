@@ -713,9 +713,9 @@ fun NavinAiGeneratedImageCard(
                         containerColor = NavinAiDeepSage,
                         contentColor = Color.White
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .heightIn(min = 48.dp)
                         .testTag("navin_ai_download_image_button")
                 ) {
@@ -725,18 +725,18 @@ fun NavinAiGeneratedImageCard(
                             strokeWidth = 2.dp,
                             color = Color.White
                         )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Spacer(Modifier.width(6.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isGu) "⬇️ ડાઉનલોડ" else "⬇️ Download",
-                        style = TextStyle(fontFamily = uiFont, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        maxLines = 1
+                        text = if (isGu) "⬇️ ફોટો સેવ કરો" else "⬇️ Download Image",
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -758,24 +758,23 @@ fun NavinAiGeneratedImageCard(
                     enabled = !sharing,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.2.dp, NavinAiWhatsAppGreen),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.15f)
                         .heightIn(min = 48.dp)
                         .testTag("navin_ai_share_whatsapp_image_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Chat,
-                        contentDescription = null,
-                        tint = NavinAiWhatsAppGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isGu) "WhatsApp શેર" else "WhatsApp Share",
-                        style = TextStyle(fontFamily = uiFont, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        text = if (isGu) "📲 WhatsApp પર શેર કરો" else "📲 Share on WhatsApp",
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = NavinAiWhatsAppGreen,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

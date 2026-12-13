@@ -9,11 +9,14 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlin.random.Random
 
 data class GeminiChatTurn(
     val role: String, // "user" or "model"
@@ -29,7 +32,8 @@ data class GeminiImageResult(
     val text: String,
     val imageBase64: String?,
     val imageMimeType: String?,
-    val modelUsed: String = ""
+    val modelUsed: String = "",
+    val imageUrl: String? = null
 )
 
 enum class GeminiApiKeySource {
@@ -177,9 +181,10 @@ class GeminiDirectClient(
     }
 
     /**
-     * Silently translates and enhances a Gujarati / Hindi / short user image prompt into a
-     * clear, vivid English visual prompt using `gemini-3.5-flash-lite` (with automatic
-     * fallback to `gemini-2.5-flash-lite`) before calling the image generation/editing model.
+     * Silently translates and enriches a Gujarati / Hindi / short user image prompt into a
+     * detailed, culturally respectful English visual prompt using `gemini-3.5-flash-lite`
+     * (with fallback to `gemini-3-flash`, `gemini-2.5-flash-lite`, and a built-in local
+     * Gujarati cultural dictionary if the key is missing or temporarily unavailable).
      */
     suspend fun translateAndEnhanceImagePrompt(
         apiKey: String,
@@ -198,21 +203,65 @@ class GeminiDirectClient(
             """.trimIndent()
         } else {
             """
-            You are an expert visual prompt engineer for AI image generation.
-            Translate the user's Gujarati, Hindi, Hinglish, or English request into a single vivid, realistic, culturally tasteful English image generation prompt (1-2 concise sentences) with clear subject, setting, lighting, and high detail.
-            Example: "સિંહ બનાવી આપ" -> "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, warm natural sunlight, sharp focus, ultra-detailed photography"
+            You are an expert visual prompt engineer for AI image generation for an Indian Gujarati family app.
+            Translate and enrich the user's Gujarati, Hindi, Hinglish, or English request into a single detailed, vivid, culturally respectful English image generation prompt (1 concise sentence, under 280 characters) with clear subject, artistic/photographic style, setting, and warm lighting.
+            Examples:
+            - "રામ" -> "Divine artistic portrait of Lord Shri Ram with golden bow and serene expression, traditional Indian heritage painting style, warm golden sunlight"
+            - "સિંહ બનાવી આપ" -> "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, warm natural sunlight, sharp focus, ultra-detailed photography"
             Output ONLY the final plain English prompt with no quotes, no markdown, and no extra commentary.
             """.trimIndent()
         }
 
-        val translatorModels = listOf(PROMPT_TRANSLATOR_MODEL, FALLBACK_MODEL)
-        for (translatorModel in translatorModels) {
-            val translated = runCatching {
+        if (apiKey.isNotBlank()) {
+            val translatorModels = listOf(PROMPT_TRANSLATOR_MODEL, SECONDARY_FALLBACK_MODEL, FALLBACK_MODEL)
+            for (translatorModel in translatorModels) {
+                val translated = runCatching {
+                    generateContent(
+                        apiKey = apiKey,
+                        modelName = translatorModel,
+                        systemInstruction = translatorSystemPrompt,
+                        prompt = cleaned
+                    )
+                }.getOrNull()
+                    ?.trim()
+                    ?.trim('"', '\'', '`', '*')
+                    ?.replace(Regex("\\s+"), " ")
+                    .orEmpty()
+
+                if (translated.length >= 6) {
+                    return translated.take(320)
+                }
+            }
+        }
+        return fallbackLocalEnglishPrompt(cleaned)
+    }
+
+    /**
+     * Uses free-tier multimodal vision (`gemini-3.5-flash-lite`) to describe an uploaded photo
+     * combined with the user's edit request as a single English image prompt, enabling a free
+     * Pollinations fallback when paid Gemini image-editing models hit a Free-Tier 429 quota limit.
+     */
+    suspend fun describePhotoForFreeEditFallback(
+        apiKey: String,
+        editInstructionEnglish: String,
+        inputImage: GeminiInlineAttachment
+    ): String? {
+        if (apiKey.isBlank()) return null
+        val systemPrompt = """
+            You are an expert visual prompt writer. Look closely at the attached image and the user's requested edit.
+            Write ONE concise, vivid English image generation prompt (under 280 characters) describing the resulting edited image while faithfully keeping the main subject, pose, clothing, and Indian cultural aesthetics.
+            Output ONLY the plain English prompt with no quotes or markdown.
+        """.trimIndent()
+
+        val models = listOf(PROMPT_TRANSLATOR_MODEL, SECONDARY_FALLBACK_MODEL, FALLBACK_MODEL)
+        for (model in models) {
+            val described = runCatching {
                 generateContent(
                     apiKey = apiKey,
-                    modelName = translatorModel,
-                    systemInstruction = translatorSystemPrompt,
-                    prompt = cleaned
+                    modelName = model,
+                    systemInstruction = systemPrompt,
+                    prompt = "Apply this edit to the attached image: $editInstructionEnglish",
+                    attachments = listOf(inputImage)
                 )
             }.getOrNull()
                 ?.trim()
@@ -220,11 +269,72 @@ class GeminiDirectClient(
                 ?.replace(Regex("\\s+"), " ")
                 .orEmpty()
 
-            if (translated.length >= 6) {
-                return translated
+            if (described.length >= 12) {
+                return described.take(320)
             }
         }
-        return cleaned
+        return null
+    }
+
+    /**
+     * Fetches a freshly generated AI image directly from the completely free, keyless
+     * Pollinations AI endpoint (`https://image.pollinations.ai/prompt/...`) with automatic
+     * retry on transient errors. Zero API key or billing required.
+     */
+    suspend fun generateFreePollinationsImage(
+        englishPrompt: String,
+        seed: Int = Random.nextInt(1, 999_999_999),
+        width: Int = 1024,
+        height: Int = 1024
+    ): GeminiImageResult = withContext(Dispatchers.IO) {
+        val seedsToTry = listOf(seed, Random.nextInt(1, 999_999_999))
+        var lastError: Exception? = null
+
+        for ((attemptIndex, currentSeed) in seedsToTry.withIndex()) {
+            coroutineContext.ensureActive()
+            val targetWidth = if (attemptIndex == 0) width else 768
+            val targetHeight = if (attemptIndex == 0) height else 768
+            val url = buildPollinationsImageUrl(
+                englishPrompt = englishPrompt,
+                seed = currentSeed,
+                width = targetWidth,
+                height = targetHeight
+            )
+
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("Accept", "image/jpeg, image/png, image/webp, image/*")
+                    .addHeader("User-Agent", "BaglaParivarApp/1.0 (Android)")
+                    .get()
+                    .build()
+
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Pollinations image service returned HTTP ${response.code}")
+                    }
+                    val bytes = response.body?.bytes()
+                        ?: throw IOException("Empty image response from Pollinations")
+                    if (bytes.size < 1024) {
+                        throw IOException("Received incomplete image payload (${bytes.size} bytes)")
+                    }
+                    val detectedMime = detectImageMimeType(bytes, response.header("Content-Type"))
+                        ?: throw IOException("Response from image endpoint was not a valid image")
+
+                    val base64 = bytes.toByteString().base64()
+                    return@withContext GeminiImageResult(
+                        text = "",
+                        imageBase64 = base64,
+                        imageMimeType = detectedMime,
+                        modelUsed = POLLINATIONS_MODEL_ID,
+                        imageUrl = url
+                    )
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("Free AI image service is temporarily busy")
     }
 
     /**
@@ -479,9 +589,12 @@ class GeminiDirectClient(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-2.5-flash"
+        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
         const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
         const val PROMPT_TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
+        const val POLLINATIONS_MODEL_ID = "pollinations-free-ai"
+        const val POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt"
 
         val IMAGE_GENERATION_MODELS = listOf(
             "gemini-2.5-flash-image",
@@ -499,6 +612,99 @@ class GeminiDirectClient(
         fun isImagenModel(modelName: String): Boolean =
             modelName.startsWith("imagen-", ignoreCase = true)
 
+        fun encodeUrlPathComponent(value: String): String =
+            URLEncoder.encode(value.trim(), "UTF-8")
+                .replace("+", "%20")
+                .replace("%21", "!")
+                .replace("%27", "'")
+                .replace("%28", "(")
+                .replace("%29", ")")
+                .replace("%7E", "~")
+
+        fun buildPollinationsImageUrl(
+            englishPrompt: String,
+            seed: Int = Random.nextInt(1, 999_999_999),
+            width: Int = 1024,
+            height: Int = 1024
+        ): String {
+            val safePrompt = englishPrompt
+                .trim()
+                .replace(Regex("\\s+"), " ")
+                .take(360)
+                .ifBlank { "Beautiful traditional Indian heritage artwork, warm golden sunlight" }
+            val encoded = encodeUrlPathComponent(safePrompt)
+            return "$POLLINATIONS_BASE_URL/$encoded?width=$width&height=$height&nologo=true&seed=$seed"
+        }
+
+        fun detectImageMimeType(bytes: ByteArray, contentTypeHeader: String?): String? {
+            if (bytes.size >= 3 &&
+                bytes[0] == 0xFF.toByte() &&
+                bytes[1] == 0xD8.toByte() &&
+                bytes[2] == 0xFF.toByte()
+            ) {
+                return "image/jpeg"
+            }
+            if (bytes.size >= 8 &&
+                bytes[0] == 0x89.toByte() &&
+                bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() &&
+                bytes[3] == 0x47.toByte()
+            ) {
+                return "image/png"
+            }
+            if (bytes.size >= 12 &&
+                bytes[0] == 'R'.code.toByte() &&
+                bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte() &&
+                bytes[8] == 'W'.code.toByte() &&
+                bytes[9] == 'E'.code.toByte() &&
+                bytes[10] == 'B'.code.toByte() &&
+                bytes[11] == 'P'.code.toByte()
+            ) {
+                return "image/webp"
+            }
+            val header = contentTypeHeader?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            return if (header.startsWith("image/")) header else null
+        }
+
+        fun fallbackLocalEnglishPrompt(rawPrompt: String): String {
+            val q = rawPrompt.trim().lowercase()
+            return when {
+                "રામ" in q || "shri ram" in q || q == "ram" ->
+                    "Divine artistic portrait of Lord Shri Ram with golden bow and serene expression, traditional Indian heritage painting style, warm golden sunlight"
+                "કૃષ્ણ" in q || "krishna" in q || "કાનુડો" in q ->
+                    "Divine artistic portrait of Lord Shri Krishna playing flute with peacock feather crown, serene smile, traditional Indian heritage painting style, warm golden glow"
+                "હનુમાન" in q || "hanuman" in q ->
+                    "Majestic devotional artwork of Lord Hanuman with golden mace, warm glowing aura, traditional Indian temple painting style, ultra-detailed"
+                "શિવ" in q || "મહાદેવ" in q || "shiva" in q || "mahadev" in q ->
+                    "Serene divine artwork of Lord Shiva meditating in the Himalayas at golden sunrise, sacred crescent moon, traditional Indian devotional art style"
+                "ગણેશ" in q || "ગણપતિ" in q || "ganesh" in q ->
+                    "Auspicious artistic portrait of Lord Ganesha adorned with marigold flowers and gold ornaments, warm festive lighting, traditional Indian heritage art"
+                "માતાજી" in q || "અંબા" in q || "દુર્ગા" in q || "mataji" in q ->
+                    "Divine traditional Indian heritage artwork of Goddess Maa Amba in vibrant red and gold silk sari, serene compassionate expression, warm temple lamps"
+                "સિંહ" in q || "sinh" in q || "lion" in q ->
+                    "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, warm natural sunlight, sharp focus, ultra-detailed photography"
+                "મોર" in q || "peacock" in q ->
+                    "A vibrant Indian peacock dancing with full colorful feathers in a lush green courtyard during gentle morning sunlight, ultra-detailed nature photography"
+                "ગાય" in q || "ગૌમાતા" in q || "cow" in q ->
+                    "Peaceful Gir cow in a serene Indian village courtyard at golden sunrise, warm sunlit traditional heritage photography, crisp natural details"
+                "મંદિર" in q || "mandir" in q || "temple" in q ->
+                    "Magnificent carved stone Indian heritage temple glowing in golden hour sunlight with diyas and marigold garlands, serene spiritual atmosphere"
+                "દિવાળી" in q || "diwali" in q ->
+                    "Festive Indian Diwali celebration courtyard illuminated with glowing clay diyas, colorful rangoli, and marigold garlands, warm golden evening light"
+                "ગરબા" in q || "નવરાત્રી" in q || "garba" in q ->
+                    "Vibrant traditional Gujarati Navratri Garba celebration with colorful embroidered chaniya choli, festive lights, joyful heritage atmosphere"
+                "લગ્ન" in q || "કંકોત્રી" in q || "wedding" in q ->
+                    "Royal traditional Gujarati wedding invitation artwork with ornate gold border, marigold flowers, Ganesh motif, warm cream and emerald green palette"
+                "પરિવાર" in q || "family" in q || "વડ" in q ->
+                    "Warm traditional Gujarati joint family gathered joyfully beneath a grand heritage banyan tree in a sunlit village courtyard, rich natural photography"
+                "ગામ" in q || "village" in q ->
+                    "Scenic peaceful Gujarati village at sunrise with traditional tiled-roof homes, banyan tree, lush green fields, warm golden morning light"
+                else -> "$rawPrompt, high quality vivid artistic illustration, warm natural lighting, detailed composition"
+            }
+        }
+
         fun needsEnglishPromptEnhancement(rawPrompt: String): Boolean {
             val trimmed = rawPrompt.trim()
             if (trimmed.isEmpty()) return false
@@ -507,7 +713,7 @@ class GeminiDirectClient(
             val lower = trimmed.lowercase()
             val romanizedHints = listOf(
                 "banav", "banao", "aap", "kari", "saras", "chitra", "sinh", "mandir",
-                "parivar", "lagna", "kankotri", "diwali", "garba", "krishna", "gaam"
+                "parivar", "lagna", "kankotri", "diwali", "garba", "krishna", "gaam", "ram", "shiv"
             )
             if (romanizedHints.any { it in lower }) return true
             // Very short raw prompts (1-4 words) benefit from vivid visual prompt expansion

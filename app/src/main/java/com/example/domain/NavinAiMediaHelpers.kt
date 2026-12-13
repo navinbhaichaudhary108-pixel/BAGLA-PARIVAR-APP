@@ -164,20 +164,34 @@ object NavinAiMediaHelpers {
         }.getOrNull()
     }
 
+    private fun normalizeImageForExport(rawBytes: ByteArray, mimeType: String): Triple<ByteArray, String, String> {
+        val lowerMime = mimeType.lowercase(Locale.ROOT)
+        if ("png" in lowerMime) {
+            return Triple(rawBytes, "png", "image/png")
+        }
+        if ("jpeg" in lowerMime || "jpg" in lowerMime) {
+            return Triple(rawBytes, "jpg", "image/jpeg")
+        }
+        // Convert WebP or other formats to high-quality JPEG so Gallery & WhatsApp open seamlessly
+        val decoded = runCatching { BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) }.getOrNull()
+        if (decoded != null) {
+            val out = ByteArrayOutputStream()
+            decoded.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            decoded.recycle()
+            return Triple(out.toByteArray(), "jpg", "image/jpeg")
+        }
+        return Triple(rawBytes, "png", "image/png")
+    }
+
     suspend fun saveGeneratedImageToGallery(
         context: Context,
         base64Data: String,
-        mimeType: String = "image/png",
+        mimeType: String = "image/jpeg",
         filePrefix: String = "NavinAI"
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-            val ext = if (mimeType.contains("jpeg", ignoreCase = true) || mimeType.contains("jpg", ignoreCase = true)) {
-                "jpg"
-            } else {
-                "png"
-            }
-            val safeMime = if (ext == "jpg") "image/jpeg" else "image/png"
+            val rawBytes = Base64.decode(base64Data, Base64.DEFAULT)
+            val (bytes, ext, safeMime) = normalizeImageForExport(rawBytes, mimeType)
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val fileName = "${filePrefix}_$stamp.$ext"
 
@@ -210,18 +224,13 @@ object NavinAiMediaHelpers {
     suspend fun shareGeneratedImage(
         context: Context,
         base64Data: String,
-        mimeType: String = "image/png",
+        mimeType: String = "image/jpeg",
         caption: String = "",
         preferWhatsApp: Boolean = true
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-            val ext = if (mimeType.contains("jpeg", ignoreCase = true) || mimeType.contains("jpg", ignoreCase = true)) {
-                "jpg"
-            } else {
-                "png"
-            }
-            val safeMime = if (ext == "jpg") "image/jpeg" else "image/png"
+            val rawBytes = Base64.decode(base64Data, Base64.DEFAULT)
+            val (bytes, ext, safeMime) = normalizeImageForExport(rawBytes, mimeType)
             val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val outFile = File(exportsDir, "navin_ai_share_$stamp.$ext")

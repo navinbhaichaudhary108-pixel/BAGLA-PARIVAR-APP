@@ -189,9 +189,8 @@ class SarthiAiViewModel(
     }
 
     /**
-     * Calls the primary model (`gemini-2.5-flash`) with up to 2 automatic retries using
-     * exponential backoff (1.5s, then 3s) on HTTP 429 / 503 / transient overload errors,
-     * then automatically falls back to `gemini-2.5-flash-lite` before surfacing any error.
+     * Calls the primary model (`gemini-3.5-flash-lite`) with automatic retries on transient
+     * overload errors, then falls back cleanly through `gemini-3-flash` and `gemini-2.5-flash-lite`.
      */
     private suspend fun <T> runWithFallback(
         onAttemptStart: () -> Unit = {},
@@ -199,7 +198,7 @@ class SarthiAiViewModel(
     ): T {
         val apiKey = requireActiveApiKey()
 
-        // 1. Primary model (gemini-2.5-flash) with up to 2 retries (1.5s -> 3.0s)
+        // 1. Primary model (gemini-3.5-flash-lite) with up to 2 retries (1.5s -> 3.0s)
         for (attempt in 0..PRIMARY_RETRY_BACKOFF_MS.size) {
             try {
                 onAttemptStart()
@@ -218,7 +217,6 @@ class SarthiAiViewModel(
                 if (isKeyError(e) || !isTransientFailure(e)) {
                     throw e
                 }
-                // Model unavailable (404): skip straight to fallback model without waiting
                 if (e is GeminiApiException && e.httpCode == 404) {
                     Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) returned 404; switching to fallback")
                     break
@@ -230,28 +228,30 @@ class SarthiAiViewModel(
             }
         }
 
-        // 2. Automatic fallback to high-quota lightweight model (gemini-2.5-flash-lite)
+        // 2. Automatic fallback chain: gemini-3-flash -> gemini-2.5-flash-lite
         var fallbackError: Exception? = null
-        for (fallbackAttempt in 0..1) {
+        val fallbackModels = listOf(
+            GeminiDirectClient.SECONDARY_FALLBACK_MODEL,
+            GeminiDirectClient.FALLBACK_MODEL
+        )
+        for (fallbackModel in fallbackModels) {
             try {
                 onAttemptStart()
                 return withTimeout(FALLBACK_TIMEOUT_MS) {
-                    block(GeminiDirectClient.FALLBACK_MODEL, apiKey)
+                    block(fallbackModel, apiKey)
                 }
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
                 fallbackError = e
-                Log.w(AI_TAG, "Fallback model (${GeminiDirectClient.FALLBACK_MODEL}) timed out on attempt ${fallbackAttempt + 1}", e)
-                if (fallbackAttempt == 0) delay(1_500L)
+                Log.w(AI_TAG, "Fallback model ($fallbackModel) timed out", e)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isKeyError(e) || !isRateLimitOrOverload(e)) {
+                if (isKeyError(e) || !isTransientFailure(e)) {
                     throw e
                 }
                 fallbackError = e
-                Log.w(AI_TAG, "Fallback model (${GeminiDirectClient.FALLBACK_MODEL}) transient error on attempt ${fallbackAttempt + 1}: ${e.message}")
-                if (fallbackAttempt == 0) delay(1_500L)
+                Log.w(AI_TAG, "Fallback model ($fallbackModel) transient error: ${e.message}")
             }
         }
         throw fallbackError ?: IllegalStateException("Navin AI request failed after fallback.")
@@ -277,11 +277,11 @@ class SarthiAiViewModel(
             "imagen" in raw && "billed" in raw
     }
 
-    private suspend fun runImageModelWithFallback(
+    private suspend fun runGeminiImageModels(
+        apiKey: String,
         prompt: String,
         inputImage: GeminiInlineAttachment?
     ): GeminiImageResult {
-        val apiKey = requireActiveApiKey()
         val candidateModels = if (inputImage != null) {
             GeminiDirectClient.IMAGE_EDIT_MODELS
         } else {
@@ -303,11 +303,10 @@ class SarthiAiViewModel(
                     )
                 }
                 if (!result.imageBase64.isNullOrBlank()) {
-                    Log.i(AI_TAG, "Navin AI image generated successfully using model=$modelName")
+                    Log.i(AI_TAG, "Navin AI image generated successfully using Gemini model=$modelName")
                     return result
                 }
-                // Model returned text only without an image; save as last resort and keep trying backup models
-                Log.w(AI_TAG, "Image model ($modelName) returned no image bytes (text='${result.text.take(120)}'); trying next backup model")
+                Log.w(AI_TAG, "Image model ($modelName) returned no image bytes; trying next backup model")
                 attemptSummaries.add("$modelName: NO_IMAGE_RETURNED")
                 if (textOnlyFallback == null && result.text.isNotBlank()) {
                     textOnlyFallback = result
@@ -315,44 +314,115 @@ class SarthiAiViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isKeyError(e)) {
-                    Log.e(AI_TAG, "Image model ($modelName) key/auth error: ${e.message}", e)
-                    throw e
-                }
                 val httpInfo = if (e is GeminiApiException) {
                     "HTTP ${e.httpCode} (${e.status ?: "ERROR"}): ${e.message.take(180)}"
                 } else {
                     e.message.orEmpty().take(180)
                 }
                 attemptSummaries.add("$modelName -> $httpInfo")
-                Log.w(AI_TAG, "Image model ($modelName) failed | $httpInfo", e)
+                Log.w(AI_TAG, "Gemini image model ($modelName) unavailable | $httpInfo")
 
-                // Prefer keeping a billing/quota/429 diagnostic over a later 404 model-not-found
-                bestDiagnosticError = when {
-                    bestDiagnosticError == null -> e
-                    isBillingOrFreeTierQuotaRestriction(e) -> e
-                    !isBillingOrFreeTierQuotaRestriction(bestDiagnosticError) &&
-                        (e is GeminiApiException && e.httpCode != 404) -> e
-                    else -> bestDiagnosticError
+                if (bestDiagnosticError == null) {
+                    bestDiagnosticError = e
                 }
-
-                // Only pause briefly on transient rate limit (not on 404 or hard limit:0 billing block)
                 if (isRateLimitOrOverload(e) && !isBillingOrFreeTierQuotaRestriction(e)) {
-                    delay(900L)
+                    delay(700L)
                 }
             }
         }
 
         val finalCause = bestDiagnosticError ?: IllegalStateException(
             textOnlyFallback?.text?.takeIf { it.isNotBlank() }
-                ?: "No image bytes returned by any configured image model."
-        )
-        Log.e(
-            AI_TAG,
-            "All Navin AI image models failed (${candidateModels.joinToString()}): ${attemptSummaries.joinToString(" | ")}",
-            finalCause
+                ?: "No image bytes returned by backup Gemini image models."
         )
         throw ImageGenerationChainException(finalCause, attemptSummaries)
+    }
+
+    /**
+     * Zero-billing AI image pipeline:
+     * - Text-to-Image: Uses the free, keyless Pollinations AI endpoint first for unlimited
+     *   free image generation, falling back to Gemini image models only if Pollinations is
+     *   unreachable and the user has configured an active paid API key.
+     * - Photo Editing: Tries Gemini image-editing models first when a key is present, and
+     *   automatically falls back to `gemini-3.5-flash-lite` vision + free Pollinations AI
+     *   if Free-Tier HTTP 429 / billing limits occur.
+     */
+    private suspend fun runImageModelWithFallback(
+        prompt: String,
+        inputImage: GeminiInlineAttachment?,
+        apiKey: String = ""
+    ): GeminiImageResult {
+        if (inputImage == null) {
+            // 1. Primary (Zero Billing, Keyless): Pollinations AI
+            val pollinationsError = try {
+                val freeResult = withTimeout(IMAGE_TIMEOUT_MS) {
+                    geminiClient.generateFreePollinationsImage(englishPrompt = prompt)
+                }
+                if (!freeResult.imageBase64.isNullOrBlank()) {
+                    Log.i(AI_TAG, "Navin AI image generated via free Pollinations endpoint")
+                    return freeResult
+                }
+                IllegalStateException("Free image service returned empty image payload.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(AI_TAG, "Pollinations free image endpoint failed: ${e.message}", e)
+                e
+            }
+
+            // 2. Optional Fallback (only if user has a paid Gemini API key configured)
+            if (apiKey.isNotBlank()) {
+                try {
+                    return runGeminiImageModels(
+                        apiKey = apiKey,
+                        prompt = prompt,
+                        inputImage = null
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(AI_TAG, "Optional Gemini image fallback unavailable: ${e.message}")
+                    // Never surface a Gemini HTTP 429 Free-Tier billing block to the user
+                    throw pollinationsError
+                }
+            }
+            throw pollinationsError
+        }
+
+        // Photo Editing (Image-to-Image): try Gemini edit models first if key is configured
+        var geminiEditError: Exception? = null
+        if (apiKey.isNotBlank()) {
+            try {
+                return runGeminiImageModels(
+                    apiKey = apiKey,
+                    prompt = prompt,
+                    inputImage = inputImage
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                geminiEditError = e
+                Log.w(AI_TAG, "Gemini photo edit hit limit/error; switching to free vision+Pollinations fallback: ${e.message}")
+            }
+        }
+
+        // Free-Tier safe photo-edit fallback: describe uploaded photo + edit via gemini-3.5-flash-lite, then render free via Pollinations
+        val fallbackPrompt = geminiClient.describePhotoForFreeEditFallback(
+            apiKey = apiKey,
+            editInstructionEnglish = prompt,
+            inputImage = inputImage
+        ) ?: prompt
+
+        return try {
+            withTimeout(IMAGE_TIMEOUT_MS) {
+                geminiClient.generateFreePollinationsImage(englishPrompt = fallbackPrompt)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AI_TAG, "Free photo-edit fallback also failed", e)
+            throw e
+        }
     }
 
     private fun isImageGenerationIntent(prompt: String): Boolean {
@@ -453,53 +523,27 @@ class SarthiAiViewModel(
         val root = if (e is ImageGenerationChainException) e.primaryError else e
         val raw = root.message.orEmpty().lowercase()
         val isGu = language == AppLanguage.GUJARATI
-        val httpCode = (root as? GeminiApiException)?.httpCode
-        val shortDetail = root.message.orEmpty().replace("\n", " ").trim().take(120)
 
         return when {
-            root is GeminiMissingKeyException -> formatFriendlyError(root, language)
-            isKeyError(root) -> formatFriendlyError(root, language)
-            isBillingOrFreeTierQuotaRestriction(root) -> {
+            "safety" in raw || "prohibited" in raw || "blocked" in raw -> {
                 if (isGu) {
-                    "AI ફોટો જનરેશન માટે તમારી હાલની Gemini API Key (Free Tier) પર ક્વોટા અથવા બિલિંગ મર્યાદિત છે. AI ફોટો બનાવવા માટે Google AI Studio માં બિલિંગ ચાલુ કરો અથવા ક્વોટા રિસેટ થયા પછી ફરી પ્રયાસ કરો.${if (httpCode != null) "\n(HTTP $httpCode)" else ""}"
+                    "આ વર્ણન માટે AI ફોટો તૈયાર થઈ શક્યો નથી. કૃપા કરીને બીજા સરળ અને સ્પષ્ટ શબ્દોમાં લખીને ફરી પ્રયાસ કરો."
                 } else {
-                    "AI image generation quota or billing is restricted on your current Gemini API Key (Free Tier). Please enable billing in Google AI Studio or retry after quota resets.${if (httpCode != null) "\n(HTTP $httpCode)" else ""}"
-                }
-            }
-            httpCode == 429 || "resource_exhausted" in raw || "quota" in raw -> {
-                if (isGu) {
-                    "AI ફોટો જનરેશન ક્વોટા હાલ પૂર્ણ અથવા વ્યસ્ત છે (HTTP ${httpCode ?: 429}). કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો અથવા Google AI Studio માં ઇમેજ ક્વોટા/બિલિંગ તપાસો."
-                } else {
-                    "AI image generation quota is currently reached or busy (HTTP ${httpCode ?: 429}). Please retry shortly or verify image quota/billing in Google AI Studio."
-                }
-            }
-            httpCode == 404 || "not found" in raw || "not supported" in raw || "no longer available" in raw -> {
-                if (isGu) {
-                    "તમારી API Key માટે હાલ કોઈ AI ફોટો મોડેલ ઉપલબ્ધ નથી (HTTP ${httpCode ?: 404}). કૃપા કરીને Google AI Studio માં API Key અને મોડેલ એક્સેસ તપાસો."
-                } else {
-                    "No compatible AI image model is currently enabled for this API Key (HTTP ${httpCode ?: 404}). Please verify model access in Google AI Studio."
-                }
-            }
-            "safety" in raw || "prohibited" in raw || "blocked" in raw || "no image bytes" in raw -> {
-                if (isGu) {
-                    "આ વર્ણન માટે AI ફોટો તૈયાર થઈ શક્યો નથી. કૃપા કરીને બીજા સ્પષ્ટ શબ્દોમાં વર્ણન લખીને ફરી પ્રયાસ કરો."
-                } else {
-                    "An AI image could not be generated for this prompt. Please rephrase clearly and try again."
+                    "An AI image could not be generated for this description. Please rephrase clearly and try again."
                 }
             }
             root is TimeoutCancellationException || "unable to resolve host" in raw || "network" in raw || "failed to connect" in raw || "timeout" in raw -> {
                 if (isGu) {
-                    "ઇન્ટરનેટ કનેક્શન ધીમું છે અથવા AI ફોટો તૈયાર થવામાં વધુ સમય લાગ્યો. કૃપા કરીને નેટવર્ક તપાસી ફરી પ્રયાસ કરો."
+                    "ઇન્ટરનેટ કનેક્શન ધીમું છે અથવા AI ફોટો તૈયાર થવામાં થોડો વધુ સમય લાગ્યો. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો."
                 } else {
-                    "Slow internet connection or image generation timed out. Please check your network and retry."
+                    "Slow internet connection or image generation took too long. Please tap Retry."
                 }
             }
             else -> {
-                val codePrefix = if (httpCode != null) "HTTP $httpCode: " else ""
                 if (isGu) {
-                    "AI ફોટો બનાવવામાં તકનીકી ખામી આવી. કૃપા કરીને ફરી પ્રયાસ કરો.${if (shortDetail.isNotBlank()) "\n($codePrefix$shortDetail)" else ""}"
+                    "ફ્રી AI ફોટો સેવા હાલ થોડી વ્યસ્ત છે. કૃપા કરીને થોડી સેકન્ડ પછી 'ફરી પ્રયાસ કરો' બટન દબાવો."
                 } else {
-                    "AI image generation failed. Please retry.${if (shortDetail.isNotBlank()) "\n($codePrefix$shortDetail)" else ""}"
+                    "The free AI image service is momentarily busy. Please tap Retry in a few seconds."
                 }
             }
         }
@@ -709,13 +753,14 @@ class SarthiAiViewModel(
             lastMode = mode
         )
 
-        // 1. AI Image Generation (Text-to-Image) OR AI Photo Editing (Image-to-Image)
+        // 1. AI Image Generation (Text-to-Image via Free Pollinations AI) OR AI Photo Editing
         if (isImageGenFlow || isPhotoEditFlow) {
             viewModelScope.launch {
                 try {
-                    val apiKey = requireActiveApiKey()
+                    // Key is optional for free image generation; when present, gemini-3.5-flash-lite
+                    // enriches Gujarati prompts into detailed, culturally respectful English prompts.
+                    val apiKey = GeminiApiKeyResolver.resolveKey(ecosystemStore)
 
-                    // Silently translate & enhance Gujarati/non-English image prompts into vivid English via gemini-3.5-flash-lite
                     val enhancedEnglishPrompt = geminiClient.translateAndEnhanceImagePrompt(
                         apiKey = apiKey,
                         rawPrompt = effectivePrompt,
@@ -743,18 +788,19 @@ class SarthiAiViewModel(
 
                     val result = runImageModelWithFallback(
                         prompt = imagePrompt,
-                        inputImage = inlineInput
+                        inputImage = inlineInput,
+                        apiKey = apiKey
                     )
 
                     val defaultCaption = if (isPhotoEditFlow) {
                         if (isGu) {
-                            "## ✨ તમારો એડિટ કરેલો ફોટો તૈયાર છે!\nતમારી સૂચના મુજબ ફોટામાં બદલાવ કરી આપવામાં આવ્યા છે. નીચેના બટનથી ડાઉનલોડ અથવા WhatsApp પર શેર કરી શકો છો."
+                            "## ✨ તમારો એડિટ કરેલો ફોટો તૈયાર છે!\nતમારી સૂચના મુજબ ફોટામાં બદલાવ કરી આપવામાં આવ્યા છે. નીચેના બટનથી ફોટો સેવ કરો અથવા WhatsApp પર શેર કરો."
                         } else {
                             "## ✨ Your edited photo is ready!\nYou can download it to your gallery or share directly on WhatsApp below."
                         }
                     } else {
                         if (isGu) {
-                            "## 🎨 તમારો AI ફોટો તૈયાર છે!\nતમારી વિનંતી **\"$effectivePrompt\"** મુજબ ફોટો તૈયાર થઈ ગયો છે. નીચેના બટનથી ગેલેરીમાં ડાઉનલોડ કરો અથવા સીધો WhatsApp પર શેર કરો."
+                            "## 🎨 તમારો AI ફોટો તૈયાર છે!\nતમારી વિનંતી **\"$effectivePrompt\"** મુજબ ફોટો તૈયાર થઈ ગયો છે. નીચેના બટનથી ગેલેરીમાં સેવ કરો અથવા સીધો WhatsApp પર શેર કરો."
                         } else {
                             "## 🎨 Your AI image is ready!\nDownload it to your gallery or share directly on WhatsApp below."
                         }
@@ -781,7 +827,7 @@ class SarthiAiViewModel(
                         fromUser = false,
                         text = captionText,
                         generatedImageBase64 = result.imageBase64,
-                        generatedImageMimeType = result.imageMimeType ?: "image/png",
+                        generatedImageMimeType = result.imageMimeType ?: "image/jpeg",
                         followUpChips = followUps
                     )
                     _uiState.value = _uiState.value.copy(
@@ -798,7 +844,8 @@ class SarthiAiViewModel(
                         busy = false,
                         busyLabel = null,
                         streamingText = "",
-                        errorMessage = formatImageGenerationError(e, language)
+                        errorMessage = formatImageGenerationError(e, language),
+                        needsApiKeySetup = false
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -809,7 +856,7 @@ class SarthiAiViewModel(
                         busyLabel = null,
                         streamingText = "",
                         errorMessage = formatImageGenerationError(e, language),
-                        needsApiKeySetup = isKeyError(e)
+                        needsApiKeySetup = false
                     )
                 } finally {
                     inFlightRequest.set(false)

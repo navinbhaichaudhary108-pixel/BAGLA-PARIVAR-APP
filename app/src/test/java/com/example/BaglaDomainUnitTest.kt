@@ -1311,6 +1311,7 @@ class BaglaDomainUnitTest {
 
     @Test
     fun navinAiImagePipeline_modelsPromptTranslationAndDiagnosticsAreAccurate() {
+        assertEquals("gemini-3.5-flash-lite", com.example.ai.GeminiDirectClient.PRIMARY_MODEL)
         assertEquals("gemini-3.5-flash-lite", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
         assertEquals(
             listOf(
@@ -1331,6 +1332,7 @@ class BaglaDomainUnitTest {
         assertFalse(com.example.ai.GeminiDirectClient.isImagenModel("gemini-2.5-flash-image"))
 
         // Gujarati prompt triggers silent English translation/enhancement via gemini-3.5-flash-lite
+        assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("રામ"))
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("સિંહ બનાવી આપ"))
         assertFalse(
             com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement(
@@ -1338,26 +1340,51 @@ class BaglaDomainUnitTest {
             )
         )
 
-        // Verify accurate image generation error diagnostics instead of generic text-chat rate-limit banner
+        // Built-in culturally respectful English prompt fallback for key Gujarati requests
+        val ramPrompt = com.example.ai.GeminiDirectClient.fallbackLocalEnglishPrompt("રામ")
+        assertTrue(ramPrompt.contains("Lord Shri Ram"))
+        assertTrue(ramPrompt.contains("golden"))
+        val lionPrompt = com.example.ai.GeminiDirectClient.fallbackLocalEnglishPrompt("સિંહ બનાવી આપ")
+        assertTrue(lionPrompt.contains("Asiatic lion"))
+
+        // Keyless Pollinations AI URL builder uses %20 path encoding, 1024x1024, nologo=true, and seed
+        val pollinationsUrl = com.example.ai.GeminiDirectClient.buildPollinationsImageUrl(
+            englishPrompt = "Divine artistic portrait of Lord Shri Ram",
+            seed = 123456
+        )
+        assertTrue(pollinationsUrl.startsWith("https://image.pollinations.ai/prompt/Divine%20artistic%20portrait%20of%20Lord%20Shri%20Ram"))
+        assertTrue(pollinationsUrl.endsWith("?width=1024&height=1024&nologo=true&seed=123456"))
+        assertFalse(pollinationsUrl.contains("+"))
+
+        // Image magic byte validation rejects HTML error payloads and detects JPEG/PNG properly
+        assertEquals(
+            "image/jpeg",
+            com.example.ai.GeminiDirectClient.detectImageMimeType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()), null)
+        )
+        assertEquals(
+            "image/png",
+            com.example.ai.GeminiDirectClient.detectImageMimeType(
+                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
+                null
+            )
+        )
+        assertEquals(
+            null,
+            com.example.ai.GeminiDirectClient.detectImageMimeType("<html><body>Error</body></html>".toByteArray(), "text/html")
+        )
+
+        // Verify HTTP 429 / Free-Tier billing error wall is completely removed from image generation
         val vm = com.example.viewmodel.SarthiAiViewModel()
         val billingQuotaErr = com.example.ai.GeminiApiException(
             httpCode = 429,
             status = "RESOURCE_EXHAUSTED",
             message = "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0"
         )
-        val billingMsg = vm.formatImageGenerationError(billingQuotaErr, AppLanguage.GUJARATI)
-        assertTrue(billingMsg.contains("Free Tier"))
-        assertTrue(billingMsg.contains("બિલિંગ"))
-        assertFalse(billingMsg.contains("વધુ વિનંતીઓ છે"))
-
-        val notFoundErr = com.example.ai.GeminiApiException(
-            httpCode = 404,
-            status = "NOT_FOUND",
-            message = "models/gemini-2.5-flash-image is not found for API version v1beta"
-        )
-        val notFoundMsg = vm.formatImageGenerationError(notFoundErr, AppLanguage.GUJARATI)
-        assertTrue(notFoundMsg.contains("404"))
-        assertFalse(notFoundMsg.contains("વધુ વિનંતીઓ છે"))
+        val friendlyMsg = vm.formatImageGenerationError(billingQuotaErr, AppLanguage.GUJARATI)
+        assertFalse(friendlyMsg.contains("429"))
+        assertFalse(friendlyMsg.contains("Free Tier"))
+        assertFalse(friendlyMsg.contains("બિલિંગ"))
+        assertTrue(friendlyMsg.contains("ફરી પ્રયાસ કરો"))
     }
 }
 
