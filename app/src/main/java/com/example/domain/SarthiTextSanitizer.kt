@@ -17,9 +17,39 @@ object SarthiTextSanitizer {
     private val italicUnderscoreRegex = Regex("(?<=\\s|^)_([^_]+)_(?=\\s|$|[.,!?;:])")
     private val multiBlankLinesRegex = Regex("\\n{3,}")
 
+    private val tableSeparatorLineRegex = Regex("(?m)^\\s*\\|?(?:\\s*:?-{2,}:?\\s*\\|)+\\s*:?-{2,}:?\\s*\\|?\\s*$")
+
     /**
-     * Strips all raw Markdown symbols (*, **, #, ###, _, `, leading -) so chat bubbles
-     * render crisp, clean Gujarati prose with natural colons, Gujarati numerals, and round dots.
+     * Normalizes structured Editorial Markdown for the Notion-style document renderer:
+     * preserves ## / ### headings, **bold** spans, nested bullet indentation, Markdown pipe tables,
+     * and --- horizontal rules while stripping accidental outer ```markdown fences.
+     */
+    fun normalizeEditorialMarkdown(raw: String): String {
+        if (raw.isBlank()) return ""
+        var text = raw.replace("\r\n", "\n").replace("\r", "\n")
+
+        // Unwrap accidental ```markdown ... ``` wrappers if the model wraps the whole reply
+        val trimmed = text.trim()
+        if (trimmed.startsWith("```") && trimmed.endsWith("```")) {
+            text = trimmed
+                .removePrefix("```markdown")
+                .removePrefix("```md")
+                .removePrefix("```")
+                .removeSuffix("```")
+        }
+
+        // Convert tabs to two spaces so nested bullet indentation is consistent
+        text = text.replace("\t", "  ")
+
+        // Trim trailing whitespace per line and collapse 3+ consecutive blank lines
+        text = text.lines().joinToString("\n") { it.trimEnd() }
+        text = multiBlankLinesRegex.replace(text, "\n\n")
+        return text.trim()
+    }
+
+    /**
+     * Strips all raw Markdown symbols (*, **, #, ###, _, `, leading -) so plain-text exports,
+     * WhatsApp wishes, and legacy plain-text displays render clean, symbol-free Gujarati prose.
      */
     fun sanitizeForDisplay(raw: String): String {
         if (raw.isBlank()) return ""
@@ -28,6 +58,9 @@ object SarthiTextSanitizer {
         // Remove fenced code block markers
         text = fencedCodeRegex.replace(text, "")
         text = text.replace("```", "")
+
+        // Remove Markdown table separator rows (| --- | --- |)
+        text = tableSeparatorLineRegex.replace(text, "")
 
         // Remove horizontal rules (---, ***, ___)
         text = horizontalRuleRegex.replace(text, "")
@@ -64,13 +97,14 @@ object SarthiTextSanitizer {
 
     /**
      * Prepares clean, smooth text for Android Text-to-Speech so the speaker never reads
-     * punctuation symbols, bullet glyphs, or emojis aloud.
+     * punctuation symbols, bullet glyphs, table pipes, or emojis aloud.
      */
     fun sanitizeForTts(raw: String): String {
         val display = sanitizeForDisplay(raw)
         if (display.isBlank()) return ""
         return display
             .replace("•", ". ")
+            .replace("○", ". ")
             .replace("━", " ")
             .replace("─", " ")
             .replace("|", ", ")

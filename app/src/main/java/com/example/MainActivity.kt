@@ -1224,32 +1224,35 @@ private fun BaglaAppScaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (!hideBottomNavForChatKeyboard) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = if (darkTheme) Color(0xFF141D18) else Color(0xFFF7F5EE)
+                ) {
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
-                        val vanshvrukshActiveGreen = Color(0xFF15803D)
-                        val navinAiGreen = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1B873F)
-                        val activeLabelColor = if (darkTheme) Color(0xFFE6F4EC) else BotanicalDeepForest
-                        val inactiveLabelColor = if (darkTheme) Color(0xFFA7BDB1) else BotanicalNavInactive
-                        val navLabelFont = botanicalUiFontFamily(isGu)
+                        val vanshvrukshActiveGreen = Color(0xFF1E7E3E)
+                        val navinAiGreen = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1E7E3E)
+                        val activeLabelColor = if (darkTheme) Color(0xFFE6F4EC) else Color(0xFF1E7E3E)
+                        val inactiveLabelColor = if (darkTheme) Color(0xFFA7BDB1) else Color(0xFF55625B)
+                        val navLabelFont = if (tab == MainTab.SARTHI_AI) com.example.ui.theme.InterFontFamily else botanicalUiFontFamily(isGu)
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = navinAiGreen,
                                 selectedTextColor = activeLabelColor,
-                                indicatorColor = navinAiGreen.copy(alpha = 0.16f),
+                                indicatorColor = navinAiGreen.copy(alpha = 0.14f),
                                 unselectedIconColor = navinAiGreen,
                                 unselectedTextColor = inactiveLabelColor
                             )
                             MainTab.TREE -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = vanshvrukshActiveGreen,
                                 selectedTextColor = activeLabelColor,
-                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.16f),
+                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.14f),
                                 unselectedIconColor = inactiveLabelColor,
                                 unselectedTextColor = inactiveLabelColor
                             )
                             else -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = activeLabelColor,
                                 selectedTextColor = activeLabelColor,
+                                indicatorColor = navinAiGreen.copy(alpha = 0.12f),
                                 unselectedIconColor = inactiveLabelColor,
                                 unselectedTextColor = inactiveLabelColor
                             )
@@ -1272,8 +1275,8 @@ private fun BaglaAppScaffold(
                                 Text(
                                     text = if (isGu) tab.guLabel else tab.enLabel,
                                     fontFamily = navLabelFont,
-                                    fontSize = if (isSelected) 13.sp else 12.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
+                                    fontSize = if (isSelected) 12.5.sp else 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) activeLabelColor else inactiveLabelColor,
                                     maxLines = 1,
                                     softWrap = false,

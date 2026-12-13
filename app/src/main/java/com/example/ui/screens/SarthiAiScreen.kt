@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
@@ -39,6 +42,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Replay
@@ -72,12 +77,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -97,33 +102,31 @@ import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.SarthiTextSanitizer
-import com.example.ui.components.BotanicalCharcoalGreen
-import com.example.ui.components.BotanicalDeepForest
-import com.example.ui.components.BotanicalDeepOlive
-import com.example.ui.components.BotanicalEarthyMoss
-import com.example.ui.components.BotanicalSoftSage
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiBotanicalWatermarkCanvas
-import com.example.ui.components.NavinAntiqueGold
-import com.example.ui.components.NavinChipBorder
-import com.example.ui.components.NavinDarkCanvasBottom
+import com.example.ui.components.NavinAiEditorialDocument
+import com.example.ui.components.NavinAiEmerald
+import com.example.ui.components.NavinAiEmeraldLight
 import com.example.ui.components.NavinDarkCanvasTop
 import com.example.ui.components.NavinDarkChipBorder
-import com.example.ui.components.NavinParchmentBottom
-import com.example.ui.components.NavinParchmentTop
-import com.example.ui.components.NavinSageDeep
-import com.example.ui.components.NavinSageMid
-import com.example.ui.components.NavinSageMuted
-import com.example.ui.components.NavinSoftGold
+import com.example.ui.components.NavinEditorialBodyInk
+import com.example.ui.components.NavinEditorialCharcoal
+import com.example.ui.components.NavinEditorialCream
+import com.example.ui.components.NavinEditorialCreamElevated
+import com.example.ui.components.NavinEditorialDivider
+import com.example.ui.components.NavinEditorialDividerDark
+import com.example.ui.components.NavinEditorialMutedInk
+import com.example.ui.components.NavinEditorialTableBorder
+import com.example.ui.components.NavinEditorialTableBorderDark
+import com.example.ui.components.NavinEditorialTableHeaderBg
+import com.example.ui.components.NavinEditorialTableHeaderBgDark
 import com.example.ui.components.SarthiBusinessResultCard
 import com.example.ui.components.SarthiDraftShareBar
 import com.example.ui.components.SarthiMemberResultCard
-import com.example.ui.theme.HeritageDisplayFamily
-import com.example.ui.theme.HindVadodaraFamily
-import com.example.ui.theme.MerriweatherSerifFamily
-import com.example.ui.theme.NavinAiGujaratiSerifFamily
-import com.example.ui.theme.PlusJakartaSansFamily
-import com.example.ui.theme.botanicalUiFontFamily
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.NavinEditorialHeadingFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
+import com.example.ui.theme.navinEditorialUiFontFamily
 import com.example.viewmodel.AiChatMessage
 import com.example.viewmodel.AiChatSession
 import com.example.viewmodel.SarthiAiViewModel
@@ -172,14 +175,13 @@ private val SARTHI_QUICK_ASK_CHIPS = listOf(
 )
 
 /**
- * Refined botanical Navin AI screen for BAGLA PARIVAR:
- * - Soft parchment gradient (#F7F5EE -> #ECECE1) with subtle Banyan leaf watermarks.
- * - Header with organic gold-bordered deep sage-green Banyan emblem, "Navin AI" title,
- *   "બગલા પરિવારનો ડિજિટલ સહાયક" subtitle, and "+ નવી ચેટ" & "🕒 હિસ્ટ્રી" pills.
- * - Calm, understated classic Serif greeting ("જય શ્રી કૃષ્ણ! હું Navin AI છું") and subtitle
- *   below a large Banyan emblem with delicate golden leaf accents (no daily tip strip).
- * - Horizontal suggestion chips and floating capsule input bar with Banyan icon,
- *   gold microphone, and deep sage-green send button.
+ * Editorial / Notion-style Navin AI Screen for BAGLA PARIVAR:
+ * - Warm cream paper background (#F7F5EE) paired with forest green primary accent (#1E7E3E).
+ * - Typography: Noto Serif Gujarati (headings, titles, AI section headers) + Noto Sans Gujarati
+ *   paired with Inter (body text, lists, tables, UI labels) at generous 1.7x line-height.
+ * - Full-width document canvas for AI responses (no cramped chat bubbles) with H2 charcoal (#1F2937),
+ *   H3 terracotta (#B84A27), solid/hollow multi-level bullets, scrollable beige tables (#EFECE4),
+ *   and crisp 1.dp dividers (#E5E2D9).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -209,22 +211,18 @@ fun SarthiAiScreen(
     val isImeVisible = WindowInsets.isImeVisible
     val listState = rememberLazyListState()
 
-    val botanicalGradient = remember(isDark) {
-        if (isDark) {
-            Brush.verticalGradient(colors = listOf(NavinDarkCanvasTop, NavinDarkCanvasBottom))
-        } else {
-            Brush.verticalGradient(colors = listOf(NavinParchmentTop, NavinParchmentBottom))
-        }
-    }
-    val surfacePillBg = if (isDark) Color(0xFF1C2C24) else Color(0xFFFCFBF7)
-    val subtleBorderColor = if (isDark) NavinDarkChipBorder else NavinChipBorder
-    val uiFontFamily = botanicalUiFontFamily(isGu)
-    val headerTitleColor = if (isDark) NavinSoftGold else BotanicalDeepForest
-    val primaryHeadingColor = if (isDark) Color(0xFFF2EFE5) else BotanicalDeepOlive
-    val mutedSubtitleColor = if (isDark) Color(0xFFB5C7BC) else BotanicalEarthyMoss
-    val pillInkColor = if (isDark) Color(0xFFEAE5D8) else BotanicalDeepForest
-    val placeholderInkColor = if (isDark) Color(0xFF9EB3A7) else BotanicalSoftSage
-    val activeBodyInkColor = if (isDark) Color(0xFFF3EFE4) else BotanicalCharcoalGreen
+    val canvasBg = if (isDark) NavinDarkCanvasTop else NavinEditorialCream
+    val elevatedPillBg = if (isDark) Color(0xFF1A251F) else NavinEditorialCreamElevated
+    val borderColor = if (isDark) NavinEditorialTableBorderDark else NavinEditorialTableBorder
+    val dividerColor = if (isDark) NavinEditorialDividerDark else NavinEditorialDivider
+    val forestGreen = if (isDark) NavinAiEmeraldLight else NavinAiEmerald
+    val headingInk = if (isDark) Color(0xFFF3F1EA) else NavinEditorialCharcoal
+    val bodyInk = if (isDark) Color(0xFFE7ECE9) else NavinEditorialBodyInk
+    val mutedInk = if (isDark) Color(0xFFA7B5AD) else NavinEditorialMutedInk
+    val uiFont = navinEditorialUiFontFamily(isGu)
+
+    @Suppress("DEPRECATION")
+    val gujaratiSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
 
     // Collapse parent bottom navigation bar while chat input is focused or mobile keyboard is open
     LaunchedEffect(isInputFocused, isImeVisible) {
@@ -338,7 +336,7 @@ fun SarthiAiScreen(
         !uiState.busy &&
         uiState.errorMessage == null
 
-    // Auto-scroll to latest message when conversation grows or keyboard opens
+    // Auto-scroll to latest item when conversation grows or keyboard opens
     LaunchedEffect(uiState.messages.size, uiState.streamingText.length, isImeVisible, isInputFocused) {
         val total = uiState.messages.size + if (uiState.streamingText.isNotBlank() || uiState.busy) 1 else 0
         if (total > 0) {
@@ -349,29 +347,34 @@ fun SarthiAiScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(botanicalGradient)
+            .background(canvasBg)
             .imePadding()
     ) {
-        // Subtle botanical banyan leaf watermark behind the parchment canvas
-        NavinAiBotanicalWatermarkCanvas(
-            isDark = isDark,
-            modifier = Modifier.fillMaxSize()
-        )
+        // Ultra-subtle botanical watermark only on the serene welcome screen; keep chat canvas pure Notion paper
+        if (isEmptyConversation) {
+            NavinAiBotanicalWatermarkCanvas(
+                isDark = isDark,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Clean Botanical Header: Banyan Emblem + "Navin AI" + Subtitle + "+ નવી ચેટ" & "🕒 હિસ્ટ્રી" Pills
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // 1. Editorial Top Header: App Icon + "Navin AI" + Subtitle | "+ નવી ચેટ" & "હિસ્ટ્રી" Pills
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(canvasBg)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Place 1: Top-left header circular 3-star sparkle badge
                     NavinAiBanyanEmblem(
                         size = 40.dp,
                         showGoldenLeafAccents = false,
-                        contentDescriptionText = "Navin AI 3-Star Sparkle Logo",
+                        contentDescriptionText = "Navin AI Logo",
                         modifier = Modifier.testTag("navin_ai_header_banyan_badge")
                     )
                     Spacer(Modifier.width(10.dp))
@@ -379,33 +382,36 @@ fun SarthiAiScreen(
                         Text(
                             text = "Navin AI",
                             style = TextStyle(
-                                fontFamily = MerriweatherSerifFamily,
-                                fontSize = 18.5.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.1.sp
+                                fontFamily = NavinEditorialHeadingFamily,
+                                fontSize = 19.5.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.15.sp,
+                                platformStyle = gujaratiSafePlatformStyle
                             ),
-                            color = headerTitleColor,
+                            color = headingInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (isGu) "બગલા પરિવારનો ડિજિટલ સહાયક" else "Digital Assistant of Bagla Parivar",
                             style = TextStyle(
-                                fontFamily = uiFontFamily,
+                                fontFamily = uiFont,
                                 fontSize = 12.sp,
-                                lineHeight = 15.5.sp,
-                                fontWeight = FontWeight.Bold
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp,
+                                platformStyle = gujaratiSafePlatformStyle
                             ),
-                            color = mutedSubtitleColor,
+                            color = mutedInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
 
-                    // Top-right compact pill: "+ નવી ચેટ"
+                    // Top-right pill: "+ નવી ચેટ"
                     Surface(
                         onClick = {
                             stopSpeaking()
@@ -414,25 +420,26 @@ fun SarthiAiScreen(
                             aiViewModel.clearChat()
                         },
                         shape = RoundedCornerShape(99.dp),
-                        color = surfacePillBg.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.45f)),
+                        color = elevatedPillBg,
+                        border = BorderStroke(1.dp, NavinAiEmerald.copy(alpha = if (isDark) 0.55f else 0.40f)),
                         modifier = Modifier
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 36.dp)
                             .testTag("sarthi_ai_clear_button")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (isGu) "+ નવી ચેટ" else "+ New Chat",
                                 style = TextStyle(
-                                    fontFamily = uiFontFamily,
-                                    fontSize = 12.sp,
-                                    lineHeight = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.15.sp
                                 ),
-                                color = if (isDark) NavinSoftGold else BotanicalDeepForest,
+                                color = forestGreen,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -441,81 +448,84 @@ fun SarthiAiScreen(
 
                     Spacer(Modifier.width(6.dp))
 
-                    // Top-right compact pill: "🕒 હિસ્ટ્રી"
+                    // Top-right pill: "હિસ્ટ્રી"
                     Surface(
                         onClick = { showHistoryDialog = true },
                         shape = RoundedCornerShape(99.dp),
-                        color = surfacePillBg.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, subtleBorderColor),
+                        color = elevatedPillBg,
+                        border = BorderStroke(1.dp, borderColor),
                         modifier = Modifier
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 36.dp)
                             .testTag("navin_ai_history_button")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isGu) "🕒 હિસ્ટ્રી" else "🕒 History",
+                                text = if (isGu) "હિસ્ટ્રી" else "History",
                                 style = TextStyle(
-                                    fontFamily = uiFontFamily,
-                                    fontSize = 12.sp,
-                                    lineHeight = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.15.sp
                                 ),
-                                color = pillInkColor,
+                                color = headingInk,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
                     }
                 }
-                HorizontalDivider(
-                    thickness = 0.8.dp,
-                    color = NavinAntiqueGold.copy(alpha = if (isDark) 0.20f else 0.24f)
-                )
+                HorizontalDivider(thickness = 1.dp, color = dividerColor)
             }
 
             if (voiceNotice != null) {
                 Surface(
-                    color = if (isDark) Color(0xFF21362C) else Color(0xFFEAECE0),
+                    color = if (isDark) NavinEditorialTableHeaderBgDark else NavinEditorialTableHeaderBg,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = voiceNotice!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = primaryHeadingColor,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = headingInk,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
                     )
                 }
             }
 
-            // 2. Spacious Middle Area: Calm Botanical Welcome Hero (NO daily tip strip) or Chat Thread
+            // 2. Main Editorial Area: Calm Welcome Canvas OR Full-Width Notion-Style Document Thread
             if (isEmptyConversation) {
                 val centerGreetingText = remember(isGu) {
                     buildAnnotatedString {
                         if (isGu) {
                             withStyle(
                                 SpanStyle(
-                                    fontFamily = NavinAiGujaratiSerifFamily,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = NavinEditorialHeadingFamily,
+                                    fontWeight = FontWeight.Bold
                                 )
                             ) {
                                 append("જય શ્રી કૃષ્ણ! હું ")
                             }
                             withStyle(
                                 SpanStyle(
-                                    fontFamily = MerriweatherSerifFamily,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.2.sp
+                                    fontFamily = NavinEditorialHeadingFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavinAiEmerald
                                 )
                             ) {
                                 append("Navin AI")
                             }
                             withStyle(
                                 SpanStyle(
-                                    fontFamily = NavinAiGujaratiSerifFamily,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = NavinEditorialHeadingFamily,
+                                    fontWeight = FontWeight.Bold
                                 )
                             ) {
                                 append(" છું")
@@ -523,11 +533,20 @@ fun SarthiAiScreen(
                         } else {
                             withStyle(
                                 SpanStyle(
-                                    fontFamily = MerriweatherSerifFamily,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = NavinEditorialHeadingFamily,
+                                    fontWeight = FontWeight.Bold
                                 )
                             ) {
-                                append("Jay Shree Krishna! I am Navin AI")
+                                append("Jay Shree Krishna! I am ")
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontFamily = NavinEditorialHeadingFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NavinAiEmerald
+                                )
+                            ) {
+                                append("Navin AI")
                             }
                         }
                     }
@@ -537,7 +556,7 @@ fun SarthiAiScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
+                        .padding(horizontal = 28.dp)
                         .testTag("sarthi_minimal_hero"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -545,30 +564,28 @@ fun SarthiAiScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // Place 2: Large center welcome 3-star sparkle emblem
                         NavinAiBanyanEmblem(
-                            size = 76.dp,
+                            size = 72.dp,
                             showGoldenLeafAccents = true,
-                            contentDescriptionText = if (isGu) "Navin AI 3 સ્ટાર સ્પાર્કલ લોગો" else "Navin AI 3-Star Sparkle Logo",
+                            contentDescriptionText = if (isGu) "Navin AI લોગો" else "Navin AI Logo",
                             modifier = Modifier.testTag("navin_ai_center_banyan_emblem")
                         )
-                        Spacer(Modifier.height(14.dp))
-                        // Slightly smaller & bolder classic Serif center greeting (Noto Serif Gujarati + Merriweather)
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             text = centerGreetingText,
                             style = TextStyle(
-                                fontFamily = NavinAiGujaratiSerifFamily,
-                                fontSize = 20.sp,
-                                lineHeight = 28.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.1.sp
+                                fontFamily = NavinEditorialHeadingFamily,
+                                fontSize = 22.sp,
+                                lineHeight = 33.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.2.sp,
+                                platformStyle = gujaratiSafePlatformStyle
                             ),
-                            color = primaryHeadingColor,
+                            color = headingInk,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("navin_ai_serif_greeting")
                         )
-                        Spacer(Modifier.height(7.dp))
-                        // Slightly smaller & bolder botanical subtitle — strictly NO daily tip strip below
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             text = if (isGu) {
                                 "પરિવારના દરેક સભ્ય માટે, દરેક ક્ષેત્રમાં મદદરૂપ..."
@@ -576,13 +593,14 @@ fun SarthiAiScreen(
                                 "Helpful for every family member, in every walk of life..."
                             },
                             style = TextStyle(
-                                fontFamily = uiFontFamily,
-                                fontSize = 13.5.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.1.sp
+                                fontFamily = uiFont,
+                                fontSize = 14.5.sp,
+                                lineHeight = 24.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.25.sp,
+                                platformStyle = gujaratiSafePlatformStyle
                             ),
-                            color = mutedSubtitleColor,
+                            color = mutedInk,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("navin_ai_serif_subtitle")
                         )
@@ -594,82 +612,87 @@ fun SarthiAiScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
                     items(uiState.messages, key = { it.id }) { msg ->
-                        SarthiChatBubble(
-                            msg = msg,
-                            isGu = isGu,
-                            isDark = isDark,
-                            language = language,
-                            isSpeaking = speakingMsgId == msg.id,
-                            onSpeak = { speakMessage(msg) },
-                            onStopSpeak = { stopSpeaking() },
-                            onShare = {
-                                val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
-                                ContactAndExportHelpers.shareText(context, "Navin AI", clean)
-                            },
-                            onOpenMember = onOpenMember,
-                            onOpenInTree = onOpenInTree,
-                            onFollowUpClick = { chipText ->
-                                val isTreeChip = chipText.contains("વંશવૃક્ષમાં") || chipText.contains("Family Tree")
-                                if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
-                                    onOpenInTree(msg.matchedMembers.first())
-                                } else {
-                                    sendQuery(chipText)
+                        if (msg.fromUser) {
+                            EditorialUserPromptBlock(
+                                text = msg.text,
+                                isGu = isGu,
+                                isDark = isDark
+                            )
+                        } else {
+                            EditorialAiDocumentBlock(
+                                msg = msg,
+                                isGu = isGu,
+                                isDark = isDark,
+                                language = language,
+                                isSpeaking = speakingMsgId == msg.id,
+                                onSpeak = { speakMessage(msg) },
+                                onStopSpeak = { stopSpeaking() },
+                                onCopy = {
+                                    val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Navin AI", clean))
+                                },
+                                onShare = {
+                                    val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
+                                    ContactAndExportHelpers.shareText(context, "Navin AI", clean)
+                                },
+                                onOpenMember = onOpenMember,
+                                onOpenInTree = onOpenInTree,
+                                onFollowUpClick = { chipText ->
+                                    val isTreeChip = chipText.contains("વંશવૃક્ષમાં") || chipText.contains("Family Tree")
+                                    if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
+                                        onOpenInTree(msg.matchedMembers.first())
+                                    } else {
+                                        sendQuery(chipText)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
+                    // Live Streaming Document Canvas (Full-width, no cramped card)
                     if (uiState.busy) {
                         item(key = "streaming_reply") {
-                            val cleanStream = SarthiTextSanitizer.sanitizeForDisplay(uiState.streamingText)
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = surfacePillBg),
-                                border = BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.35f))
+                            val streamMd = SarthiTextSanitizer.normalizeEditorialMarkdown(uiState.streamingText)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        NavinAiBanyanEmblem(
-                                            size = 18.dp,
-                                            showGoldenLeafAccents = false,
-                                            contentDescriptionText = "Navin AI"
-                                        )
-                                        Spacer(Modifier.width(7.dp))
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                            color = NavinSageDeep
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = if (isGu) "Navin AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is preparing your answer...",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isDark) NavinSoftGold else NavinSageDeep,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    if (cleanStream.isNotBlank()) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = buildHighlightedAiResponseText(
-                                                text = cleanStream,
-                                                matchedMembers = emptyList(),
-                                                matchedBusinesses = emptyList(),
-                                                isDark = isDark
-                                            ),
-                                            style = TextStyle(
-                                                fontFamily = uiFontFamily,
-                                                fontSize = 14.5.sp,
-                                                lineHeight = 22.5.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = activeBodyInkColor
-                                        )
-                                    }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    NavinAiBanyanEmblem(
+                                        size = 22.dp,
+                                        showGoldenLeafAccents = false,
+                                        contentDescriptionText = "Navin AI"
+                                    )
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = forestGreen
+                                    )
+                                    Text(
+                                        text = if (isGu) "Navin AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is writing...",
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.2.sp
+                                        ),
+                                        color = forestGreen
+                                    )
+                                }
+                                if (streamMd.isNotBlank()) {
+                                    NavinAiEditorialDocument(
+                                        markdown = streamMd,
+                                        isDark = isDark
+                                    )
                                 }
                             }
                         }
@@ -678,19 +701,24 @@ fun SarthiAiScreen(
                     if (uiState.errorMessage != null) {
                         item(key = "error_card") {
                             Card(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
                                         text = uiState.errorMessage!!,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 14.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
                                     )
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -700,7 +728,7 @@ fun SarthiAiScreen(
                                             Button(
                                                 onClick = onOpenSettings,
                                                 colors = ButtonDefaults.buttonColors(
-                                                    containerColor = NavinSageDeep,
+                                                    containerColor = NavinAiEmerald,
                                                     contentColor = Color.White
                                                 ),
                                                 modifier = Modifier.testTag("sarthi_ai_open_settings_button")
@@ -742,13 +770,13 @@ fun SarthiAiScreen(
                 }
             }
 
-            // 3. Clean Horizontal Scrollable Suggestion Chips directly above the floating input capsule
+            // 3. Clean Horizontal Suggestion Chips directly above the floating input pill
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp)
+                    .padding(top = 4.dp, bottom = 8.dp)
                     .testTag("sarthi_quick_ask_row"),
-                contentPadding = PaddingValues(horizontal = 14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -760,9 +788,8 @@ fun SarthiAiScreen(
                             }
                         },
                         shape = RoundedCornerShape(99.dp),
-                        color = surfacePillBg.copy(alpha = 0.96f),
-                        border = BorderStroke(1.dp, subtleBorderColor),
-                        shadowElevation = 1.dp,
+                        color = elevatedPillBg,
+                        border = BorderStroke(1.dp, borderColor),
                         modifier = Modifier.height(36.dp)
                     ) {
                         Box(
@@ -772,12 +799,13 @@ fun SarthiAiScreen(
                             Text(
                                 text = if (isGu) chip.labelGu else chip.labelEn,
                                 style = TextStyle(
-                                    fontFamily = uiFontFamily,
+                                    fontFamily = uiFont,
                                     fontSize = 12.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.15.sp
                                 ),
-                                color = pillInkColor,
+                                color = headingInk,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -787,7 +815,7 @@ fun SarthiAiScreen(
                 }
             }
 
-            // 4. Floating Pill Input Capsule (3-Star Sparkle Emblem + Input + Gold Mic + Deep Sage-Green Send)
+            // 4. Floating Pill Input Bar ('ગુજરાતીમાં બોલો અથવા પૂછો...') with Voice Mic & Forest Green Send
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -798,9 +826,16 @@ fun SarthiAiScreen(
                         .fillMaxWidth()
                         .heightIn(min = 54.dp),
                     shape = RoundedCornerShape(28.dp),
-                    color = surfacePillBg,
-                    border = BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = if (isDark) 0.35f else 0.45f)),
-                    shadowElevation = 3.dp
+                    color = elevatedPillBg,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isInputFocused) {
+                            NavinAiEmerald.copy(alpha = 0.70f)
+                        } else {
+                            if (isDark) NavinDarkChipBorder else borderColor
+                        }
+                    ),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -808,7 +843,6 @@ fun SarthiAiScreen(
                             .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Place 3: Small left 3-star sparkle emblem inside the bottom input bar
                         NavinAiBanyanEmblem(
                             size = 24.dp,
                             showGoldenLeafAccents = false,
@@ -828,12 +862,14 @@ fun SarthiAiScreen(
                                 Text(
                                     text = if (isGu) "ગુજરાતીમાં બોલો અથવા પૂછો..." else "Speak or ask in Gujarati...",
                                     style = TextStyle(
-                                        fontFamily = uiFontFamily,
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontFamily = uiFont,
+                                        fontSize = 14.5.sp,
+                                        lineHeight = 22.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        letterSpacing = 0.2.sp,
+                                        platformStyle = gujaratiSafePlatformStyle
                                     ),
-                                    color = placeholderInkColor,
+                                    color = mutedInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -842,13 +878,15 @@ fun SarthiAiScreen(
                                 value = input,
                                 onValueChange = { input = it },
                                 textStyle = TextStyle(
-                                    fontFamily = uiFontFamily,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    color = activeBodyInkColor,
-                                    fontWeight = FontWeight.ExtraBold
+                                    fontFamily = uiFont,
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 22.sp,
+                                    color = bodyInk,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.2.sp,
+                                    platformStyle = gujaratiSafePlatformStyle
                                 ),
-                                cursorBrush = SolidColor(BotanicalDeepForest),
+                                cursorBrush = SolidColor(NavinAiEmerald),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(
                                     onSend = {
@@ -869,35 +907,37 @@ fun SarthiAiScreen(
                             )
                         }
 
-                        // Gold Microphone Button inside the pill capsule
+                        // Voice Microphone Button
                         IconButton(
                             onClick = { launchVoiceInput() },
                             enabled = !uiState.busy,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(NavinAntiqueGold.copy(alpha = if (isDark) 0.18f else 0.12f))
+                                .background(
+                                    if (isDark) NavinEditorialTableHeaderBgDark else NavinEditorialTableHeaderBg
+                                )
                                 .testTag("sarthi_ai_mic_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = if (isGu) "ગુજરાતી વોઇસ સર્ચ" else "Gujarati Voice Search",
-                                tint = if (isDark) NavinSoftGold else NavinAntiqueGold,
-                                modifier = Modifier.size(21.dp)
+                                tint = forestGreen,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
                         Spacer(Modifier.width(6.dp))
 
-                        // Deep Sage-Green Send Button inside the pill capsule
+                        // Forest Green (#1E7E3E) Send Button
                         val canSend = !uiState.busy && input.isNotBlank()
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (canSend) NavinSageDeep
-                                    else NavinSageDeep.copy(alpha = if (isDark) 0.45f else 0.28f)
+                                    if (canSend) NavinAiEmerald
+                                    else NavinAiEmerald.copy(alpha = if (isDark) 0.40f else 0.30f)
                                 )
                                 .clickable(enabled = canSend) {
                                     val toSend = input.trim()
@@ -941,6 +981,307 @@ fun SarthiAiScreen(
     }
 }
 
+/**
+ * Clean, understated user question pill aligned to the end — gives clear visual rhythm
+ * before the full-width Notion-style AI document below.
+ */
+@Composable
+private fun EditorialUserPromptBlock(
+    text: String,
+    isGu: Boolean,
+    isDark: Boolean
+) {
+    @Suppress("DEPRECATION")
+    val gujaratiSafePlatformStyle = remember { PlatformTextStyle(includeFontPadding = true) }
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = 18.dp,
+                bottomEnd = 4.dp
+            ),
+            color = if (isDark) Color(0xFF195E30) else NavinAiEmerald,
+            modifier = Modifier.fillMaxWidth(0.86f)
+        ) {
+            Text(
+                text = text,
+                style = TextStyle(
+                    fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
+                    fontSize = 15.sp,
+                    lineHeight = 24.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
+                    platformStyle = gujaratiSafePlatformStyle
+                ),
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Full-width editorial/Notion-style AI response canvas (ZERO cramped chat bubble).
+ * Renders structured headings (H2 charcoal, H3 terracotta), nested solid/hollow bullets,
+ * horizontally scrollable warm-beige Markdown tables, and crisp 1.dp dividers directly on
+ * the warm cream paper canvas.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorialAiDocumentBlock(
+    msg: AiChatMessage,
+    isGu: Boolean,
+    isDark: Boolean,
+    language: AppLanguage,
+    isSpeaking: Boolean,
+    onSpeak: () -> Unit,
+    onStopSpeak: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onOpenMember: (FamilyMember) -> Unit,
+    onOpenInTree: (FamilyMember) -> Unit,
+    onFollowUpClick: (String) -> Unit
+) {
+    val markdownContent = remember(msg.text) {
+        SarthiTextSanitizer.normalizeEditorialMarkdown(msg.text)
+    }
+    val plainShareText = remember(msg.text) {
+        SarthiTextSanitizer.sanitizeForDisplay(msg.text)
+    }
+    var copied by remember(msg.id) { mutableStateOf(false) }
+
+    val forestGreen = if (isDark) NavinAiEmeraldLight else NavinAiEmerald
+    val mutedInk = if (isDark) Color(0xFFA7B5AD) else NavinEditorialMutedInk
+    val dividerColor = if (isDark) NavinEditorialDividerDark else NavinEditorialDivider
+    val borderColor = if (isDark) NavinEditorialTableBorderDark else NavinEditorialTableBorder
+    val uiFont = navinEditorialUiFontFamily(isGu)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("navin_ai_editorial_document_${msg.id}"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Minimal Notion-style author strip
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            NavinAiBanyanEmblem(
+                size = 22.dp,
+                showGoldenLeafAccents = false,
+                contentDescriptionText = "Navin AI"
+            )
+            Text(
+                text = "Navin AI",
+                style = TextStyle(
+                    fontFamily = NavinEditorialHeadingFamily,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.15.sp
+                ),
+                color = forestGreen
+            )
+        }
+
+        // Full-width structured editorial Markdown document directly on the warm cream canvas
+        NavinAiEditorialDocument(
+            markdown = markdownContent,
+            isDark = isDark,
+            matchedMembers = msg.matchedMembers,
+            matchedBusinesses = msg.matchedBusinesses
+        )
+
+        // Draft WhatsApp / Copy Action Bar when AI drafts an invitation, wish, or shradhanjali
+        if (msg.isDraftMessage) {
+            SarthiDraftShareBar(
+                cleanText = plainShareText,
+                language = language
+            )
+        }
+
+        // Clean Editorial Utility Row: Listen, Replay, Copy, Share
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = if (isSpeaking) onStopSpeak else onSpeak,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Listen",
+                    modifier = Modifier.size(16.dp),
+                    tint = forestGreen
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (isSpeaking) {
+                        if (isGu) "રોકો" else "Stop"
+                    } else {
+                        if (isGu) "સાંભળો" else "Listen"
+                    },
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = forestGreen
+                )
+            }
+            TextButton(
+                onClick = onSpeak,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Replay,
+                    contentDescription = "Replay",
+                    modifier = Modifier.size(15.dp),
+                    tint = mutedInk
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (isGu) "ફરી" else "Replay",
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = mutedInk
+                )
+            }
+            TextButton(
+                onClick = {
+                    onCopy()
+                    copied = true
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    contentDescription = "Copy",
+                    modifier = Modifier.size(15.dp),
+                    tint = if (copied) forestGreen else mutedInk
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (copied) {
+                        if (isGu) "કોપી થયું" else "Copied"
+                    } else {
+                        if (isGu) "કોપી" else "Copy"
+                    },
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = if (copied) forestGreen else mutedInk
+                )
+            }
+            TextButton(
+                onClick = onShare,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Share,
+                    contentDescription = "Share",
+                    modifier = Modifier.size(15.dp),
+                    tint = mutedInk
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (isGu) "શેર" else "Share",
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = mutedInk
+                )
+            }
+        }
+
+        // Interactive Member / Donor Cards with Call, WhatsApp & Family Tree Teleport
+        if (msg.matchedMembers.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                msg.matchedMembers.forEach { member ->
+                    SarthiMemberResultCard(
+                        member = member,
+                        language = language,
+                        onOpenMember = onOpenMember,
+                        onOpenInTree = onOpenInTree
+                    )
+                }
+            }
+        }
+
+        // Parivar-First Business Cards
+        if (msg.matchedBusinesses.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                msg.matchedBusinesses.forEach { biz ->
+                    SarthiBusinessResultCard(
+                        business = biz,
+                        language = language
+                    )
+                }
+            }
+        }
+
+        // Context-Aware Follow-Up Chips
+        if (msg.followUpChips.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                msg.followUpChips.forEach { chip ->
+                    AssistChip(
+                        onClick = { onFollowUpClick(chip) },
+                        shape = RoundedCornerShape(99.dp),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = if (isDark) Color(0xFF1A251F) else NavinEditorialCreamElevated
+                        ),
+                        border = BorderStroke(1.dp, borderColor),
+                        label = {
+                            Text(
+                                text = chip,
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = forestGreen
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        // Clean 1.dp editorial separator below the completed AI document turn
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 6.dp),
+            thickness = 1.dp,
+            color = dividerColor
+        )
+    }
+}
+
 @Composable
 private fun NavinAiHistoryDialog(
     sessions: List<AiChatSession>,
@@ -952,10 +1293,15 @@ private fun NavinAiHistoryDialog(
     onDismiss: () -> Unit
 ) {
     val timeFormatter = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+    val headingInk = if (isDark) Color(0xFFF3F1EA) else NavinEditorialCharcoal
+    val mutedInk = if (isDark) Color(0xFFA7B5AD) else NavinEditorialMutedInk
+    val borderColor = if (isDark) NavinEditorialTableBorderDark else NavinEditorialTableBorder
+    val forestGreen = if (isDark) NavinAiEmeraldLight else NavinAiEmerald
+    val uiFont = navinEditorialUiFontFamily(isGu)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) Color(0xFF17241D) else NavinParchmentTop,
+        containerColor = if (isDark) NavinDarkCanvasTop else NavinEditorialCream,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -968,10 +1314,10 @@ private fun NavinAiHistoryDialog(
                 )
                 Text(
                     text = if (isGu) "ચેટ હિસ્ટ્રી" else "Chat History",
-                    fontFamily = if (isGu) NavinAiGujaratiSerifFamily else HeritageDisplayFamily,
-                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = NavinEditorialHeadingFamily,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
-                    color = if (isDark) NavinSoftGold else NavinSageDeep
+                    color = headingInk
                 )
             }
         },
@@ -997,8 +1343,13 @@ private fun NavinAiHistoryDialog(
                                 "No saved conversations yet. Start chatting with Navin AI to build your history."
                             }
                         },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isDark) Color(0xFFC5D0C9) else NavinSageMuted
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 14.sp,
+                            lineHeight = 23.sp,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = mutedInk
                     )
                 }
             } else {
@@ -1011,9 +1362,9 @@ private fun NavinAiHistoryDialog(
                     items(sessions, key = { it.id }) { session ->
                         Surface(
                             onClick = { onRestore(session.id) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isDark) Color(0xFF20332A) else Color(0xFFFCFBF7),
-                            border = BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.35f))
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isDark) Color(0xFF1A251F) else NavinEditorialCreamElevated,
+                            border = BorderStroke(1.dp, borderColor)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1024,17 +1375,25 @@ private fun NavinAiHistoryDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = session.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isDark) Color(0xFFF0ECE1) else NavinSageDeep,
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 14.sp,
+                                            lineHeight = 21.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = headingInk,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = "${timeFormatter.format(Date(session.timestampMillis))} • ${session.messages.size} ${if (isGu) "સંદેશ" else "msgs"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isDark) Color(0xFFAABAB1) else NavinSageMuted
+                                        style = TextStyle(
+                                            fontFamily = InterFontFamily,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = mutedInk
                                     )
                                 }
                                 IconButton(
@@ -1044,7 +1403,7 @@ private fun NavinAiHistoryDialog(
                                     Icon(
                                         imageVector = Icons.Filled.DeleteOutline,
                                         contentDescription = if (isGu) "ડિલીટ કરો" else "Delete",
-                                        tint = if (isDark) Color(0xFFB5C3BB) else NavinSageMuted,
+                                        tint = mutedInk,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1058,321 +1417,11 @@ private fun NavinAiHistoryDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     text = if (isGu) "બંધ કરો" else "Close",
-                    color = if (isDark) NavinSoftGold else NavinSageDeep,
+                    fontFamily = uiFont,
+                    color = forestGreen,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
     )
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SarthiChatBubble(
-    msg: AiChatMessage,
-    isGu: Boolean,
-    isDark: Boolean,
-    language: AppLanguage,
-    isSpeaking: Boolean,
-    onSpeak: () -> Unit,
-    onStopSpeak: () -> Unit,
-    onShare: () -> Unit,
-    onOpenMember: (FamilyMember) -> Unit,
-    onOpenInTree: (FamilyMember) -> Unit,
-    onFollowUpClick: (String) -> Unit
-) {
-    val displayText = remember(msg.text, msg.fromUser) {
-        if (msg.fromUser) msg.text else SarthiTextSanitizer.sanitizeForDisplay(msg.text)
-    }
-    val align = if (msg.fromUser) Alignment.CenterEnd else Alignment.CenterStart
-    val bg = if (msg.fromUser) {
-        NavinSageDeep
-    } else {
-        if (isDark) Color(0xFF1C2C24) else Color(0xFFFCFBF7)
-    }
-    val fg = if (msg.fromUser) Color.White else if (isDark) Color(0xFFF0F4F1) else BotanicalCharcoalGreen
-    val accentTint = if (isDark) NavinSoftGold else BotanicalDeepForest
-    val bubbleUiFont = botanicalUiFontFamily(isGu)
-    val highlightedAiBody = remember(displayText, msg.matchedMembers, msg.matchedBusinesses, isDark, msg.fromUser) {
-        if (msg.fromUser) {
-            null
-        } else {
-            buildHighlightedAiResponseText(
-                text = displayText,
-                matchedMembers = msg.matchedMembers,
-                matchedBusinesses = msg.matchedBusinesses,
-                isDark = isDark
-            )
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (msg.fromUser) Alignment.End else Alignment.Start
-    ) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = align) {
-            Card(
-                modifier = Modifier.fillMaxWidth(0.94f),
-                shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = if (msg.fromUser) 18.dp else 4.dp,
-                    bottomEnd = if (msg.fromUser) 4.dp else 18.dp
-                ),
-                colors = CardDefaults.cardColors(containerColor = bg),
-                border = if (!msg.fromUser) {
-                    BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.38f))
-                } else {
-                    BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.30f))
-                }
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!msg.fromUser) {
-                            NavinAiBanyanEmblem(
-                                size = 18.dp,
-                                showGoldenLeafAccents = false,
-                                contentDescriptionText = "Navin AI"
-                            )
-                        }
-                        Text(
-                            text = if (msg.fromUser) {
-                                if (isGu) "તમે" else "You"
-                            } else {
-                                "Navin AI"
-                            },
-                            style = TextStyle(
-                                fontFamily = if (!msg.fromUser) MerriweatherSerifFamily else bubbleUiFont,
-                                fontSize = 12.sp,
-                                lineHeight = 15.sp,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = if (msg.fromUser) NavinSoftGold else accentTint
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    if (highlightedAiBody != null) {
-                        Text(
-                            text = highlightedAiBody,
-                            style = TextStyle(
-                                fontFamily = bubbleUiFont,
-                                fontSize = 14.5.sp,
-                                lineHeight = 22.5.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = fg
-                        )
-                    } else {
-                        Text(
-                            text = displayText,
-                            style = TextStyle(
-                                fontFamily = bubbleUiFont,
-                                fontSize = 14.sp,
-                                lineHeight = 21.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = fg
-                        )
-                    }
-                    if (!msg.fromUser) {
-                        if (msg.isDraftMessage) {
-                            SarthiDraftShareBar(
-                                cleanText = displayText,
-                                language = language
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = if (isSpeaking) onStopSpeak else onSpeak,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Listen",
-                                    modifier = Modifier.size(16.dp),
-                                    tint = accentTint
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = if (isSpeaking) {
-                                        if (isGu) "રોકો" else "Stop"
-                                    } else {
-                                        if (isGu) "સાંભળો" else "Listen"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accentTint
-                                )
-                            }
-                            TextButton(
-                                onClick = onSpeak,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    Icons.Filled.Replay,
-                                    contentDescription = "Replay",
-                                    modifier = Modifier.size(15.dp),
-                                    tint = if (isDark) Color(0xFFC5D0C9) else NavinSageMid
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    if (isGu) "ફરી સાંભળો" else "Replay",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isDark) Color(0xFFC5D0C9) else NavinSageMid
-                                )
-                            }
-                            TextButton(
-                                onClick = onShare,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Icon(
-                                    Icons.Filled.Share,
-                                    contentDescription = "Share",
-                                    modifier = Modifier.size(15.dp),
-                                    tint = if (isDark) Color(0xFFC5D0C9) else NavinSageMid
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    if (isGu) "શેર" else "Share",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isDark) Color(0xFFC5D0C9) else NavinSageMid
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Interactive Member / Donor Cards with Call, WhatsApp & Family Tree Teleport
-        if (!msg.fromUser && msg.matchedMembers.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(0.94f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                msg.matchedMembers.forEach { member ->
-                    SarthiMemberResultCard(
-                        member = member,
-                        language = language,
-                        onOpenMember = onOpenMember,
-                        onOpenInTree = onOpenInTree
-                    )
-                }
-            }
-        }
-
-        // Parivar-First Business Cards
-        if (!msg.fromUser && msg.matchedBusinesses.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(0.94f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                msg.matchedBusinesses.forEach { biz ->
-                    SarthiBusinessResultCard(
-                        business = biz,
-                        language = language
-                    )
-                }
-            }
-        }
-
-        // Smart Context-Aware Follow-Up Chips
-        if (!msg.fromUser && msg.followUpChips.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(0.94f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                msg.followUpChips.forEach { chip ->
-                    AssistChip(
-                        onClick = { onFollowUpClick(chip) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (isDark) Color(0xFF1C2C24) else Color(0xFFFCFBF7)
-                        ),
-                        border = BorderStroke(1.dp, NavinAntiqueGold.copy(alpha = 0.4f)),
-                        label = {
-                            Text(
-                                text = chip,
-                                style = TextStyle(
-                                    fontFamily = bubbleUiFont,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = if (isDark) NavinSoftGold else BotanicalDeepForest
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val AI_PHONE_NUMBER_REGEX = Regex(
-    """(?:\+?91[\s\-]?)?[6-9૦-૯][\d૦-૯\s\-]{8,13}[\d૦-૯]"""
-)
-
-private val AI_KEY_LABEL_REGEX = Regex(
-    """(?m)^(?:[•\-*]|\d+\.)?\s*([^:\n]{2,34}:)"""
-)
-
-/**
- * Highlights key member/business names, phone numbers, and structured field labels inside
- * Navin AI responses in Black (900) Deep Forest Green for effortless scannability.
- */
-private fun buildHighlightedAiResponseText(
-    text: String,
-    matchedMembers: List<FamilyMember>,
-    matchedBusinesses: List<FamilyBusiness>,
-    isDark: Boolean
-) = buildAnnotatedString {
-    append(text)
-    val highlightSpan = SpanStyle(
-        fontWeight = FontWeight.Black,
-        color = if (isDark) NavinSoftGold else BotanicalDeepForest
-    )
-
-    // 1. Highlight phone numbers (English & Gujarati digits)
-    AI_PHONE_NUMBER_REGEX.findAll(text).forEach { match ->
-        val digitCount = match.value.count { it.isDigit() || it in '૦'..'૯' }
-        if (digitCount >= 10) {
-            addStyle(highlightSpan, match.range.first, match.range.last + 1)
-        }
-    }
-
-    // 2. Highlight structured line prefixes like "નામ:", "મોબાઈલ:", "Name:", "Phone:"
-    AI_KEY_LABEL_REGEX.findAll(text).forEach { match ->
-        val group = match.groups[1] ?: return@forEach
-        addStyle(highlightSpan, group.range.first, group.range.last + 1)
-    }
-
-    // 3. Highlight matched family member names & business/owner names in Extra-Bold (800)
-    val keyNames = buildSet {
-        matchedMembers.forEach { m ->
-            if (m.fullName.trim().length >= 3) add(m.fullName.trim())
-            if (m.gujaratiName.trim().length >= 3) add(m.gujaratiName.trim())
-        }
-        matchedBusinesses.forEach { b ->
-            if (b.businessName.trim().length >= 3) add(b.businessName.trim())
-            if (b.ownerName.trim().length >= 3) add(b.ownerName.trim())
-        }
-    }
-    keyNames.forEach { name ->
-        var idx = text.indexOf(name, startIndex = 0, ignoreCase = true)
-        while (idx >= 0) {
-            addStyle(highlightSpan, idx, idx + name.length)
-            idx = text.indexOf(name, startIndex = idx + name.length, ignoreCase = true)
-        }
-    }
-}
-

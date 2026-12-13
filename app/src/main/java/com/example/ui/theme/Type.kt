@@ -65,16 +65,36 @@ val TiroDevanagariSanskritFamily = FontFamily(
     Font(R.font.tiro_devanagari_sanskrit, FontWeight.Normal)
 )
 
+@OptIn(ExperimentalTextApi::class)
+val InterFontFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.inter, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.inter, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.inter, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.inter, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+    Font(R.font.inter, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
+)
+
 // Backwards-compatible aliases used throughout the BAGLA PARIVAR app
 val HeritageDisplayFamily: FontFamily = MerriweatherSerifFamily
-val GujaratiSansFamily: FontFamily = HindVadodaraFamily
-val CleanSansFamily: FontFamily = PlusJakartaSansFamily
+val GujaratiSansFamily: FontFamily = NotoSansGujaratiFamily
+val CleanSansFamily: FontFamily = InterFontFamily
+
+// Editorial Navin AI typography pairs:
+// - Major headings, titles & AI section headers: Noto Serif Gujarati
+// - Body, lists, tables & UI labels: Noto Sans Gujarati paired with Inter (for English & numbers)
+val NavinEditorialHeadingFamily: FontFamily = NavinAiGujaratiSerifFamily
+val NavinEditorialGujaratiBodyFamily: FontFamily = NotoSansGujaratiFamily
+val NavinEditorialLatinBodyFamily: FontFamily = InterFontFamily
+
+fun navinEditorialUiFontFamily(isGu: Boolean): FontFamily =
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun botanicalHeadingFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily
 
 fun botanicalUiFontFamily(isGu: Boolean): FontFamily =
-    if (isGu) HindVadodaraFamily else PlusJakartaSansFamily
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun homeHeritageFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else PlusJakartaSansFamily
