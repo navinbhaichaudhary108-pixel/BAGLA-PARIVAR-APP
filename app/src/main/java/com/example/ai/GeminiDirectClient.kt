@@ -28,7 +28,8 @@ data class GeminiInlineAttachment(
 data class GeminiImageResult(
     val text: String,
     val imageBase64: String?,
-    val imageMimeType: String?
+    val imageMimeType: String?,
+    val modelUsed: String = ""
 )
 
 enum class GeminiApiKeySource {
@@ -176,8 +177,61 @@ class GeminiDirectClient(
     }
 
     /**
+     * Silently translates and enhances a Gujarati / Hindi / short user image prompt into a
+     * clear, vivid English visual prompt using `gemini-3.5-flash-lite` (with automatic
+     * fallback to `gemini-2.5-flash-lite`) before calling the image generation/editing model.
+     */
+    suspend fun translateAndEnhanceImagePrompt(
+        apiKey: String,
+        rawPrompt: String,
+        isPhotoEdit: Boolean = false
+    ): String {
+        val cleaned = rawPrompt.trim()
+        if (cleaned.isEmpty()) return cleaned
+        if (!needsEnglishPromptEnhancement(cleaned)) return cleaned
+
+        val translatorSystemPrompt = if (isPhotoEdit) {
+            """
+            You are an expert photo-editing prompt translator.
+            Translate the user's Gujarati, Hindi, Hinglish, or English photo editing request into one clear, natural English editing instruction that preserves the subject's identity and natural quality.
+            Output ONLY the plain English instruction with no quotes, no markdown, and no explanation.
+            """.trimIndent()
+        } else {
+            """
+            You are an expert visual prompt engineer for AI image generation.
+            Translate the user's Gujarati, Hindi, Hinglish, or English request into a single vivid, realistic, culturally tasteful English image generation prompt (1-2 concise sentences) with clear subject, setting, lighting, and high detail.
+            Example: "સિંહ બનાવી આપ" -> "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, warm natural sunlight, sharp focus, ultra-detailed photography"
+            Output ONLY the final plain English prompt with no quotes, no markdown, and no extra commentary.
+            """.trimIndent()
+        }
+
+        val translatorModels = listOf(PROMPT_TRANSLATOR_MODEL, FALLBACK_MODEL)
+        for (translatorModel in translatorModels) {
+            val translated = runCatching {
+                generateContent(
+                    apiKey = apiKey,
+                    modelName = translatorModel,
+                    systemInstruction = translatorSystemPrompt,
+                    prompt = cleaned
+                )
+            }.getOrNull()
+                ?.trim()
+                ?.trim('"', '\'', '`', '*')
+                ?.replace(Regex("\\s+"), " ")
+                .orEmpty()
+
+            if (translated.length >= 6) {
+                return translated
+            }
+        }
+        return cleaned
+    }
+
+    /**
      * Generates a brand-new AI image (Text-to-Image) OR edits an uploaded/captured photo
-     * (Image-to-Image) via Gemini's multimodal IMAGE output endpoint.
+     * (Image-to-Image). Automatically routes `imagen-*` models to the `:predict` endpoint
+     * and Gemini native image models (`gemini-2.5-flash-image`, `gemini-3.1-flash-image-preview`)
+     * to `:generateContent` with `responseModalities: ["IMAGE", "TEXT"]`.
      */
     suspend fun generateOrEditImage(
         apiKey: String,
@@ -185,6 +239,14 @@ class GeminiDirectClient(
         prompt: String,
         inputImage: GeminiInlineAttachment? = null
     ): GeminiImageResult = withContext(Dispatchers.IO) {
+        if (isImagenModel(modelName) && inputImage == null) {
+            return@withContext executeImagenPredict(
+                apiKey = apiKey,
+                modelName = modelName,
+                prompt = prompt
+            )
+        }
+
         val url = "$BASE_URL/models/$modelName:generateContent"
         val parts = JSONArray()
         if (inputImage != null) {
@@ -214,7 +276,7 @@ class GeminiDirectClient(
                 "generationConfig",
                 JSONObject().put(
                     "responseModalities",
-                    JSONArray().put("TEXT").put("IMAGE")
+                    JSONArray().put("IMAGE").put("TEXT")
                 )
             )
         }
@@ -231,7 +293,41 @@ class GeminiDirectClient(
             if (!response.isSuccessful) {
                 throw parseApiError(response.code, rawBody)
             }
-            extractImageAndTextResult(rawBody)
+            extractImageAndTextResult(rawBody, modelName)
+        }
+    }
+
+    private fun executeImagenPredict(
+        apiKey: String,
+        modelName: String,
+        prompt: String
+    ): GeminiImageResult {
+        val url = "$BASE_URL/models/$modelName:predict"
+        val bodyJson = JSONObject().apply {
+            put(
+                "instances",
+                JSONArray().put(
+                    JSONObject().put("prompt", prompt)
+                )
+            )
+            put(
+                "parameters",
+                JSONObject().put("sampleCount", 1)
+            )
+        }
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        return httpClient.newCall(request).execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw parseApiError(response.code, rawBody)
+            }
+            extractImagenPredictResult(rawBody, modelName)
         }
     }
 
@@ -304,20 +400,20 @@ class GeminiDirectClient(
         return sb.toString()
     }
 
-    private fun extractImageAndTextResult(jsonText: String): GeminiImageResult {
+    private fun extractImageAndTextResult(jsonText: String, modelName: String): GeminiImageResult {
         val root = runCatching { JSONObject(jsonText) }.getOrNull()
-            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
         val candidates = root.optJSONArray("candidates")
-            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
         if (candidates.length() == 0) {
-            return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
         }
         val first = candidates.optJSONObject(0)
-            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
         val content = first.optJSONObject("content")
-            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
         val parts = content.optJSONArray("parts")
-            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
 
         val textSb = StringBuilder()
         var imageBase64: String? = null
@@ -341,8 +437,30 @@ class GeminiDirectClient(
         return GeminiImageResult(
             text = textSb.toString().trim(),
             imageBase64 = imageBase64,
-            imageMimeType = imageMimeType
+            imageMimeType = imageMimeType,
+            modelUsed = modelName
         )
+    }
+
+    private fun extractImagenPredictResult(jsonText: String, modelName: String): GeminiImageResult {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull()
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
+        val predictions = root.optJSONArray("predictions")
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
+        for (i in 0 until predictions.length()) {
+            val pred = predictions.optJSONObject(i) ?: continue
+            val b64 = pred.optString("bytesBase64Encoded", "")
+            if (b64.isNotBlank()) {
+                val mime = pred.optString("mimeType", "image/png").ifBlank { "image/png" }
+                return GeminiImageResult(
+                    text = "",
+                    imageBase64 = b64,
+                    imageMimeType = mime,
+                    modelUsed = modelName
+                )
+            }
+        }
+        return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
     }
 
     private fun parseApiError(httpCode: Int, rawBody: String): GeminiApiException {
@@ -350,7 +468,7 @@ class GeminiDirectClient(
             val errObj = JSONObject(rawBody).optJSONObject("error")
             val msg = errObj?.optString("message").orEmpty()
             val status = errObj?.optString("status").orEmpty()
-            Pair(status.ifBlank { null }, msg.ifBlank { rawBody.take(200) })
+            Pair(status.ifBlank { null }, msg.ifBlank { rawBody.take(240) })
         }.getOrNull()
 
         return GeminiApiException(
@@ -363,12 +481,38 @@ class GeminiDirectClient(
     companion object {
         const val PRIMARY_MODEL = "gemini-2.5-flash"
         const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
+        const val PROMPT_TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
 
-        val IMAGE_MODELS = listOf(
+        val IMAGE_GENERATION_MODELS = listOf(
             "gemini-2.5-flash-image",
-            "gemini-2.0-flash-exp-image-generation",
-            "gemini-nano-banana-2.1"
+            "gemini-3.1-flash-image-preview",
+            "imagen-3.0-generate-002"
         )
+
+        val IMAGE_EDIT_MODELS = listOf(
+            "gemini-2.5-flash-image",
+            "gemini-3.1-flash-image-preview"
+        )
+
+        val IMAGE_MODELS = IMAGE_GENERATION_MODELS
+
+        fun isImagenModel(modelName: String): Boolean =
+            modelName.startsWith("imagen-", ignoreCase = true)
+
+        fun needsEnglishPromptEnhancement(rawPrompt: String): Boolean {
+            val trimmed = rawPrompt.trim()
+            if (trimmed.isEmpty()) return false
+            // Gujarati, Devanagari, or any non-ASCII script -> always translate & enhance to English
+            if (trimmed.any { it.code > 127 }) return true
+            val lower = trimmed.lowercase()
+            val romanizedHints = listOf(
+                "banav", "banao", "aap", "kari", "saras", "chitra", "sinh", "mandir",
+                "parivar", "lagna", "kankotri", "diwali", "garba", "krishna", "gaam"
+            )
+            if (romanizedHints.any { it in lower }) return true
+            // Very short raw prompts (1-4 words) benefit from vivid visual prompt expansion
+            return trimmed.split(Regex("\\s+")).size <= 4
+        }
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

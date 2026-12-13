@@ -1308,6 +1308,57 @@ class BaglaDomainUnitTest {
         assertNotNull(waRes)
         assertTrue(waRes!!.cards.firstOrNull() is com.example.ai.AgentCardPayload.WhatsAppDraftCard)
     }
+
+    @Test
+    fun navinAiImagePipeline_modelsPromptTranslationAndDiagnosticsAreAccurate() {
+        assertEquals("gemini-3.5-flash-lite", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
+        assertEquals(
+            listOf(
+                "gemini-2.5-flash-image",
+                "gemini-3.1-flash-image-preview",
+                "imagen-3.0-generate-002"
+            ),
+            com.example.ai.GeminiDirectClient.IMAGE_GENERATION_MODELS
+        )
+        assertEquals(
+            listOf(
+                "gemini-2.5-flash-image",
+                "gemini-3.1-flash-image-preview"
+            ),
+            com.example.ai.GeminiDirectClient.IMAGE_EDIT_MODELS
+        )
+        assertTrue(com.example.ai.GeminiDirectClient.isImagenModel("imagen-3.0-generate-002"))
+        assertFalse(com.example.ai.GeminiDirectClient.isImagenModel("gemini-2.5-flash-image"))
+
+        // Gujarati prompt triggers silent English translation/enhancement via gemini-3.5-flash-lite
+        assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("સિંહ બનાવી આપ"))
+        assertFalse(
+            com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement(
+                "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, high detail"
+            )
+        )
+
+        // Verify accurate image generation error diagnostics instead of generic text-chat rate-limit banner
+        val vm = com.example.viewmodel.SarthiAiViewModel()
+        val billingQuotaErr = com.example.ai.GeminiApiException(
+            httpCode = 429,
+            status = "RESOURCE_EXHAUSTED",
+            message = "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0"
+        )
+        val billingMsg = vm.formatImageGenerationError(billingQuotaErr, AppLanguage.GUJARATI)
+        assertTrue(billingMsg.contains("Free Tier"))
+        assertTrue(billingMsg.contains("બિલિંગ"))
+        assertFalse(billingMsg.contains("વધુ વિનંતીઓ છે"))
+
+        val notFoundErr = com.example.ai.GeminiApiException(
+            httpCode = 404,
+            status = "NOT_FOUND",
+            message = "models/gemini-2.5-flash-image is not found for API version v1beta"
+        )
+        val notFoundMsg = vm.formatImageGenerationError(notFoundErr, AppLanguage.GUJARATI)
+        assertTrue(notFoundMsg.contains("404"))
+        assertFalse(notFoundMsg.contains("વધુ વિનંતીઓ છે"))
+    }
 }
 
 
