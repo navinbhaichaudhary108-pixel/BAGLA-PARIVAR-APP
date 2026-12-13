@@ -23,22 +23,27 @@ import com.example.domain.FamilyLineageEngine
 import com.example.domain.MemberRelationshipNotes
 import com.example.domain.NavinAiAssistMode
 import com.example.domain.NavinAiAttachmentKind
+import com.example.domain.NavinAiFamilyContextHelper
 import com.example.domain.PendingAiAttachment
 import com.example.domain.SarthiTextSanitizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val AI_TAG = "SarthiAiViewModel"
-private const val PRIMARY_TIMEOUT_MS = 45_000L
-private const val FALLBACK_TIMEOUT_MS = 50_000L
+private const val PRIMARY_TIMEOUT_MS = 35_000L
+private const val FALLBACK_TIMEOUT_MS = 40_000L
 private const val IMAGE_TIMEOUT_MS = 75_000L
+private const val MAX_CHAT_HISTORY_MESSAGES = 6
+private val PRIMARY_RETRY_BACKOFF_MS = longArrayOf(1_500L, 3_000L)
 
 data class AiChatMessage(
     val id: String,
@@ -137,6 +142,7 @@ class SarthiAiViewModel(
         """.trimIndent()
 
     private val chatHistory = mutableListOf<GeminiChatTurn>()
+    private val inFlightRequest = AtomicBoolean(false)
 
     private val _uiState = MutableStateFlow(SarthiAiUiState())
     val uiState: StateFlow<SarthiAiUiState> = _uiState.asStateFlow()
@@ -150,35 +156,105 @@ class SarthiAiViewModel(
         return key
     }
 
+    private fun isRateLimitOrOverload(e: Exception): Boolean {
+        if (e is GeminiApiException) {
+            return e.httpCode in setOf(429, 500, 503, 504)
+        }
+        val raw = e.message.orEmpty().lowercase()
+        return "429" in raw || "503" in raw || "resource_exhausted" in raw || "quota" in raw || "overloaded" in raw
+    }
+
     private fun isTransientFailure(e: Exception): Boolean {
         if (e is GeminiApiException) {
             return e.httpCode in setOf(404, 429, 500, 503, 504)
         }
-        return false
+        return isRateLimitOrOverload(e)
     }
 
+    private fun isNetworkOrServiceFailure(e: Exception): Boolean {
+        if (e is TimeoutCancellationException) return true
+        if (isTransientFailure(e)) return true
+        val raw = e.message.orEmpty().lowercase()
+        return "unable to resolve host" in raw ||
+            "network" in raw ||
+            "failed to connect" in raw ||
+            "timeout" in raw ||
+            "socket" in raw
+    }
+
+    private fun trimChatHistory() {
+        if (chatHistory.size > MAX_CHAT_HISTORY_MESSAGES) {
+            chatHistory.subList(0, chatHistory.size - MAX_CHAT_HISTORY_MESSAGES).clear()
+        }
+    }
+
+    /**
+     * Calls the primary model (`gemini-2.5-flash`) with up to 2 automatic retries using
+     * exponential backoff (1.5s, then 3s) on HTTP 429 / 503 / transient overload errors,
+     * then automatically falls back to `gemini-2.5-flash-lite` before surfacing any error.
+     */
     private suspend fun <T> runWithFallback(
+        onAttemptStart: () -> Unit = {},
         block: suspend (modelName: String, apiKey: String) -> T
     ): T {
         val apiKey = requireActiveApiKey()
-        try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) {
-                block(GeminiDirectClient.PRIMARY_MODEL, apiKey)
-            }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) timed out; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientFailure(e)) {
+
+        // 1. Primary model (gemini-2.5-flash) with up to 2 retries (1.5s -> 3.0s)
+        for (attempt in 0..PRIMARY_RETRY_BACKOFF_MS.size) {
+            try {
+                onAttemptStart()
+                return withTimeout(PRIMARY_TIMEOUT_MS) {
+                    block(GeminiDirectClient.PRIMARY_MODEL, apiKey)
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) timed out on attempt ${attempt + 1}", e)
+                if (attempt < PRIMARY_RETRY_BACKOFF_MS.size) {
+                    delay(PRIMARY_RETRY_BACKOFF_MS[attempt])
+                }
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                if (isKeyError(e) || !isTransientFailure(e)) {
+                    throw e
+                }
+                // Model unavailable (404): skip straight to fallback model without waiting
+                if (e is GeminiApiException && e.httpCode == 404) {
+                    Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) returned 404; switching to fallback")
+                    break
+                }
+                Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) transient error on attempt ${attempt + 1}: ${e.message}")
+                if (attempt < PRIMARY_RETRY_BACKOFF_MS.size) {
+                    delay(PRIMARY_RETRY_BACKOFF_MS[attempt])
+                }
             }
-            Log.w(AI_TAG, "Primary model hit transient error (${e.message}); falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) {
-            block(GeminiDirectClient.FALLBACK_MODEL, apiKey)
+
+        // 2. Automatic fallback to high-quota lightweight model (gemini-2.5-flash-lite)
+        var fallbackError: Exception? = null
+        for (fallbackAttempt in 0..1) {
+            try {
+                onAttemptStart()
+                return withTimeout(FALLBACK_TIMEOUT_MS) {
+                    block(GeminiDirectClient.FALLBACK_MODEL, apiKey)
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                fallbackError = e
+                Log.w(AI_TAG, "Fallback model (${GeminiDirectClient.FALLBACK_MODEL}) timed out on attempt ${fallbackAttempt + 1}", e)
+                if (fallbackAttempt == 0) delay(1_500L)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isKeyError(e) || !isRateLimitOrOverload(e)) {
+                    throw e
+                }
+                fallbackError = e
+                Log.w(AI_TAG, "Fallback model (${GeminiDirectClient.FALLBACK_MODEL}) transient error on attempt ${fallbackAttempt + 1}: ${e.message}")
+                if (fallbackAttempt == 0) delay(1_500L)
+            }
         }
+        throw fallbackError ?: IllegalStateException("Navin AI request failed after fallback.")
     }
 
     private suspend fun runImageModelWithFallback(
@@ -206,6 +282,9 @@ class SarthiAiViewModel(
                 if (isKeyError(e)) throw e
                 lastError = e
                 Log.w(AI_TAG, "Image model ($modelName) failed (${e.message}); trying next image model", e)
+                if (isRateLimitOrOverload(e)) {
+                    delay(1_500L)
+                }
             }
         }
         throw lastError ?: IllegalStateException("Image generation unavailable for the current API key.")
@@ -439,129 +518,6 @@ class SarthiAiViewModel(
         return (if (specific.isNotEmpty()) specific else businesses).take(4)
     }
 
-    private fun buildFamilyContext(
-        members: List<FamilyMember>,
-        familyProfiles: List<FamilyProfile>,
-        events: List<FamilyEvent>,
-        businesses: List<FamilyBusiness>,
-        communityRecords: List<CommunityRecord>,
-        language: AppLanguage
-    ): String {
-        val normalized = FamilyLineageEngine.recalculateAll(members)
-        val (todayGu, todayEn) = ContactAndExportHelpers.formatTodayGujaratiAndEnglish()
-        val upcomingCelebrations = FamilyInsightsHelper.upcomingCelebrations(normalized)
-        val todayCelebrations = upcomingCelebrations.filter { it.daysRemaining == 0 }
-        val monthBirthdays = upcomingCelebrations.filter { it.isBirthday && it.daysRemaining in 0..31 }
-        val upcomingPunyatithi = FamilyInsightsHelper.upcomingDeathAnniversaries(normalized).take(10)
-        val incompleteMembers = normalized.filter { m ->
-            m.phone.isBlank() || m.bloodGroup == "UNKNOWN" || m.birthDate.isBlank()
-        }
-
-        val sb = StringBuilder()
-        sb.appendLine("TODAY'S DATE & GUJARATI PANCHANG: $todayGu ($todayEn)")
-        sb.appendLine("Active UI Language: ${if (language == AppLanguage.GUJARATI) "Gujarati" else "English"}")
-        sb.appendLine("TOTAL MEMBERS: ${normalized.size} (Living: ${normalized.count { !it.isDeceased }}, Deceased: ${normalized.count { it.isDeceased }})")
-
-        if (todayCelebrations.isNotEmpty()) {
-            sb.appendLine("TODAY'S BIRTHDAYS / ANNIVERSARIES:")
-            todayCelebrations.forEach { c ->
-                val kind = if (c.isBirthday) "Birthday" else "Wedding Anniversary"
-                sb.appendLine("• ${c.member.displayName(language)} ($kind TODAY)")
-            }
-        }
-        if (monthBirthdays.isNotEmpty()) {
-            sb.appendLine("UPCOMING BIRTHDAYS (NEXT 31 DAYS):")
-            monthBirthdays.take(15).forEach { c ->
-                sb.appendLine("• ${c.member.displayName(language)} | DOB: ${c.member.birthDate} | In ${c.daysRemaining} days")
-            }
-        }
-        if (upcomingPunyatithi.isNotEmpty()) {
-            sb.appendLine("DECEASED ELDERS PUNYATITHI REMINDERS:")
-            upcomingPunyatithi.forEach { d ->
-                sb.appendLine("• સ્વ. ${d.member.displayName(language)} | Death Date: ${d.member.deathDate} | In ${d.daysRemaining} days")
-            }
-        }
-        sb.appendLine("PROFILE COMPLETENESS SUMMARY: ${incompleteMembers.size} members missing phone, blood group, or DOB.")
-        if (incompleteMembers.isNotEmpty()) {
-            sb.appendLine("INCOMPLETE PROFILES SAMPLE: ${incompleteMembers.take(15).joinToString(", ") { it.displayName(language) }}")
-        }
-
-        if (familyProfiles.isNotEmpty()) {
-            sb.appendLine("AUTHORIZED FAMILY PROFILES (${familyProfiles.size}):")
-            familyProfiles.take(15).forEach { fp ->
-                sb.appendLine(
-                    "• Family: ${fp.familyName} (${fp.gujaratiFamilyName}) | Village: ${fp.mainVillage} | Location: ${fp.currentLocation} | History: ${fp.history.take(220)} | Intro: ${fp.introduction.take(150)}"
-                )
-            }
-        }
-
-        sb.appendLine("AUTHORIZED FAMILY MEMBERS (${normalized.size}):")
-        if (normalized.isEmpty()) {
-            sb.appendLine("• No family members added yet.")
-        } else {
-            val byId = normalized.associateBy { it.id }
-            normalized.take(90).forEach { m ->
-                val (_, extRel) = MemberRelationshipNotes.parse(m.contributions)
-                val fatherName = byId[m.fatherId]?.displayName(language) ?: m.fatherName
-                val motherName = byId[m.motherId]?.displayName(language) ?: m.motherName
-                val spouseName = byId[m.spouseId]?.displayName(language) ?: extRel.spouseManualName
-                val elderBro = byId[extRel.elderBrotherId]?.displayName(language) ?: extRel.elderBrotherName
-                val youngerBro = byId[extRel.youngerBrotherId]?.displayName(language) ?: extRel.youngerBrotherName
-                val elderSis = byId[extRel.elderSisterId]?.displayName(language) ?: extRel.elderSisterName
-                val youngerSis = byId[extRel.youngerSisterId]?.displayName(language) ?: extRel.youngerSisterName
-                val age = FamilyInsightsHelper.calculateAge(m.birthDate, m.deathDate)
-                val lifeStatus = if (m.isDeceased) "Deceased (${m.deathDate}, Age at death: ${age ?: "N/A"})" else "Living (Age: ${age ?: "N/A"})"
-                val location = listOf(m.village, m.city, m.currentLocation, m.taluka, m.district, m.state)
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .joinToString(", ")
-                val siblingSummary = listOfNotNull(
-                    elderBro.takeIf { it.isNotBlank() }?.let { "ElderBro:$it" },
-                    youngerBro.takeIf { it.isNotBlank() }?.let { "YoungerBro:$it" },
-                    elderSis.takeIf { it.isNotBlank() }?.let { "ElderSis:$it" },
-                    youngerSis.takeIf { it.isNotBlank() }?.let { "YoungerSis:$it" }
-                ).joinToString(", ")
-                sb.appendLine(
-                    "• Name: ${m.fullName} (${m.gujaratiName}) | Branch: ${m.branchName} | Gen: ${m.generation} | Status: $lifeStatus | " +
-                        "Marital: ${m.maritalStatus} | Blood: ${m.bloodGroup} | Location: $location | Phone: ${m.phone} | WhatsApp: ${m.whatsappNumber} | " +
-                        "Edu: ${m.education} | Profession: ${m.profession} (${m.designation}) | Business: ${m.businessName} | " +
-                        "DOB: ${m.birthDate} | Marriage: ${m.anniversaryDate} | Father: $fatherName | Mother: $motherName | Spouse: $spouseName" +
-                        if (siblingSummary.isNotBlank()) " | Siblings: $siblingSummary" else ""
-                )
-            }
-        }
-
-        if (businesses.isNotEmpty()) {
-            sb.appendLine("FAMILY BUSINESSES (${businesses.size}):")
-            businesses.take(30).forEach { b ->
-                sb.appendLine("• ${b.businessName} [${b.category}] by ${b.ownerName} | City: ${b.city} | Phone: ${b.phone} | Discount: ${b.familyDiscount} | Desc: ${b.description.take(100)}")
-            }
-        }
-
-        val relevantCommunity = communityRecords.filter {
-            it.moduleType in listOf(
-                "HERITAGE_STORY", "PRIDE_VIP", "BAL_GOKUL",
-                "RIDE_SHARE", "MATRIMONIAL", "JOB_CAREER", "FAMILY_SUPPORT"
-            )
-        }
-        if (relevantCommunity.isNotEmpty()) {
-            sb.appendLine("FAMILY HERITAGE, PRIDE, CARPOOL & COMMUNITY (${relevantCommunity.size}):")
-            relevantCommunity.take(35).forEach { r ->
-                sb.appendLine("• [${r.moduleType}/${r.category}] ${r.title} (${r.gujaratiTitle}) | ${r.subtitle} | Loc: ${r.location} | Date: ${r.eventDate} | Contact: ${r.publicContact} | Details: ${r.details.take(200)}")
-            }
-        }
-
-        sb.appendLine("AUTHORIZED FAMILY EVENTS & NOTICES (${events.size}):")
-        if (events.isEmpty()) {
-            sb.appendLine("• No events added yet.")
-        } else {
-            events.take(30).forEach { ev ->
-                sb.appendLine("• [${ev.category}] ${ev.title} (${ev.gujaratiTitle}) | Date: ${ev.eventDate} | Location: ${ev.location} | RSVP Yes:${ev.rsvpYes} | Details: ${ev.description.take(180)}")
-            }
-        }
-        return sb.toString()
-    }
-
     fun sendMessage(
         userText: String,
         members: List<FamilyMember>,
@@ -577,7 +533,7 @@ class SarthiAiViewModel(
         val isGu = language == AppLanguage.GUJARATI
         val rawTrimmed = userText.trim()
         if (rawTrimmed.isEmpty() && attachment == null) return
-        if (_uiState.value.busy) return
+        if (_uiState.value.busy || !inFlightRequest.compareAndSet(false, true)) return
 
         val effectivePrompt = when {
             rawTrimmed.isNotEmpty() -> rawTrimmed
@@ -692,9 +648,7 @@ class SarthiAiViewModel(
 
                     chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
                     chatHistory.add(GeminiChatTurn(role = "model", text = captionText))
-                    if (chatHistory.size > 16) {
-                        chatHistory.subList(0, chatHistory.size - 16).clear()
-                    }
+                    trimChatHistory()
 
                     val aiMsg = AiChatMessage(
                         id = "a_${System.currentTimeMillis()}",
@@ -735,12 +689,14 @@ class SarthiAiViewModel(
                         errorMessage = formatFriendlyError(e, language),
                         needsApiKeySetup = isKeyError(e)
                     )
+                } finally {
+                    inFlightRequest.set(false)
                 }
             }
             return
         }
 
-        // 2. Multimodal Chat (Vision / PDF Reader / Universal AI / Family Database)
+        // 2. Multimodal Chat (Vision / PDF Reader / Universal AI / Optimized Family Context)
         val matchedMembers = findMatchingMembers(effectivePrompt, members)
         val matchedBusinesses = findMatchingBusinesses(effectivePrompt, businesses)
         val inlineAttachments = if (attachment != null) {
@@ -754,9 +710,21 @@ class SarthiAiViewModel(
             emptyList()
         }
 
+        val compactContext = NavinAiFamilyContextHelper.buildCompactFamilyContext(
+            query = effectivePrompt,
+            members = members,
+            familyProfiles = familyProfiles,
+            events = events,
+            businesses = businesses,
+            communityRecords = communityRecords,
+            matchedMembers = matchedMembers,
+            matchedBusinesses = matchedBusinesses,
+            language = language
+        )
+
         val groundedPrompt = buildString {
             appendLine("[AUTHORIZED FAMILY CONTEXT]")
-            appendLine(buildFamilyContext(members, familyProfiles, events, businesses, communityRecords, language))
+            appendLine(compactContext)
             if (attachment != null) {
                 appendLine("[ATTACHED FILE]")
                 appendLine("Type: ${attachment.kind.name} | Name: ${attachment.displayName} | MIME: ${attachment.mimeType}")
@@ -768,15 +736,69 @@ class SarthiAiViewModel(
             append(effectivePrompt)
         }
 
+        val recentHistory = chatHistory.takeLast(MAX_CHAT_HISTORY_MESSAGES)
+
+        fun tryDeliverLocalFamilyFallback(cause: Exception): Boolean {
+            if (attachment != null || isKeyError(cause) || !isNetworkOrServiceFailure(cause)) {
+                return false
+            }
+            val localResult = NavinAiFamilyContextHelper.buildLocalFamilyFallbackReply(
+                query = effectivePrompt,
+                members = members,
+                events = events,
+                businesses = businesses,
+                matchedMembers = matchedMembers,
+                matchedBusinesses = matchedBusinesses,
+                language = language
+            ) ?: return false
+
+            val cleanLocal = SarthiTextSanitizer.normalizeEditorialMarkdown(localResult.markdownText)
+            chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
+            chatHistory.add(GeminiChatTurn(role = "model", text = cleanLocal))
+            trimChatHistory()
+
+            val followUps = SarthiTextSanitizer.buildFollowUpChips(
+                userPrompt = effectivePrompt,
+                replyText = cleanLocal,
+                hasMembers = localResult.matchedMembers.isNotEmpty(),
+                hasBusinesses = localResult.matchedBusinesses.isNotEmpty(),
+                isDraft = false,
+                language = language
+            )
+            val localMsg = AiChatMessage(
+                id = "a_${System.currentTimeMillis()}",
+                fromUser = false,
+                text = cleanLocal,
+                matchedMembers = localResult.matchedMembers,
+                matchedBusinesses = localResult.matchedBusinesses,
+                isDraftMessage = false,
+                followUpChips = followUps,
+                isPdfDocument = isPdfExportableResponse(effectivePrompt, cleanLocal)
+            )
+            _uiState.value = _uiState.value.copy(
+                messages = _uiState.value.messages + localMsg,
+                streamingText = "",
+                busy = false,
+                busyLabel = null,
+                errorMessage = null,
+                needsApiKeySetup = false
+            )
+            return true
+        }
+
         viewModelScope.launch {
             try {
-                val rawReply = runWithFallback { modelName, apiKey ->
+                val rawReply = runWithFallback(
+                    onAttemptStart = {
+                        _uiState.value = _uiState.value.copy(streamingText = "")
+                    }
+                ) { modelName, apiKey ->
                     val accumulated = StringBuilder()
                     geminiClient.streamGenerateContent(
                         apiKey = apiKey,
                         modelName = modelName,
                         systemInstruction = systemPromptText,
-                        history = chatHistory.toList(),
+                        history = recentHistory,
                         userPrompt = groundedPrompt,
                         attachments = inlineAttachments,
                         onChunk = { delta ->
@@ -791,9 +813,8 @@ class SarthiAiViewModel(
                 if (cleanReply.isNotBlank()) {
                     chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
                     chatHistory.add(GeminiChatTurn(role = "model", text = cleanReply))
-                    if (chatHistory.size > 16) {
-                        chatHistory.subList(0, chatHistory.size - 16).clear()
-                    }
+                    trimChatHistory()
+
                     val isDraft = SarthiTextSanitizer.isDraftableMessage(effectivePrompt, cleanReply)
                     val isPdfReady = mode == NavinAiAssistMode.PDF_DOC ||
                         attachment?.kind == NavinAiAttachmentKind.DOCUMENT ||
@@ -837,28 +858,34 @@ class SarthiAiViewModel(
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(AI_TAG, "Sarthi AI timed out after fallback attempt", e)
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    busyLabel = null,
-                    streamingText = "",
-                    errorMessage = if (isGu) {
-                        "જવાબ મળવામાં વધુ સમય લાગ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
-                    } else {
-                        "Request timed out. Please try again."
-                    }
-                )
+                Log.e(AI_TAG, "Sarthi AI timed out after retries & fallback", e)
+                if (!tryDeliverLocalFamilyFallback(e)) {
+                    _uiState.value = _uiState.value.copy(
+                        busy = false,
+                        busyLabel = null,
+                        streamingText = "",
+                        errorMessage = if (isGu) {
+                            "જવાબ મળવામાં વધુ સમય લાગ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
+                        } else {
+                            "Request timed out. Please try again."
+                        }
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(AI_TAG, "Sarthi AI direct Gemini request failed", e)
-                _uiState.value = _uiState.value.copy(
-                    busy = false,
-                    busyLabel = null,
-                    streamingText = "",
-                    errorMessage = formatFriendlyError(e, language),
-                    needsApiKeySetup = isKeyError(e)
-                )
+                Log.e(AI_TAG, "Sarthi AI direct Gemini request failed after retries & fallback", e)
+                if (!tryDeliverLocalFamilyFallback(e)) {
+                    _uiState.value = _uiState.value.copy(
+                        busy = false,
+                        busyLabel = null,
+                        streamingText = "",
+                        errorMessage = formatFriendlyError(e, language),
+                        needsApiKeySetup = isKeyError(e)
+                    )
+                }
+            } finally {
+                inFlightRequest.set(false)
             }
         }
     }
@@ -872,6 +899,7 @@ class SarthiAiViewModel(
         communityRecords: List<CommunityRecord> = emptyList()
     ) {
         val state = _uiState.value
+        if (state.busy || inFlightRequest.get()) return
         val lastPrompt = state.lastUserPrompt ?: return
         sendMessage(
             userText = lastPrompt,
@@ -967,7 +995,7 @@ class SarthiAiViewModel(
             current.savedSessions
         }
         chatHistory.clear()
-        target.messages.takeLast(16).forEach { msg ->
+        target.messages.takeLast(MAX_CHAT_HISTORY_MESSAGES).forEach { msg ->
             chatHistory.add(
                 GeminiChatTurn(
                     role = if (msg.fromUser) "user" else "model",

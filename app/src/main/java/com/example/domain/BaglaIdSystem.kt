@@ -4,18 +4,25 @@ import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 /**
- * Resolution details for Gujarati/English Member + Father first-name initials.
- * Flags missing father's name or ambiguous Gujarati transliteration so Admin can
- * review & confirm the 2-letter initials before permanent Member ID allocation.
+ * Resolution details for Gujarati/English 3-letter Member ID code (`ABC`):
+ *   A = Member First Name initial
+ *   B = Father First Name initial
+ *   C = Surname (અટક) initial
+ *
+ * Flags missing father's name, missing surname, or uncertain Gujarati-to-English spelling
+ * so Admin MUST review & confirm the 3-letter code before permanent Member ID allocation.
  */
 data class InitialsResolution(
     val memberInitial: Char,
     val fatherInitial: Char?,
+    val surnameInitial: Char?,
     val suggestedInitials: String,
     val isFatherNameMissing: Boolean,
+    val isSurnameMissing: Boolean,
     val isSpellingUncertain: Boolean,
     val requiresAdminConfirmation: Boolean,
     val reasonGu: String = "",
@@ -62,6 +69,13 @@ data class IdGenerationHistoryEntry(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+data class YearWiseIdRecord(
+    val year: Int,
+    val memberCount: Int,
+    val lastSerial: Int,
+    val lastGeneratedMemberId: String
+)
+
 data class BaglaIdValidationReport(
     val totalFamiliesRegistered: Int,
     val totalMembersRegistered: Int,
@@ -73,7 +87,8 @@ data class BaglaIdValidationReport(
     val duplicateMemberIds: List<String>,
     val invalidFamilyIds: List<String>,
     val invalidMemberIds: List<String>,
-    val history: List<IdGenerationHistoryEntry>
+    val history: List<IdGenerationHistoryEntry>,
+    val yearWiseRecords: List<YearWiseIdRecord> = emptyList()
 ) {
     val isHealthy: Boolean
         get() = duplicateFamilyIds.isEmpty() &&
@@ -83,31 +98,39 @@ data class BaglaIdValidationReport(
 }
 
 /**
- * BAGLA PARIVAR – Authoritative Family ID (`BF-0001`) & Member ID (`BF-YYYY-NK-0001`) Rules Engine.
+ * BAGLA PARIVAR – FINAL Authoritative Family ID (`BF-0001`) & Member ID (`BPM-YY-ABC-0001`) Rules Engine.
  *
  * Strictly enforces:
- * 1. Family ID format `BF-0001` with a single global monotonic counter (NEVER resets on new year).
- * 2. Member ID format `BF-YYYY-NK-0001` with a single per-year global counter resetting to `0001`
- *    each January 1 (NOT per initials).
- * 3. Gujarati-to-English first-name + father's first-name initials ONLY (never surname), with
- *    missing-father and spelling-uncertainty flags requiring Admin confirmation.
- * 4. Permanent IDs: never altered on rename, father rename, surname/village change, death, or
- *    family transfer; never reused after deletion/inactivation; never overwrites existing valid IDs
- *    (including legacy `B-DDMM-XX-NNN` records).
- * 5. Thread-safe atomic allocation with idempotency keys to guarantee zero duplicate IDs under
- *    concurrent Admin registrations.
+ * 1. Family ID format `BF-0001` with a single global monotonic counter (NEVER resets on new year; no year in Family ID).
+ * 2. Member ID format `BPM-YY-ABC-0001` (e.g., `BPM-26-NKP-0001`, `BPM-26-RMC-0002`, `BPM-27-HBC-0001`):
+ *    - `BPM` = Bagla Parivar Member
+ *    - `YY`  = Last 2 digits of Calendar Year in India Standard Time (`Asia/Kolkata`)
+ *    - `ABC` = 3 uppercase English initials in strict order:
+ *              1. Member First Name initial
+ *              2. Father First Name initial
+ *              3. Surname (અટક) initial
+ *    - `0001` = Single global 4-digit serial number per Calendar Year (resets to `0001` every Jan 1 IST; NOT per 3-letter code).
+ * 3. Missing father name, missing surname, or uncertain Gujarati spelling flags `requiresAdminConfirmation = true`
+ *    so a wrong initial is never auto-generated without Admin confirmation.
+ * 4. Permanent IDs: never altered on rename, father/surname change, village change, death, or family transfer;
+ *    never reused after deletion/inactivation; never overwrites existing valid IDs
+ *    (including legacy `BF-YYYY-XX-NNNN` and `B-DDMM-XX-NNN` records).
+ * 5. Thread-safe atomic allocation with idempotency keys to guarantee zero duplicate IDs under concurrent registrations.
  */
 object BaglaIdSystem {
 
+    val INDIA_TIMEZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
     val FAMILY_ID_REGEX = Regex("^BF-\\d{4,}$")
-    val NEW_MEMBER_ID_REGEX = Regex("^BF-\\d{4}-[A-Z]{2}-\\d{4,}$")
+    val NEW_MEMBER_ID_REGEX = Regex("^BPM-\\d{2}-[A-Z]{3}-\\d{4,}$")
+    val LEGACY_BF_MEMBER_ID_REGEX = Regex("^BF-\\d{4}-[A-Z]{2}-\\d{4,}$")
     val LEGACY_MEMBER_ID_REGEX = Regex("^B-\\d{4}-[A-Z]{2}-\\d{3,}$")
-    val INITIALS_REGEX = Regex("^[A-Z]{2}$")
+    val INITIALS_REGEX = Regex("^[A-Z]{3}$")
 
     private val HONORIFIC_PREFIXES = setOf(
-        "સ્વ.", "સ્વ", "late", "late.", "shri", "shree", "શ્રી", "શ્રીમતી",
+        "સ્વ.", "સ્વ", "late", "late.", "shri", "shree", "શ્રી", "શ્રીમતી", "શ્રી.",
         "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "dr", "dr.", "smt", "smt.",
-        "કુમાર", "કુ.", "કુ"
+        "ડો.", "ડૉ.", "ડો", "ડૉ", "કુમાર", "કુ.", "કુ"
     )
 
     // Gujarati starting character -> standard primary English initial
@@ -115,7 +138,7 @@ object BaglaIdSystem {
         'અ' to 'A', 'આ' to 'A', 'ઇ' to 'I', 'ઈ' to 'I', 'ઉ' to 'U', 'ઊ' to 'U',
         'ઋ' to 'R', 'એ' to 'E', 'ઐ' to 'A', 'ઓ' to 'O', 'ઔ' to 'A', 'ઍ' to 'E', 'ઑ' to 'O',
         'ક' to 'K', 'ખ' to 'K', 'ગ' to 'G', 'ઘ' to 'G', 'ઙ' to 'N',
-        'ચ' to 'C', 'છ' to 'C', 'જ' to 'J', 'ઝ' to 'J', 'ઞ' to 'N',
+        'ચ' to 'C', 'છ' to 'C', 'જ' to 'J', 'ઝ' to 'Z', 'ઞ' to 'N',
         'ટ' to 'T', 'ઠ' to 'T', 'ડ' to 'D', 'ઢ' to 'D', 'ણ' to 'N',
         'ત' to 'T', 'થ' to 'T', 'દ' to 'D', 'ધ' to 'D', 'ન' to 'N',
         'પ' to 'P', 'ફ' to 'F', 'બ' to 'B', 'ભ' to 'B', 'મ' to 'M',
@@ -124,7 +147,7 @@ object BaglaIdSystem {
     )
 
     // Gujarati leading letters whose English first letter commonly varies across families
-    // (e.g., ફ -> F/P, વ -> V/W, જ -> J/Z, ઐ/ઔ -> A/E/O, ઋ -> R/H, ઝ -> Z/J)
+    // (e.g., ફ -> F/P, વ -> V/W, ઝ -> Z/J, ઐ/ઔ -> A/E/O, ઋ -> R/H)
     private val AMBIGUOUS_GUJARATI_LEADING_CHARS = setOf('ફ', 'વ', 'ઝ', 'ઐ', 'ઔ', 'ઋ')
 
     @Volatile
@@ -155,7 +178,21 @@ object BaglaIdSystem {
         return value
     }
 
-    fun currentYear(calendar: Calendar = Calendar.getInstance()): Int = calendar.get(Calendar.YEAR)
+    /**
+     * Authoritative Calendar Year in India Standard Time (`Asia/Kolkata`).
+     */
+    fun currentYear(
+        calendar: Calendar = Calendar.getInstance(INDIA_TIMEZONE)
+    ): Int {
+        calendar.timeZone = INDIA_TIMEZONE
+        return calendar.get(Calendar.YEAR)
+    }
+
+    fun yearForEpochMillis(epochMillis: Long): Int {
+        val cal = Calendar.getInstance(INDIA_TIMEZONE)
+        cal.timeInMillis = epochMillis
+        return cal.get(Calendar.YEAR)
+    }
 
     fun isValidFamilyId(code: String?): Boolean {
         val cleaned = code?.trim().orEmpty()
@@ -167,9 +204,15 @@ object BaglaIdSystem {
         return cleaned.isNotEmpty() && NEW_MEMBER_ID_REGEX.matches(cleaned)
     }
 
+    fun isLegacyBfMemberId(code: String?): Boolean {
+        val cleaned = code?.trim().orEmpty()
+        return cleaned.isNotEmpty() && LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)
+    }
+
     fun isLegacyMemberId(code: String?): Boolean {
         val cleaned = code?.trim().orEmpty()
-        return cleaned.isNotEmpty() && LEGACY_MEMBER_ID_REGEX.matches(cleaned)
+        return cleaned.isNotEmpty() &&
+            (LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned) || LEGACY_MEMBER_ID_REGEX.matches(cleaned))
     }
 
     fun isValidMemberId(code: String?): Boolean = isNewMemberId(code) || isLegacyMemberId(code)
@@ -179,14 +222,18 @@ object BaglaIdSystem {
         return String.format(Locale.US, "BF-%04d", safe)
     }
 
+    /**
+     * Formats a permanent Member ID in final `BPM-YY-ABC-0001` format.
+     */
     fun formatMemberId(year: Int, initials: String, serial: Int): String {
-        val safeYear = year.coerceIn(1900, 9999)
+        val safeYear = year.coerceIn(2000, 9999)
+        val yy = safeYear % 100
         val cleanInitials = initials.trim().uppercase(Locale.US)
         require(INITIALS_REGEX.matches(cleanInitials)) {
-            "Member initials must be exactly 2 uppercase English letters (A-Z)"
+            "Member initials must be exactly 3 uppercase English letters (A-Z)"
         }
         val safeSerial = serial.coerceAtLeast(1)
-        return String.format(Locale.US, "BF-%04d-%s-%04d", safeYear, cleanInitials, safeSerial)
+        return String.format(Locale.US, "BPM-%02d-%s-%04d", yy, cleanInitials, safeSerial)
     }
 
     fun extractFamilySerial(code: String?): Int? {
@@ -194,10 +241,29 @@ object BaglaIdSystem {
         return code!!.trim().substringAfter("BF-").toIntOrNull()
     }
 
+    /**
+     * Extracts 4-digit calendar year from both final `BPM-26-NKP-0001` (-> `2026`)
+     * and preserved legacy `BF-2026-NK-0001` (-> `2026`). Returns null for `B-DDMM-XX-NNN`.
+     */
     fun extractMemberYear(code: String?): Int? {
-        if (!isNewMemberId(code)) return null
-        val parts = code!!.trim().split('-')
-        return parts.getOrNull(1)?.toIntOrNull()
+        val cleaned = code?.trim().orEmpty()
+        if (NEW_MEMBER_ID_REGEX.matches(cleaned)) {
+            val yy = cleaned.split('-').getOrNull(1)?.toIntOrNull() ?: return null
+            return 2000 + yy
+        }
+        if (LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)) {
+            return cleaned.split('-').getOrNull(1)?.toIntOrNull()
+        }
+        return null
+    }
+
+    fun extractMemberInitials(code: String?): String {
+        val cleaned = code?.trim().orEmpty()
+        return if (NEW_MEMBER_ID_REGEX.matches(cleaned) || LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)) {
+            cleaned.split('-').getOrNull(2).orEmpty()
+        } else {
+            ""
+        }
     }
 
     fun extractMemberSerial(code: String?): Int? {
@@ -206,102 +272,190 @@ object BaglaIdSystem {
     }
 
     /**
-     * Extracts ONLY the first name token from a full name (skipping honorifics like સ્વ., શ્રી, Late, Dr.).
-     * Never uses middle name or surname.
+     * Splits a full name into clean tokens while skipping leading honorifics (સ્વ., શ્રી, Late, Dr., etc.).
      */
-    fun extractFirstNameToken(rawName: String?): String {
+    fun tokenizeName(rawName: String?): List<String> {
         val raw = rawName?.trim().orEmpty()
-        if (raw.isBlank()) return ""
+        if (raw.isBlank()) return emptyList()
         val tokens = raw
             .replace("સ્વ.", " ")
             .replace("Late.", " ", ignoreCase = true)
-            .split(Regex("[\\s,]+"))
+            .split(Regex("[\\s,()\\[\\]]+"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-        return tokens.firstOrNull { token ->
-            token.lowercase(Locale.US) !in HONORIFIC_PREFIXES
-        } ?: tokens.firstOrNull().orEmpty()
+        val dropCount = tokens.takeWhile { it.lowercase(Locale.US) in HONORIFIC_PREFIXES }.size
+        val remaining = tokens.drop(dropCount)
+        return remaining.ifEmpty { tokens }
     }
 
     /**
-     * Extracts the single uppercase English initial from a first-name token, reporting whether
-     * spelling may be ambiguous when derived purely from Gujarati script.
+     * Extracts ONLY the first name token from a full name (skipping honorifics).
      */
-    fun extractSingleFirstInitial(
-        englishName: String?,
-        gujaratiName: String?
+    fun extractFirstNameToken(rawName: String?): String = tokenizeName(rawName).firstOrNull().orEmpty()
+
+    private fun stripPersonSuffix(token: String): String {
+        val lower = token.trim().lowercase(Locale.US)
+        val suffixes = listOf("ભાઈ", "બેન", "જી", "કુમાર", "કુમારી", "bhai", "ben", "ji", "kumar", "kumari")
+        for (s in suffixes) {
+            if (lower.endsWith(s) && lower.length > s.length) {
+                return lower.removeSuffix(s)
+            }
+        }
+        return lower
+    }
+
+    private fun tokensLookSamePerson(a: String?, b: String?): Boolean {
+        val left = a?.trim().orEmpty()
+        val right = b?.trim().orEmpty()
+        if (left.isEmpty() || right.isEmpty()) return false
+        return stripPersonSuffix(left) == stripPersonSuffix(right)
+    }
+
+    /**
+     * Extracts the single uppercase English initial from a single name token (first name or surname),
+     * reporting whether Gujarati spelling may be ambiguous when no English token is provided.
+     */
+    fun extractSingleTokenInitial(
+        englishToken: String?,
+        gujaratiToken: String?
     ): Pair<Char?, Boolean> {
-        val engFirst = extractFirstNameToken(englishName)
-        val engLetter = engFirst.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }
+        val engClean = englishToken?.trim().orEmpty()
+        val engLetter = engClean.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }
         if (engLetter != null) {
             return engLetter.uppercaseChar() to false
         }
 
-        val guFirst = extractFirstNameToken(gujaratiName)
-        if (guFirst.isBlank()) return null to false
+        val guClean = gujaratiToken?.trim().orEmpty()
+        if (guClean.isBlank()) return null to false
 
-        // Check special conjuncts ક્ષ -> K (uncertain K/X) and જ્ઞ -> G (uncertain G/J)
-        if (guFirst.length >= 3 && guFirst[0] == 'ક' && guFirst[1] == '્' && guFirst[2] == 'ષ') {
+        // Special Gujarati conjuncts: ક્ષ -> K (uncertain K/X), જ્ઞ -> G (uncertain G/J)
+        if (guClean.length >= 3 && guClean[0] == 'ક' && guClean[1] == '્' && guClean[2] == 'ષ') {
             return 'K' to true
         }
-        if (guFirst.length >= 3 && guFirst[0] == 'જ' && guFirst[1] == '્' && guFirst[2] == 'ઞ') {
+        if (guClean.length >= 3 && guClean[0] == 'જ' && guClean[1] == '્' && guClean[2] == 'ઞ') {
             return 'G' to true
         }
 
-        val firstGuChar = guFirst.firstOrNull { it in GUJARATI_INITIAL_MAP }
+        val firstGuChar = guClean.firstOrNull { it in GUJARATI_INITIAL_MAP }
         if (firstGuChar != null) {
             val mapped = GUJARATI_INITIAL_MAP.getValue(firstGuChar)
             val uncertain = firstGuChar in AMBIGUOUS_GUJARATI_LEADING_CHARS
             return mapped to uncertain
         }
 
-        val transliterated = GujaratiTransliterator.transliterateToEnglish(guFirst)
+        val transliterated = GujaratiTransliterator.transliterateToEnglish(guClean)
         val fallbackLetter = transliterated.firstOrNull { it in 'A'..'Z' || it in 'a'..'z' }?.uppercaseChar()
         return fallbackLetter to true
     }
 
     /**
-     * Resolves Member + Father first-name English initials (`NK`, `RM`, `KN`, `HB`) using ONLY
-     * the member's first name and father's first name (never surname).
+     * Extracts the single uppercase English initial from a full name's first-name token.
+     */
+    fun extractSingleFirstInitial(
+        englishName: String?,
+        gujaratiName: String?
+    ): Pair<Char?, Boolean> = extractSingleTokenInitial(
+        englishToken = extractFirstNameToken(englishName),
+        gujaratiToken = extractFirstNameToken(gujaratiName)
+    )
+
+    /**
+     * Resolves the 3-letter Member ID code (`ABC`) in strict order:
+     *   1. Member First Name initial (`A`)
+     *   2. Father First Name initial (`B`)
+     *   3. Surname / અટક initial (`C`)
      *
-     * If father's name is missing OR Gujarati spelling is uncertain, sets `requiresAdminConfirmation = true`
-     * so Admin is prompted to confirm/edit the 2-letter initials before assigning a permanent Member ID.
+     * Examples:
+     *   - `નવીન કાના પટેલ` -> `NKP`
+     *   - `રમેશ મહેશ ચૌધરી` -> `RMC`
+     *   - `કિરણ નાથા પરમાર` -> `KNP`
+     *
+     * If father's name is missing, surname is missing, OR Gujarati-to-English initial is uncertain,
+     * sets `requiresAdminConfirmation = true` so Admin MUST review/confirm the 3-letter code before
+     * permanent Member ID allocation.
      */
     fun resolveMemberAndFatherInitials(
         memberEnglishName: String?,
         memberGujaratiName: String?,
         fatherEnglishName: String?,
-        fatherGujaratiName: String?
+        fatherGujaratiName: String?,
+        surnameEnglish: String? = null,
+        surnameGujarati: String? = null
     ): InitialsResolution {
-        val (mInitialRaw, mUncertain) = extractSingleFirstInitial(memberEnglishName, memberGujaratiName)
-        val (fInitialRaw, fUncertain) = extractSingleFirstInitial(fatherEnglishName, fatherGujaratiName)
+        val memEnTokens = tokenizeName(memberEnglishName)
+        val memGuTokens = tokenizeName(memberGujaratiName)
+        val fatEnTokens = tokenizeName(fatherEnglishName)
+        val fatGuTokens = tokenizeName(fatherGujaratiName)
+
+        // 1. Member First Name initial (A)
+        val (mInitialRaw, mUncertain) = extractSingleTokenInitial(
+            englishToken = memEnTokens.firstOrNull(),
+            gujaratiToken = memGuTokens.firstOrNull()
+        )
+
+        // 2. Father First Name initial (B)
+        val fatherEnToken = fatEnTokens.firstOrNull()
+            ?: if (memEnTokens.size >= 3) memEnTokens[1] else null
+        val fatherGuToken = fatGuTokens.firstOrNull()
+            ?: if (memGuTokens.size >= 3) memGuTokens[1] else null
+        val (fInitialRaw, fUncertain) = extractSingleTokenInitial(
+            englishToken = fatherEnToken,
+            gujaratiToken = fatherGuToken
+        )
+
+        // 3. Surname / અટક initial (C)
+        val resolvedSurnameEn = extractFirstNameToken(surnameEnglish).takeIf { it.isNotBlank() }
+            ?: when {
+                memEnTokens.size >= 3 -> memEnTokens.last()
+                memEnTokens.size == 2 && !tokensLookSamePerson(memEnTokens[1], fatherEnToken) -> memEnTokens[1]
+                fatEnTokens.size >= 2 -> fatEnTokens.last()
+                else -> null
+            }
+        val resolvedSurnameGu = extractFirstNameToken(surnameGujarati).takeIf { it.isNotBlank() }
+            ?: when {
+                memGuTokens.size >= 3 -> memGuTokens.last()
+                memGuTokens.size == 2 && !tokensLookSamePerson(memGuTokens[1], fatherGuToken) -> memGuTokens[1]
+                fatGuTokens.size >= 2 -> fatGuTokens.last()
+                else -> null
+            }
+        val (sInitialRaw, sUncertain) = extractSingleTokenInitial(
+            englishToken = resolvedSurnameEn,
+            gujaratiToken = resolvedSurnameGu
+        )
 
         val memberMissing = mInitialRaw == null
         val fatherMissing = fInitialRaw == null
+        val surnameMissing = sInitialRaw == null
         val mChar = mInitialRaw ?: 'X'
         val fChar = fInitialRaw
-        val suggested = if (fChar != null) "$mChar$fChar" else "${mChar}X"
-        val uncertain = memberMissing || mUncertain || fUncertain
-        val requiresConfirmation = fatherMissing || uncertain
+        val sChar = sInitialRaw
+        val suggested = "${mChar}${fChar ?: 'X'}${sChar ?: 'X'}"
+        val uncertain = memberMissing || mUncertain || fUncertain || sUncertain
+        val requiresConfirmation = memberMissing || fatherMissing || surnameMissing || uncertain
 
         val (reasonGu, reasonEn) = when {
-            fatherMissing && uncertain ->
-                "પિતાનું નામ ઉપલબ્ધ નથી અને અંગ્રેજી અક્ષરની ખાતરી જરૂરી છે — કૃપા કરીને 2 અક્ષરના Initials ચકાસો." to
-                    "Father's name is unavailable and English initial needs verification — please confirm 2-letter initials."
+            fatherMissing && surnameMissing ->
+                "પિતાનું નામ અને અટક (Surname) ઉપલબ્ધ નથી — ખોટો અક્ષર ન બને તે માટે Admin દ્વારા 3 અક્ષરનો કોડ (${suggested}) ચકાસી ખાતરી કરવી જરૂરી છે." to
+                    "Father's name and surname are missing — Admin must confirm the 3-letter code ($suggested) before generating Member ID."
             fatherMissing ->
-                "પિતાનું નામ ઉપલબ્ધ નથી — કાયમી Member ID બનાવતા પહેલા Admin દ્વારા Initials ની ખાતરી જરૂરી છે." to
-                    "Father's name is unavailable — Admin must confirm the 2-letter initials before assigning a permanent Member ID."
+                "પિતાનું નામ ઉપલબ્ધ નથી — કાયમી Member ID બનાવતા પહેલા Admin દ્વારા 3 અક્ષરનો કોડ (${suggested}) ચકાસી ખાતરી કરવી જરૂરી છે." to
+                    "Father's name is missing — Admin must confirm the 3-letter code ($suggested) before generating Member ID."
+            surnameMissing ->
+                "અટક (Surname) ઉપલબ્ધ નથી — કાયમી Member ID બનાવતા પહેલા Admin દ્વારા 3 અક્ષરનો કોડ (${suggested}) ચકાસી ખાતરી કરવી જરૂરી છે." to
+                    "Surname is missing — Admin must confirm the 3-letter code ($suggested) before generating Member ID."
             uncertain ->
-                "ગુજરાતી નામના અંગ્રેજી Initials (${suggested}) ની ખાતરી કરો અથવા જરૂર મુજબ સુધારો." to
-                    "Please verify or edit the suggested English initials ($suggested) before assigning a permanent Member ID."
+                "ગુજરાતી નામ પરથી બનેલ 3 અક્ષરના કોડ (${suggested}) ના અંગ્રેજી સ્પેલિંગની Admin દ્વારા ખાતરી કરો અથવા સુધારો." to
+                    "Please confirm or edit the 3-letter English code ($suggested) derived from Gujarati spelling before generating Member ID."
             else -> "" to ""
         }
 
         return InitialsResolution(
             memberInitial = mChar,
             fatherInitial = fChar,
+            surnameInitial = sChar,
             suggestedInitials = suggested,
             isFatherNameMissing = fatherMissing,
+            isSurnameMissing = surnameMissing,
             isSpellingUncertain = uncertain,
             requiresAdminConfirmation = requiresConfirmation,
             reasonGu = reasonGu,
@@ -350,7 +504,8 @@ object BaglaIdSystem {
     }
 
     /**
-     * Audits current families & members for duplicates, format validity, and Admin dashboard metrics.
+     * Audits current families & members for duplicates, format validity, year-wise records,
+     * and Admin dashboard metrics.
      */
     fun buildValidationReport(
         families: List<FamilyProfile>,
@@ -366,9 +521,44 @@ object BaglaIdSystem {
         val duplicateMembers = memberCodes.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.sorted()
         val invalidMembers = memberCodes.filterNot { isValidMemberId(it) }.distinct().sorted()
 
-        val currentYearMembers = members.count { m ->
-            extractMemberYear(m.memberCode) == year
+        val yearMap = mutableMapOf<Int, MutableList<Pair<Int, String>>>()
+        members.forEach { m ->
+            val code = m.memberCode.trim()
+            val yr = extractMemberYear(code)
+            val serial = extractMemberSerial(code) ?: 0
+            if (yr != null) {
+                yearMap.getOrPut(yr) { mutableListOf() }.add(serial to code)
+            }
         }
+        // Also ensure years appearing in history are represented
+        history.filter { it.type == IdRecordType.MEMBER && it.year != null }.forEach { h ->
+            val yr = h.year!!
+            if (yr !in yearMap) {
+                yearMap[yr] = mutableListOf()
+            }
+        }
+
+        val yearWiseRecords = yearMap.entries
+            .sortedByDescending { it.key }
+            .map { (yr, list) ->
+                val maxEntry = list.maxByOrNull { it.first }
+                val histLast = history.firstOrNull { it.type == IdRecordType.MEMBER && it.year == yr }?.allocatedId.orEmpty()
+                val histSerial = extractMemberSerial(histLast) ?: 0
+                val lastSerial = maxOf(maxEntry?.first ?: 0, histSerial)
+                val lastId = when {
+                    maxEntry != null && maxEntry.first >= histSerial -> maxEntry.second
+                    histLast.isNotBlank() -> histLast
+                    else -> maxEntry?.second.orEmpty()
+                }
+                YearWiseIdRecord(
+                    year = yr,
+                    memberCount = list.size,
+                    lastSerial = lastSerial,
+                    lastGeneratedMemberId = lastId
+                )
+            }
+
+        val currentYearMembers = yearMap[year]?.size ?: 0
 
         val lastFamilyId = familyCodes
             .filter { isValidFamilyId(it) }
@@ -376,7 +566,7 @@ object BaglaIdSystem {
             ?: history.firstOrNull { it.type == IdRecordType.FAMILY }?.allocatedId.orEmpty()
 
         val lastMemberId = memberCodes
-            .filter { isNewMemberId(it) }
+            .filter { extractMemberYear(it) != null }
             .maxWithOrNull(
                 compareBy<String>(
                     { extractMemberYear(it) ?: 0 },
@@ -396,7 +586,8 @@ object BaglaIdSystem {
             duplicateMemberIds = duplicateMembers,
             invalidFamilyIds = invalidFamilies,
             invalidMemberIds = invalidMembers,
-            history = history.sortedByDescending { it.createdAtMillis }
+            history = history.sortedByDescending { it.createdAtMillis },
+            yearWiseRecords = yearWiseRecords
         )
     }
 }
@@ -404,12 +595,12 @@ object BaglaIdSystem {
 /**
  * Thread-safe, atomic, idempotent ID allocation registry mirroring the server-side
  * Firestore transactions (`id_counters`, `id_registry_families`, `id_registry_members`,
- * `id_idempotency_keys`, `id_generation_history`).
+ * `id_registry_member_serials`, `id_idempotency_keys`, `id_generation_history`).
  *
  * Used both as:
  * - Deterministic local/offline authoritative registry (synchronized lock, zero duplicates,
- *   permanent deleted-ID reservation), and
- * - Test harness for all 12 Family/Member ID specification test cases including concurrency.
+ *   permanent deleted-ID & serial reservation), and
+ * - Test harness for all 12 Final Family/Member ID specification test cases including concurrency.
  */
 class BaglaIdRegistryEngine {
 
@@ -420,6 +611,7 @@ class BaglaIdRegistryEngine {
 
     private val familyRegistry = LinkedHashMap<String, FamilyIdRegistryEntry>()
     private val memberRegistry = LinkedHashMap<String, MemberIdRegistryEntry>()
+    private val reservedMemberYearSerials = mutableSetOf<String>()
 
     private val familyIdByDocId = mutableMapOf<String, String>()
     private val memberIdByDocId = mutableMapOf<String, String>()
@@ -427,10 +619,13 @@ class BaglaIdRegistryEngine {
     private val idempotencyCache = mutableMapOf<String, String>()
     private val historyLog = mutableListOf<IdGenerationHistoryEntry>()
 
+    private fun serialKey(year: Int, serial: Int): String =
+        String.format(Locale.US, "%04d_%04d", year, serial)
+
     /**
      * Seeds existing families and members into the registry WITHOUT modifying or overwriting
-     * any existing Family ID (`BF-0001`) or Member ID (`BF-YYYY-XX-NNNN` or legacy `B-DDMM-XX-NNN`),
-     * advancing counters strictly above the highest existing serials.
+     * any existing Family ID (`BF-0001`) or Member ID (`BPM-YY-ABC-NNNN`, legacy `BF-YYYY-XX-NNNN`,
+     * or legacy `B-DDMM-XX-NNN`), advancing counters strictly above the highest existing serials.
      */
     fun seedFromExisting(
         families: List<FamilyProfile>,
@@ -461,6 +656,7 @@ class BaglaIdRegistryEngine {
                 if (yr != null) {
                     val currentMax = yearlyMemberCounters[yr] ?: 0
                     if (serial > currentMax) yearlyMemberCounters[yr] = serial
+                    if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial))
                 }
                 if (code !in memberRegistry) {
                     memberRegistry[code] = MemberIdRegistryEntry(
@@ -468,7 +664,7 @@ class BaglaIdRegistryEngine {
                         memberDocId = m.id,
                         familyIdCode = m.familyCode,
                         year = yr ?: 0,
-                        initials = if (BaglaIdSystem.isNewMemberId(code)) code.split('-')[2] else "",
+                        initials = BaglaIdSystem.extractMemberInitials(code),
                         serial = serial,
                         status = IdRegistryStatus.ACTIVE
                     )
@@ -564,12 +760,14 @@ class BaglaIdRegistryEngine {
     }
 
     /**
-     * Atomically allocates the next permanent per-year global Member ID (`BF-YYYY-NK-0001`).
-     * - Resets serial to `0001` automatically every Jan 1 for each new `registrationYear`.
-     * - Uses a single global counter per year (NOT per initials).
-     * - Preserves any already-assigned permanent Member ID (new `BF-...` or legacy `B-...`).
-     * - Never reuses deleted/inactive Member IDs.
+     * Atomically allocates the next permanent per-year global Member ID (`BPM-YY-ABC-0001`).
+     * - Resets serial to `0001` automatically every Jan 1 IST for each new `registrationYear`.
+     * - Uses a single global counter per year (NOT per 3-letter code).
+     * - Preserves any already-assigned permanent Member ID (`BPM-...`, legacy `BF-...`, or legacy `B-...`).
+     * - Never reuses deleted/inactive Member IDs or serial numbers.
      * - Idempotent on `requestId`.
+     * - When `enforceAdminConfirmation = true`, refuses to auto-generate if father name/surname is missing
+     *   or spelling is uncertain without an explicitly confirmed 3-letter `confirmedInitials`.
      */
     fun allocateMemberId(
         member: FamilyMember,
@@ -578,7 +776,8 @@ class BaglaIdRegistryEngine {
         confirmedInitials: String? = null,
         requestId: String = "mem_${UUID.randomUUID()}",
         actorUid: String = "",
-        actorName: String = ""
+        actorName: String = "",
+        enforceAdminConfirmation: Boolean = false
     ): String = synchronized(lock) {
         val cleanReqId = requestId.trim()
         if (cleanReqId.isNotEmpty()) {
@@ -605,17 +804,28 @@ class BaglaIdRegistryEngine {
                 }
         }
 
-        val resolvedInitials = confirmedInitials?.trim()?.uppercase(Locale.US)
+        val cleanConfirmed = confirmedInitials?.trim()?.uppercase(Locale.US)
             ?.takeIf { BaglaIdSystem.INITIALS_REGEX.matches(it) }
-            ?: BaglaIdSystem.resolveMemberAndFatherInitials(member, allMembers).suggestedInitials
+        val resolution = BaglaIdSystem.resolveMemberAndFatherInitials(member, allMembers)
+        if (enforceAdminConfirmation && resolution.requiresAdminConfirmation && cleanConfirmed == null) {
+            throw IllegalStateException(
+                resolution.reasonEn.ifBlank {
+                    "Admin confirmation of the 3-letter Member+Father+Surname code (ABC) is required."
+                }
+            )
+        }
+        val resolvedInitials = cleanConfirmed ?: resolution.suggestedInitials
 
         var nextSerial = (yearlyMemberCounters[registrationYear] ?: 0) + 1
         var candidate = BaglaIdSystem.formatMemberId(registrationYear, resolvedInitials, nextSerial)
-        while (candidate in memberRegistry) {
+        var sKey = serialKey(registrationYear, nextSerial)
+        while (candidate in memberRegistry || sKey in reservedMemberYearSerials) {
             nextSerial += 1
             candidate = BaglaIdSystem.formatMemberId(registrationYear, resolvedInitials, nextSerial)
+            sKey = serialKey(registrationYear, nextSerial)
         }
         yearlyMemberCounters[registrationYear] = nextSerial
+        reservedMemberYearSerials.add(sKey)
 
         val now = System.currentTimeMillis()
         memberRegistry[candidate] = MemberIdRegistryEntry(
@@ -679,19 +889,23 @@ class BaglaIdRegistryEngine {
         val entry = memberRegistry[code]
         if (entry != null) {
             memberRegistry[code] = entry.copy(status = IdRegistryStatus.DELETED)
+            if (entry.year > 0 && entry.serial > 0) {
+                reservedMemberYearSerials.add(serialKey(entry.year, entry.serial))
+            }
         } else if (BaglaIdSystem.isValidMemberId(code)) {
             val yr = BaglaIdSystem.extractMemberYear(code)
             val serial = BaglaIdSystem.extractMemberSerial(code) ?: 0
             if (yr != null) {
                 val cur = yearlyMemberCounters[yr] ?: 0
                 if (serial > cur) yearlyMemberCounters[yr] = serial
+                if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial))
             }
             memberRegistry[code] = MemberIdRegistryEntry(
                 memberIdCode = code,
                 memberDocId = "",
                 familyIdCode = "",
                 year = yr ?: 0,
-                initials = if (BaglaIdSystem.isNewMemberId(code)) code.split('-')[2] else "",
+                initials = BaglaIdSystem.extractMemberInitials(code),
                 serial = serial,
                 status = IdRegistryStatus.DELETED
             )
@@ -699,8 +913,8 @@ class BaglaIdRegistryEngine {
     }
 
     /**
-     * Updates a member's profile (rename, death date, family transfer, etc.) while guaranteeing
-     * their permanent Member ID NEVER changes.
+     * Updates a member's profile (rename, father/surname change, death date, family transfer, etc.)
+     * while guaranteeing their permanent Member ID NEVER changes.
      */
     fun preserveMemberIdOnUpdate(
         existingMember: FamilyMember,
@@ -728,7 +942,7 @@ class BaglaIdRegistryEngine {
     fun isMemberIdAllocated(code: String): Boolean = synchronized(lock) { code.trim() in memberRegistry }
 
     /**
-     * Records a Family ID allocated authoritatively by a Cloud Function so local counters,
+     * Records a Family ID allocated via Firestore atomic transaction so local counters,
      * reservations, and Admin history stay immediately synchronized.
      */
     fun recordExternalFamilyAllocation(
@@ -772,7 +986,7 @@ class BaglaIdRegistryEngine {
     }
 
     /**
-     * Records a Member ID allocated authoritatively by a Cloud Function so local counters,
+     * Records a Member ID allocated via Firestore atomic transaction so local counters,
      * reservations, and Admin history stay immediately synchronized.
      */
     fun recordExternalMemberAllocation(
@@ -790,6 +1004,7 @@ class BaglaIdRegistryEngine {
         if (yr != null) {
             val cur = yearlyMemberCounters[yr] ?: 0
             if (serial > cur) yearlyMemberCounters[yr] = serial
+            if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial))
         }
         val isNew = code !in memberRegistry
         val now = System.currentTimeMillis()
@@ -798,7 +1013,7 @@ class BaglaIdRegistryEngine {
             memberDocId = memberDocId,
             familyIdCode = familyIdCode,
             year = yr ?: 0,
-            initials = if (BaglaIdSystem.isNewMemberId(code)) code.split('-')[2] else "",
+            initials = BaglaIdSystem.extractMemberInitials(code),
             serial = serial,
             status = IdRegistryStatus.ACTIVE,
             createdBy = actorUid,
@@ -930,4 +1145,3 @@ class BaglaIdRegistryEngine {
         }
     }
 }
-

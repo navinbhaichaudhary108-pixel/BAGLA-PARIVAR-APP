@@ -76,7 +76,7 @@
         "memberRole": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "BRANCH_ADMIN", "FAMILY_MEMBER", "GUEST", "READ_ONLY_MEMBER"] },
         "hideSensitiveDates": { "type": "boolean" },
         "approvalStatus": { "type": "string", "enum": ["APPROVED", "PENDING", "ARCHIVED", "CORRECTION_REQUESTED", "REJECTED"] },
-        "memberCode": { "type": "string", "description": "Permanent Member ID (BF-YYYY-NK-0001 or preserved legacy B-DDMM-XX-NNN)" },
+        "memberCode": { "type": "string", "description": "Permanent Member ID (BPM-YY-ABC-0001 or preserved legacy BF-YYYY-XX-NNNN / B-DDMM-XX-NNN)" },
         "familyCode": { "type": "string", "description": "Permanent Family ID (BF-0001)" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -385,7 +385,7 @@
     },
     "MemberIdRegistry": {
       "title": "MemberIdRegistry",
-      "description": "Permanent immutable registry of allocated Member IDs (BF-YYYY-NK-0001) preventing reuse or duplication.",
+      "description": "Permanent immutable registry of allocated Member IDs (BPM-YY-ABC-0001) preventing reuse or duplication.",
       "type": "object",
       "properties": {
         "memberIdCode": { "type": "string" },

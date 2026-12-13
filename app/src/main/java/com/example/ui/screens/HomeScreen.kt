@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -77,8 +79,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -110,6 +117,7 @@ import com.example.ui.components.MapPinIcon
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.DeepMaroon
+import com.example.ui.theme.HindVadodaraFamily
 import com.example.ui.theme.HomeActionGreen
 import com.example.ui.theme.HomeActionRed
 import com.example.ui.theme.HomeCardBorder
@@ -118,15 +126,18 @@ import com.example.ui.theme.HomeCreamBackground
 import com.example.ui.theme.HomeHeroGoldTitle
 import com.example.ui.theme.HomeMutedGray
 import com.example.ui.theme.HomePrideAmberBg
-import com.example.ui.theme.NotoSerifDevanagariFamily
 import com.example.ui.theme.HomePrideAmberBorder
 import com.example.ui.theme.HomePrideAmberText
+import com.example.ui.theme.MerriweatherSerifFamily
+import com.example.ui.theme.NavinAiGujaratiSerifFamily
 import com.example.ui.theme.NotoSansGujaratiFamily
+import com.example.ui.theme.NotoSerifDevanagariFamily
 import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.TiroDevanagariSanskritFamily
 import com.example.ui.theme.homeHeritageFontFamily
 import com.example.viewmodel.WishUiState
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -164,6 +175,7 @@ fun HomeScreen(
     onNavigateToEvents: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onOpenAppCreator: () -> Unit = {},
+    onOpenAiAgent: () -> Unit = {},
     syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
         status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
     )
@@ -383,7 +395,18 @@ fun HomeScreen(
 
     val homeFont = homeHeritageFontFamily(isGu)
     val todayPanchangPair = remember { ContactAndExportHelpers.formatTodayGujaratiAndEnglish() }
-    val displayUserName = userName.trim().ifBlank { if (isGu) "પરિવાર સભ્ય" else "Family Member" }
+    val displayUserName = remember(userName, isGu) {
+        val raw = userName.trim()
+        if (raw.isBlank()) {
+            if (isGu) "પરિવાર સભ્ય" else "Family Member"
+        } else {
+            raw.split(Regex("\\s+")).joinToString(" ") { word ->
+                word.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
+                }
+            }
+        }
+    }
     val screenBackground = if (darkTheme) MaterialTheme.colorScheme.background else HomeCreamBackground
     val whiteCardBg = if (darkTheme) MaterialTheme.colorScheme.surface else HomeCardWhite
     val subtleCardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
@@ -413,13 +436,11 @@ fun HomeScreen(
                         .aspectRatio(16f / 10.2f)
                         .clip(RoundedCornerShape(20.dp))
                 ) {
-                    // Clean banyan-tree courtyard artwork (scaled cleanly to crop baked outer frame completely)
+                    // Clean edge-to-edge banyan-tree courtyard family photo
                     Image(
-                        painter = painterResource(id = R.drawable.img_hero_heritage),
+                        painter = painterResource(id = R.drawable.img_home_hero_banyan),
                         contentDescription = if (isGu) "બગલા પરિવાર હોમ બેનર" else "Bagla Parivar Home Banner",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(scaleX = 1.16f, scaleY = 1.16f),
+                        modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
 
@@ -497,22 +518,26 @@ fun HomeScreen(
                             }
                         }
 
+                        val heroTitleText = if (isGu) "બગલા પરિવાર" else "Bagla Parivar"
+                        val heroTitleFont = if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily
+
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
-                                text = if (isGu) "બગલા પરિવાર" else "Bagla Parivar",
+                                text = heroTitleText,
                                 style = TextStyle(
-                                    fontFamily = homeFont,
-                                    fontSize = 21.sp,
-                                    lineHeight = 25.sp,
+                                    fontFamily = heroTitleFont,
+                                    fontSize = 20.sp,
+                                    lineHeight = 24.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = HomeHeroGoldTitle,
+                                    letterSpacing = 0.25.sp,
+                                    color = Color(0xFFF7D786),
                                     shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.65f),
+                                        color = Color.Black.copy(alpha = 0.85f),
                                         offset = Offset(0f, 2f),
-                                        blurRadius = 6f
+                                        blurRadius = 5f
                                     )
                                 ),
                                 maxLines = 1,
@@ -521,13 +546,14 @@ fun HomeScreen(
                             Text(
                                 text = if (isGu) "જય શ્રી કૃષ્ણ, $displayUserName" else "Jay Shri Krishna, $displayUserName",
                                 style = TextStyle(
-                                    fontFamily = homeFont,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White,
+                                    fontFamily = if (isGu) HindVadodaraFamily else PlusJakartaSansFamily,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.15.sp,
+                                    color = Color(0xFFFFF7E6),
                                     shadow = Shadow(
-                                        color = Color.Black.copy(alpha = 0.55f),
+                                        color = Color.Black.copy(alpha = 0.78f),
                                         offset = Offset(0f, 1.5f),
                                         blurRadius = 4f
                                     )
@@ -602,12 +628,12 @@ fun HomeScreen(
                         }
                     }
 
-                    // Bottom Cultural Footer: [36dp Gold Line] + ✦ + वसुधैव कुटुम्बकम् + ✦ + [36dp Gold Line], Date & Tagline
+                    // Bottom Compact Royal Plaque Composition: ✦ ─── ✵ वसुधैव कुटुम्बकम् ✵ ─── ✦, Date & Tagline
                     val mottoDropShadow = remember {
                         Shadow(
                             color = Color.Black.copy(alpha = 0.85f),
                             offset = Offset(0f, 2f),
-                            blurRadius = 6f
+                            blurRadius = 5f
                         )
                     }
                     val secondaryDropShadow = remember {
@@ -617,12 +643,22 @@ fun HomeScreen(
                             blurRadius = 4f
                         )
                     }
+                    val leftRuleBrush = remember {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFFE6BD56).copy(alpha = 0.65f), Color(0xFFF8D988))
+                        )
+                    }
+                    val rightRuleBrush = remember {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFFF8D988), Color(0xFFE6BD56).copy(alpha = 0.65f))
+                        )
+                    }
 
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Row(
@@ -630,62 +666,81 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(1.dp)
-                                    .background(Color(0xFFE5C168))
-                            )
-                            Spacer(Modifier.width(7.dp))
                             Text(
                                 text = "✦",
                                 style = TextStyle(
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFF6E2A6),
+                                    fontSize = 8.sp,
+                                    color = Color(0xFFF8D988),
                                     shadow = mottoDropShadow
                                 )
                             )
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(22.dp)
+                                    .height(1.dp)
+                                    .background(leftRuleBrush)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "✵",
+                                style = TextStyle(
+                                    fontSize = 9.sp,
+                                    color = Color(0xFFF8D988),
+                                    shadow = mottoDropShadow
+                                )
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "वसुधैव कुटुम्बकम्",
                                 style = TextStyle(
                                     fontFamily = NotoSerifDevanagariFamily,
-                                    fontSize = 18.sp,
-                                    lineHeight = 21.6.sp,
+                                    fontSize = 15.5.sp,
+                                    lineHeight = 19.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.4.sp,
-                                    color = Color(0xFFF6E2A6),
+                                    letterSpacing = 0.35.sp,
+                                    color = Color(0xFFF8D988),
                                     shadow = mottoDropShadow
                                 ),
                                 maxLines = 1,
+                                softWrap = false,
                                 textAlign = TextAlign.Center
                             )
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "✦",
+                                text = "✵",
                                 style = TextStyle(
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFF6E2A6),
+                                    fontSize = 9.sp,
+                                    color = Color(0xFFF8D988),
                                     shadow = mottoDropShadow
                                 )
                             )
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(4.dp))
                             Box(
                                 modifier = Modifier
-                                    .width(36.dp)
+                                    .width(22.dp)
                                     .height(1.dp)
-                                    .background(Color(0xFFE5C168))
+                                    .background(rightRuleBrush)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "✦",
+                                style = TextStyle(
+                                    fontSize = 8.sp,
+                                    color = Color(0xFFF8D988),
+                                    shadow = mottoDropShadow
+                                )
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (isGu) todayPanchangPair.first else todayPanchangPair.second,
                             style = TextStyle(
-                                fontFamily = homeFont,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp,
+                                fontFamily = HindVadodaraFamily,
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.25.sp,
+                                letterSpacing = 0.15.sp,
                                 color = Color(0xFFEAE4D3),
                                 shadow = secondaryDropShadow
                             ),
@@ -693,22 +748,46 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો" else "One Family – One Identity – One Digital Heritage",
-                            style = TextStyle(
-                                fontFamily = homeFont,
-                                fontSize = 12.5.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.2.sp,
-                                color = Color(0xFFFFFFFF),
-                                shadow = secondaryDropShadow
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "◆",
+                                style = TextStyle(
+                                    fontSize = 6.5.sp,
+                                    color = Color(0xFFE6BD56),
+                                    shadow = secondaryDropShadow
+                                )
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો" else "One Family – One Identity – One Digital Heritage",
+                                style = TextStyle(
+                                    fontFamily = if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.15.sp,
+                                    color = Color(0xFFFFFFFF),
+                                    shadow = secondaryDropShadow
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "◆",
+                                style = TextStyle(
+                                    fontSize = 6.5.sp,
+                                    color = Color(0xFFE6BD56),
+                                    shadow = secondaryDropShadow
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -1333,10 +1412,11 @@ fun HomeScreen(
                         onClick = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) }
                     )
                 }
-                // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. નવો સભ્ય ઉમેરો
+                // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. AI Agent (સ્માર્ટ પરિવાર સહાયક)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     EcosystemActionTile(
                         modifier = Modifier.weight(1f).testTag("eco_analytics"),
@@ -1350,11 +1430,10 @@ fun HomeScreen(
                         label = if (isGu) "સેટિંગ્સ & APK" else "Settings & APK",
                         onClick = onNavigateToProfile
                     )
-                    EcosystemActionTile(
-                        modifier = Modifier.weight(1f).testTag("eco_add_member"),
-                        icon = Icons.Filled.PersonAdd,
-                        label = if (isGu) "નવો સભ્ય ઉમેરો" else "Add Member",
-                        onClick = onAddNewMember
+                    AiAgentHomeServiceTile(
+                        modifier = Modifier.weight(1f).testTag("eco_ai_agent"),
+                        subtitle = if (isGu) "સ્માર્ટ પરિવાર સહાયક" else "Auto Actions",
+                        onClick = onOpenAiAgent
                     )
                 }
             }
@@ -1753,4 +1832,187 @@ private fun EcosystemActionTile(
         }
     }
 }
+
+@Composable
+private fun AiAgentHomeServiceTile(
+    modifier: Modifier = Modifier,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val sageGreen = Color(0xFF1E4635)
+    val antiqueGold = Color(0xFFF8D988)
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = sageGreen),
+        border = BorderStroke(1.2.dp, antiqueGold.copy(alpha = 0.85f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.5.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.SmartToy,
+                contentDescription = "AI Agent",
+                tint = antiqueGold,
+                modifier = Modifier.size(21.dp)
+            )
+            Text(
+                text = "AI Agent",
+                style = TextStyle(
+                    fontFamily = PlusJakartaSansFamily,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = antiqueGold
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = TextStyle(
+                    fontFamily = NotoSansGujaratiFamily,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.90f)
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun MottoFiligreeFlourish(
+    mirrored: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cy = h * 0.5f
+
+        val goldBrush = Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFFDAB45A).copy(alpha = 0.80f),
+                Color(0xFFF6E2A6),
+                Color(0xFFFFF1C7)
+            ),
+            startX = 0f,
+            endX = w
+        )
+        val shadowColor = Color.Black.copy(alpha = 0.55f)
+        val primaryStroke = Stroke(
+            width = 1.35.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val fineStroke = Stroke(
+            width = 1.0.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+
+        val mainScroll = Path().apply {
+            // Outer tapered curl leading into an elegant horizontal S-scroll toward the motto
+            moveTo(w * 0.04f, cy)
+            cubicTo(
+                w * 0.18f, cy,
+                w * 0.28f, h * 0.24f,
+                w * 0.44f, cy
+            )
+            cubicTo(
+                w * 0.58f, h * 0.72f,
+                w * 0.70f, h * 0.36f,
+                w * 0.84f, cy
+            )
+        }
+
+        val upperTendril = Path().apply {
+            moveTo(w * 0.40f, cy - h * 0.04f)
+            cubicTo(
+                w * 0.50f, h * 0.14f,
+                w * 0.68f, h * 0.10f,
+                w * 0.74f, h * 0.28f
+            )
+            cubicTo(
+                w * 0.77f, h * 0.36f,
+                w * 0.68f, h * 0.38f,
+                w * 0.65f, h * 0.30f
+            )
+        }
+
+        val lowerTendril = Path().apply {
+            moveTo(w * 0.26f, cy + h * 0.04f)
+            cubicTo(
+                w * 0.36f, h * 0.84f,
+                w * 0.54f, h * 0.88f,
+                w * 0.60f, h * 0.72f
+            )
+            cubicTo(
+                w * 0.63f, h * 0.64f,
+                w * 0.54f, h * 0.62f,
+                w * 0.51f, h * 0.70f
+            )
+        }
+
+        val innerDiamond = Path().apply {
+            val dx = w * 0.92f
+            val rx = 3.2.dp.toPx()
+            val ry = 2.6.dp.toPx()
+            moveTo(dx, cy - ry)
+            lineTo(dx + rx, cy)
+            lineTo(dx, cy + ry)
+            lineTo(dx - rx, cy)
+            close()
+        }
+
+        val drawOrnament: (Boolean) -> Unit = { isShadow ->
+            val yOffset = if (isShadow) 1.5.dp.toPx() else 0f
+            withTransform({
+                if (mirrored) {
+                    scale(scaleX = -1f, scaleY = 1f, pivot = Offset(w * 0.5f, cy))
+                }
+                if (yOffset != 0f) {
+                    translate(top = yOffset)
+                }
+            }) {
+                if (isShadow) {
+                    drawPath(path = mainScroll, color = shadowColor, style = primaryStroke)
+                    drawPath(path = upperTendril, color = shadowColor, style = fineStroke)
+                    drawPath(path = lowerTendril, color = shadowColor, style = fineStroke)
+                    drawPath(path = innerDiamond, color = shadowColor)
+                    drawCircle(
+                        color = shadowColor,
+                        radius = 1.25.dp.toPx(),
+                        center = Offset(w * 0.14f, cy)
+                    )
+                } else {
+                    drawPath(path = mainScroll, brush = goldBrush, style = primaryStroke)
+                    drawPath(path = upperTendril, brush = goldBrush, style = fineStroke)
+                    drawPath(path = lowerTendril, brush = goldBrush, style = fineStroke)
+                    drawPath(path = innerDiamond, color = Color(0xFFF6E2A6))
+                    drawCircle(
+                        color = Color(0xFFF6E2A6),
+                        radius = 1.25.dp.toPx(),
+                        center = Offset(w * 0.14f, cy)
+                    )
+                }
+            }
+        }
+
+        drawOrnament(true)
+        drawOrnament(false)
+    }
+}
+
 

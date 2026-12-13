@@ -123,10 +123,12 @@ import com.example.ui.screens.MemberRegistrationDialog
 import com.example.ui.screens.AppCreatorScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
+import com.example.ui.screens.AiAgentScreen
 import com.example.ui.screens.SarthiAiScreen
 import com.example.ui.screens.SettingsAndApkOverlayScreen
 import com.example.domain.CloudPhotoEncoder
 import com.example.ui.theme.BaglaParivarTheme
+import com.example.viewmodel.AiAgentViewModel
 import com.example.viewmodel.BaglaViewModel
 import com.example.viewmodel.LocalBaglaViewModel
 import com.example.viewmodel.SarthiAiViewModel
@@ -372,6 +374,21 @@ private fun LocalBaglaApp(
             }
         }
     )
+    val aiAgentViewModel: AiAgentViewModel = viewModel(
+        key = "ai_agent_local",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                AiAgentViewModel(
+                    appContext = app,
+                    ecosystemStore = LocalEcosystemStore(app),
+                    sessionOwnerKey = "local_device"
+                )
+            }
+        }
+    )
 
     val language by localViewModel.language.collectAsStateWithLifecycle()
     val members by localViewModel.members.collectAsStateWithLifecycle()
@@ -418,6 +435,7 @@ private fun LocalBaglaApp(
         updateDismissed = true,
         statusBanner = statusBanner,
         aiViewModel = aiViewModel,
+        aiAgentViewModel = aiAgentViewModel,
         onClearStatusBanner = { localViewModel.clearStatusBanner() },
         onToggleLanguage = { localViewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
@@ -515,6 +533,21 @@ private fun AuthenticatedBaglaApp(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 SarthiAiViewModel(ecosystemStore = LocalEcosystemStore(app))
+            }
+        }
+    )
+    val aiAgentViewModel: AiAgentViewModel = viewModel(
+        key = "ai_agent_$currentUserId",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                AiAgentViewModel(
+                    appContext = app,
+                    ecosystemStore = LocalEcosystemStore(app),
+                    sessionOwnerKey = currentUserId
+                )
             }
         }
     )
@@ -623,6 +656,7 @@ private fun AuthenticatedBaglaApp(
         updateDismissed = updateDismissed,
         statusBanner = statusBanner,
         aiViewModel = aiViewModel,
+        aiAgentViewModel = aiAgentViewModel,
         onClearStatusBanner = { viewModel.clearStatusBanner() },
         onToggleLanguage = { viewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
@@ -730,6 +764,7 @@ private fun BaglaAppScaffold(
     updateDismissed: Boolean,
     statusBanner: String?,
     aiViewModel: SarthiAiViewModel,
+    aiAgentViewModel: AiAgentViewModel,
     onClearStatusBanner: () -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
@@ -796,6 +831,7 @@ private fun BaglaAppScaffold(
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
+    var showAiAgentOverlay by remember { mutableStateOf(false) }
     var showSettingsApkOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
     var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -819,6 +855,7 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay ||
         showRelationshipFinderOverlay ||
         showAppCreatorOverlay ||
+        showAiAgentOverlay ||
         showSettingsApkOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
@@ -925,6 +962,35 @@ private fun BaglaAppScaffold(
                 selectedTab = MainTab.PROFILE
             },
             onBack = { showSettingsApkOverlay = false }
+        )
+        return
+    }
+
+    // 2d. Standalone Independent "AI Agent" Overlay (completely isolated from Navin AI)
+    if (showAiAgentOverlay) {
+        AiAgentScreen(
+            agentViewModel = aiAgentViewModel,
+            members = members,
+            familyProfiles = familyProfiles,
+            language = language,
+            onSaveMember = onSaveMember,
+            onSaveEvent = onSaveEvent,
+            onOpenMember = { memberId -> activeMemberProfileId = memberId },
+            onOpenDigitalIdCard = { memberId ->
+                digitalIdMemberId = memberId
+                showDigitalIdOverlay = true
+            },
+            onHighlightPathInTree = { pathIds, label ->
+                treeHighlightedPathIds = pathIds
+                treeHighlightLabel = label
+                showAiAgentOverlay = false
+                selectedTab = MainTab.TREE
+            },
+            onOpenSettings = {
+                showAiAgentOverlay = false
+                selectedTab = MainTab.PROFILE
+            },
+            onBack = { showAiAgentOverlay = false }
         )
         return
     }
@@ -1353,6 +1419,7 @@ private fun BaglaAppScaffold(
                     onNavigateToEvents = { showEventsOverlay = true },
                     onNavigateToProfile = { showSettingsApkOverlay = true },
                     onOpenAppCreator = { showAppCreatorOverlay = true },
+                    onOpenAiAgent = { showAiAgentOverlay = true },
                     syncDiagnostics = syncDiagnostics
                 )
 

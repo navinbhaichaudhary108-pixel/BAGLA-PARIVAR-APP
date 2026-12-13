@@ -461,7 +461,7 @@ fun MemberRegistrationDialog(
                     }
                 }
 
-                // Permanent Member ID & Initials Verification Banner (BF-YYYY-NK-0001)
+                // Permanent Member ID & 3-Letter Code Verification Banner (BPM-YY-ABC-0001)
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = if (!isExistingAssignedMemberId && initialsResolution.requiresAdminConfirmation) {
@@ -484,23 +484,24 @@ fun MemberRegistrationDialog(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = if (isGu) "આ ID કાયમી છે — નામ, પિતાનું નામ, ગામ, મૃત્યુ કે પરિવાર બદલાય તો પણ બદલાશે નહીં."
-                                else "Permanent forever — unchanged on rename, village/death edit, or family transfer.",
+                                text = if (isGu) "આ ID કાયમી છે — નામ, પિતાનું નામ, અટક, ગામ, મૃત્યુ કે પરિવાર બદલાય તો પણ બદલાશે નહીં."
+                                else "Permanent forever — unchanged on rename, father/surname edit, death, or family transfer.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             val currentYear = BaglaIdSystem.currentYear()
+                            val yy = String.format(java.util.Locale.US, "%02d", currentYear % 100)
                             Text(
-                                text = if (isGu) "🪪 Member ID પૂર્વાવલોકન: BF-$currentYear-$effectiveInitials-XXXX"
-                                else "🪪 Member ID Preview: BF-$currentYear-$effectiveInitials-XXXX",
+                                text = if (isGu) "🪪 Member ID પૂર્વાવલોકન: BPM-$yy-$effectiveInitials-XXXX"
+                                else "🪪 Member ID Preview: BPM-$yy-$effectiveInitials-XXXX",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = if (isGu) "માત્ર સભ્યના પ્રથમ નામ + પિતાના પ્રથમ નામના 2 અંગ્રેજી અક્ષર (અટક નહીં)."
-                                else "Derived strictly from Member First Name + Father First Name (never surname).",
+                                text = if (isGu) "ક્રમ: ૧. સભ્યનું પ્રથમ નામ + ૨. પિતાનું પ્રથમ નામ + ૩. અટક (3 અંગ્રેજી અક્ષર)."
+                                else "Order: 1. Member First Name + 2. Father First Name + 3. Surname (3 English letters).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -519,12 +520,12 @@ fun MemberRegistrationDialog(
                                     OutlinedTextField(
                                         value = if (manualInitialsEdited) manualInitialsInput else initialsResolution.suggestedInitials,
                                         onValueChange = { raw ->
-                                            val clean = raw.uppercase().filter { it in 'A'..'Z' }.take(2)
+                                            val clean = raw.uppercase().filter { it in 'A'..'Z' }.take(3)
                                             manualInitialsInput = clean
                                             manualInitialsEdited = true
                                             validationError = null
                                         },
-                                        label = { Text(if (isGu) "2 અક્ષર Initials (A-Z)" else "2-Letter Initials (A-Z)") },
+                                        label = { Text(if (isGu) "3 અક્ષર કોડ (ABC)" else "3-Letter Code (ABC)") },
                                         singleLine = true,
                                         modifier = Modifier
                                             .weight(1f)
@@ -544,8 +545,8 @@ fun MemberRegistrationDialog(
                                         modifier = Modifier.testTag("member_id_initials_confirm_checkbox")
                                     )
                                     Text(
-                                        text = if (isGu) "હું કાયમી Member ID માટે Initials ($effectiveInitials) ની ખાતરી કરું છું"
-                                        else "I confirm initials ($effectiveInitials) for the permanent Member ID",
+                                        text = if (isGu) "હું કાયમી Member ID માટે 3 અક્ષરના કોડ ($effectiveInitials) ની ખાતરી કરું છું"
+                                        else "I confirm 3-letter code ($effectiveInitials) for the permanent Member ID",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -955,9 +956,9 @@ fun MemberRegistrationDialog(
                     if (!isExistingAssignedMemberId && initialsResolution.requiresAdminConfirmation) {
                         if (!BaglaIdSystem.INITIALS_REGEX.matches(effectiveInitials)) {
                             validationError = if (isGu) {
-                                "કૃપા કરીને Member ID માટે 2 અંગ્રેજી અક્ષર (A-Z) દાખલ કરો."
+                                "કૃપા કરીને Member ID માટે 3 અંગ્રેજી અક્ષર (ABC) દાખલ કરો."
                             } else {
-                                "Please enter 2 uppercase English initials (A-Z) for the Member ID."
+                                "Please enter 3 uppercase English letters (ABC) for the Member ID."
                             }
                             return@Button
                         }

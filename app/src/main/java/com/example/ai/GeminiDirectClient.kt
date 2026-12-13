@@ -361,8 +361,8 @@ class GeminiDirectClient(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-        const val FALLBACK_MODEL = "gemini-2.5-flash"
+        const val PRIMARY_MODEL = "gemini-2.5-flash"
+        const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
 
         val IMAGE_MODELS = listOf(
             "gemini-2.5-flash-image",

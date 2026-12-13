@@ -1408,5 +1408,247 @@ test("3-Level FamilyProfile Hierarchy & Unlinked Village Branch Discovery: valid
   );
 });
 
+test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, legacy preservation, immutability, and Spark-safe atomic transaction rules", async () => {
+  const globalId = "bagla_parivar_global";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const admin = ctx.firestore();
+    await admin.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Admin",
+      role: "ADMIN",
+      status: "APPROVED",
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastTime(8000);
+  const membersCol = aliceDb.collection("families").doc(globalId).collection("members");
+
+  const baseMember = {
+    fullName: "Navin Kana Patel",
+    gujaratiName: "નવીન કાના પટેલ",
+    branchName: "મુખ્ય શાખા",
+    generation: 3,
+    gender: "MALE",
+    bloodGroup: "O+",
+    approvalStatus: "APPROVED",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  // 1. Final BPM-YY-ABC-0001 format succeeds
+  await assertSucceeds(
+    membersCol.doc("mem_bpm_1").set({
+      ...baseMember,
+      familyCode: "BF-0001",
+      memberCode: "BPM-26-NKP-0001",
+    })
+  );
+
+  // 2. Preserved legacy BF-YYYY-XX-NNNN and B-DDMM-XX-NNN formats still succeed
+  await assertSucceeds(
+    membersCol.doc("mem_legacy_bf").set({
+      ...baseMember,
+      familyCode: "BF-0001",
+      memberCode: "BF-2026-NK-0001",
+    })
+  );
+  await assertSucceeds(
+    membersCol.doc("mem_legacy_b").set({
+      ...baseMember,
+      familyCode: "BF-0001",
+      memberCode: "B-1508-NK-001",
+    })
+  );
+
+  // 3. Invalid Member ID format rejected (e.g. only 2 letters in BPM or bad prefix)
+  await assertFails(
+    membersCol.doc("mem_invalid_code").set({
+      ...baseMember,
+      familyCode: "BF-0001",
+      memberCode: "BPM-26-NK-0001",
+    })
+  );
+
+  // 4. Member ID is strictly immutable on update (even for Admin!)
+  await assertFails(
+    membersCol.doc("mem_bpm_1").update({
+      memberCode: "BPM-26-NKP-0002",
+      updatedAt: pastTime(2000),
+    })
+  );
+
+  // 5. Updating name & transferring familyCode while preserving memberCode succeeds
+  await assertSucceeds(
+    membersCol.doc("mem_bpm_1").update({
+      fullName: "Prakashbhai Desai",
+      familyCode: "BF-0002",
+      updatedAt: pastTime(2000),
+    })
+  );
+
+  // 6. Spark-Plan Direct Client Firestore Atomic Transaction rules under /families/{familyId}/*
+  const rootDoc = aliceDb.collection("families").doc(globalId);
+
+  // 6a. Counters: valid create & strictly monotonic increment SUCCEED; decrement/reset/delete FAIL
+  await assertSucceeds(
+    rootDoc.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 1,
+      lastGeneratedId: "BF-0001",
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    rootDoc.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 2,
+      lastGeneratedId: "BF-0002",
+      updatedAt: pastTime(2000),
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 1, // Decrement blocked!
+      lastGeneratedId: "BF-0001",
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 0, // Reset blocked!
+      lastGeneratedId: "BF-0000",
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(rootDoc.collection("id_counters").doc("families").delete());
+
+  await assertSucceeds(
+    rootDoc.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 1,
+      lastGeneratedId: "BPM-26-NKP-0001",
+      updatedAt: created,
+    })
+  );
+  await assertFails(rootDoc.collection("id_counters").doc("members_2026").delete());
+
+  // 6b. Family & Member ID Registries: create-once + ACTIVE->DELETED transition SUCCEEDS; un-delete / tamper / delete FAIL
+  await assertSucceeds(
+    rootDoc.collection("id_registry_families").doc("BF-0001").set({
+      familyCode: "BF-0001",
+      serial: 1,
+      familyDocId: "fp_1",
+      familyName: "Bagla Family 1",
+      status: "ACTIVE",
+      createdByUid: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    rootDoc.collection("id_registry_families").doc("BF-0001").update({
+      status: "DELETED",
+      deletedByUid: ALICE_UID,
+      updatedAt: pastTime(1500),
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_registry_families").doc("BF-0001").update({
+      status: "ACTIVE", // Un-deleting blocked!
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(rootDoc.collection("id_registry_families").doc("BF-0001").delete());
+
+  await assertSucceeds(
+    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").set({
+      memberCode: "BPM-26-NKP-0001",
+      year: 2026,
+      initials: "NKP",
+      serial: 1,
+      memberDocId: "mem_bpm_1",
+      displayName: "Navin Kana Patel",
+      status: "ACTIVE",
+      createdByUid: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+      serial: 99, // Mutating serial blocked!
+      status: "DELETED",
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertSucceeds(
+    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+      status: "DELETED",
+      deletedByUid: ALICE_UID,
+      updatedAt: pastTime(1000),
+    })
+  );
+  await assertFails(rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").delete());
+
+  // 6c. Serial locks, Idempotency keys, and Generation History: create SUCCEEDS; update & delete FAIL
+  await assertSucceeds(
+    rootDoc.collection("id_registry_member_serials").doc("2026_0001").set({
+      year: 2026,
+      serial: 1,
+      memberCode: "BPM-26-NKP-0001",
+      createdByUid: ALICE_UID,
+      createdAt: created,
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_registry_member_serials").doc("2026_0001").update({
+      memberCode: "BPM-26-XYZ-0001",
+    })
+  );
+  await assertFails(rootDoc.collection("id_registry_member_serials").doc("2026_0001").delete());
+
+  await assertSucceeds(
+    rootDoc.collection("id_idempotency_keys").doc("mem_req_1").set({
+      type: "MEMBER",
+      allocatedId: "BPM-26-NKP-0001",
+      year: 2026,
+      initials: "NKP",
+      createdByUid: ALICE_UID,
+      createdAt: created,
+    })
+  );
+  await assertFails(rootDoc.collection("id_idempotency_keys").doc("mem_req_1").delete());
+  await assertFails(rootDoc.collection("id_idempotency_keys").get()); // list blocked
+
+  await assertSucceeds(
+    rootDoc.collection("id_generation_history").doc("hist_1").set({
+      type: "MEMBER",
+      allocatedId: "BPM-26-NKP-0001",
+      year: 2026,
+      serial: 1,
+      entityDocId: "mem_bpm_1",
+      displayName: "Navin Kana Patel",
+      createdByUid: ALICE_UID,
+      createdAt: created,
+    })
+  );
+  await assertFails(
+    rootDoc.collection("id_generation_history").doc("hist_1").update({
+      displayName: "Tampered",
+    })
+  );
+  await assertFails(rootDoc.collection("id_generation_history").doc("hist_1").delete());
+
+  // 7. Legacy top-level /id_* collections remain locked against direct writes
+  await assertFails(aliceDb.collection("id_counters").doc("families").set({ lastSerial: 1 }));
+  await assertFails(aliceDb.collection("id_registry_member_serials").doc("2026_0001").set({ serial: 1 }));
+});
+
 
 

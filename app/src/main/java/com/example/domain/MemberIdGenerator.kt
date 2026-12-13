@@ -5,17 +5,17 @@ import com.example.data.FamilyProfile
 import java.util.Locale
 
 /**
- * Unified Bagla Parivar Family ID (`BF-0001`) & Member ID (`BF-YYYY-NK-0001`) generator,
- * validator, and backward-compatible legacy ID preserver (`B-DDMM-XX-NNN`).
+ * Unified Bagla Parivar Family ID (`BF-0001`) & Member ID (`BPM-YY-ABC-0001`) generator,
+ * validator, and backward-compatible legacy ID preserver (`BF-YYYY-XX-NNNN` & `B-DDMM-XX-NNN`).
  *
  * New Registrations:
  * - Family ID: `BF-0001`, `BF-0002`, ... (global monotonic counter; NEVER resets on new year).
- * - Member ID: `BF-2026-NK-0001`, `BF-2026-RM-0002`, `BF-2027-HB-0001` (per-year global counter
- *   resetting to `0001` on Jan 1; NEVER per-initials).
+ * - Member ID: `BPM-26-NKP-0001`, `BPM-26-RMC-0002`, `BPM-27-HBC-0001` (per-year global counter
+ *   resetting to `0001` on Jan 1 IST; NOT per 3-letter code).
  *
  * Existing Records:
- * - Any existing valid ID (`BF-YYYY-XX-NNNN` or legacy `B-DDMM-XX-NNN`) is ALWAYS preserved
- *   untouched — never overwritten, modified, or reused.
+ * - Any existing valid ID (`BPM-YY-ABC-NNNN`, legacy `BF-YYYY-XX-NNNN`, or legacy `B-DDMM-XX-NNN`)
+ *   is ALWAYS preserved untouched — never overwritten, modified, or reused.
  */
 object MemberIdGenerator {
 
@@ -29,13 +29,13 @@ object MemberIdGenerator {
     fun isValidFamilyCode(code: String?): Boolean = BaglaIdSystem.isValidFamilyId(code)
 
     /**
-     * Extracts the numeric serial part from any valid member code (`BF-2026-NK-0007` -> `7`
-     * or legacy `B-1508-NK-007` -> `7`).
+     * Extracts the numeric serial part from any valid member code (`BPM-26-NKP-0007` -> `7`,
+     * legacy `BF-2026-NK-0007` -> `7`, or legacy `B-1508-NK-007` -> `7`).
      */
     fun extractSerialNumber(code: String?): Int? = BaglaIdSystem.extractMemberSerial(code)
 
     /**
-     * Extracts the registration year (`YYYY`) from a `BF-YYYY-XX-NNNN` member code.
+     * Extracts the registration year (`YYYY`) from a `BPM-YY-ABC-NNNN` or legacy `BF-YYYY-XX-NNNN` code.
      */
     fun extractRegistrationYear(code: String?): Int? = BaglaIdSystem.extractMemberYear(code)
 

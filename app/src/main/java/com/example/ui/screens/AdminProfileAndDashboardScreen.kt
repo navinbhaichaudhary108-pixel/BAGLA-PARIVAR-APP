@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
@@ -634,8 +635,8 @@ private fun AdminIdSystemManagementCard(
                 onValueChange = { idSearchQuery = it },
                 label = {
                     Text(
-                        if (isGu) "Family ID (BF-0001) અથવા Member ID (BF-2026-...) શોધો"
-                        else "Search Family ID (BF-0001) or Member ID"
+                        if (isGu) "Family ID (BF-0001) અથવા Member ID (BPM-26-...) શોધો"
+                        else "Search Family ID (BF-0001) or Member ID (BPM-26-...)"
                     )
                 },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
@@ -825,7 +826,79 @@ private fun AdminIdSystemManagementCard(
                 }
             }
 
-            // 5. ID Generation History
+            // 5. ID Generation Year-wise Records
+            if (report.yearWiseRecords.isNotEmpty()) {
+                HorizontalDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarMonth,
+                        contentDescription = null,
+                        tint = royalMaroon,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isGu) "વર્ષ મુજબ ID જનરેશન રેકોર્ડ (${report.yearWiseRecords.size})"
+                        else "ID Generation Year-wise Records (${report.yearWiseRecords.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = royalMaroon
+                    )
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("admin_year_wise_id_records")
+                ) {
+                    report.yearWiseRecords.forEach { yrRecord ->
+                        Surface(
+                            color = royalMaroon.copy(alpha = 0.06f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, warmGold.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isGu) "વર્ષ ${yrRecord.year} • ${yrRecord.memberCount} સભ્યો"
+                                        else "Year ${yrRecord.year} • ${yrRecord.memberCount} Members",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = royalMaroon
+                                    )
+                                    Text(
+                                        text = if (isGu) "છેલ્લો Member ID: ${yrRecord.lastGeneratedMemberId.ifBlank { "—" }}"
+                                        else "Last Member ID: ${yrRecord.lastGeneratedMemberId.ifBlank { "—" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = warmGold.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "#%04d", yrRecord.lastSerial),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = royalMaroon,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. ID Generation History
             HorizontalDivider()
             Row(
                 verticalAlignment = Alignment.CenterVertically,

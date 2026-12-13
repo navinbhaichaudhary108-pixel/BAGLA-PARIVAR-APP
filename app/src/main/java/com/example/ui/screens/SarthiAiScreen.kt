@@ -339,6 +339,7 @@ fun SarthiAiScreen(
         attachmentOverride: PendingAiAttachment? = pendingAttachment,
         modeOverride: NavinAiAssistMode = activeMode
     ) {
+        if (uiState.busy || preparingAttachment) return
         val trimmed = queryText.trim()
         if (trimmed.isEmpty() && attachmentOverride == null) return
         voiceNotice = null
@@ -830,6 +831,7 @@ fun SarthiAiScreen(
                                 onOpenMember = onOpenMember,
                                 onOpenInTree = onOpenInTree,
                                 onFollowUpClick = { chipText ->
+                                    if (uiState.busy) return@EditorialAiDocumentBlock
                                     val isTreeChip = chipText.contains("વંશવૃક્ષમાં") || chipText.contains("Family Tree")
                                     if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
                                         onOpenInTree(msg.matchedMembers.first())
@@ -929,6 +931,7 @@ fun SarthiAiScreen(
                                         }
                                         if (uiState.lastUserPrompt != null) {
                                             Button(
+                                                enabled = !uiState.busy,
                                                 onClick = {
                                                     aiViewModel.retryLastMessage(
                                                         members = members,

@@ -403,8 +403,11 @@ class BaglaDomainUnitTest {
 
         val qrPayload = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(member)
         assertTrue(qrPayload.contains("BAGLA PARIVAR"))
-        assertTrue(qrPayload.contains("B+"))
-        assertTrue(qrPayload.contains("9999988888"))
+        assertTrue("QR must include secure profile URI", qrPayload.contains("baglaparivar://member/m_qr_1"))
+        assertTrue("QR must include Family ID", qrPayload.contains("Family ID: BF-0001"))
+        assertTrue("QR must include Member ID", qrPayload.contains("Member ID: "))
+        assertFalse("QR must NEVER expose private phone", qrPayload.contains("9876543210"))
+        assertFalse("QR must NEVER expose emergency phone directly", qrPayload.contains("9999988888"))
         assertFalse("QR must NEVER expose private home address", qrPayload.contains("SECRET HOME ADDRESS"))
         assertFalse("QR must NEVER expose private bio/health note", qrPayload.contains("DIABETES"))
 
@@ -719,31 +722,33 @@ class BaglaDomainUnitTest {
             birthDate = "15/08/1995"
         )
 
-        // Exact new BF-YYYY-XX-NNNN format checks
+        // Exact final BPM-YY-ABC-0001 format checks (Member + Father + Surname initials)
+        val navinPatel = navin.copy(fullName = "Navin Kana Patel", gujaratiName = "નવીન કાના પટેલ")
+        val gitaPatel = gita.copy(gujaratiName = "ગીતાબેન લાલજી પટેલ", fatherName = "લાલજીભાઈ પટેલ")
         assertEquals(
-            "BF-2026-NK-0001",
-            com.example.domain.MemberIdGenerator.generateMemberCode(navin, listOf(father, navin), 1, registrationYear = 2026)
+            "BPM-26-NKP-0001",
+            com.example.domain.MemberIdGenerator.generateMemberCode(navinPatel, listOf(father, navinPatel), 1, registrationYear = 2026)
         )
         assertEquals(
-            "BF-2026-GL-0002",
-            com.example.domain.MemberIdGenerator.generateMemberCode(gita, listOf(gita), 2, registrationYear = 2026)
+            "BPM-26-GLP-0002",
+            com.example.domain.MemberIdGenerator.generateMemberCode(gitaPatel, listOf(gitaPatel), 2, registrationYear = 2026)
         )
         assertEquals(
-            "BF-2026-NX-0003",
+            "BPM-26-NXX-0003",
             com.example.domain.MemberIdGenerator.generateMemberCode(solo, listOf(solo), 3, registrationYear = 2026)
         )
 
-        // Auto-migration assigns unique sequential BF-YYYY-XX-NNNN IDs and preserves legacy B-DDMM-XX-NNN untouched
-        val legacyWithId = navin.copy(memberCode = "B-1508-NK-001", familyCode = "BF-0001")
+        // Auto-migration assigns unique sequential BPM-YY-ABC-0001 IDs and preserves legacy B-DDMM-XX-NNN untouched
+        val legacyWithId = navinPatel.copy(memberCode = "B-1508-NK-001", familyCode = "BF-0001")
         val (migratedAll, newlyMigrated) = com.example.domain.MemberIdGenerator.migrateMissingMemberCodes(
-            members = listOf(legacyWithId, gita, solo),
+            members = listOf(legacyWithId, gitaPatel, solo),
             registrationYear = 2026
         )
         assertEquals(2, newlyMigrated.size)
         val byId = migratedAll.associateBy { it.id }
         assertEquals("B-1508-NK-001", byId.getValue("m_navin").memberCode)
-        assertEquals("BF-2026-GL-0001", byId.getValue("m_gita").memberCode)
-        assertEquals("BF-2026-NX-0002", byId.getValue("m_solo").memberCode)
+        assertEquals("BPM-26-GLP-0001", byId.getValue("m_gita").memberCode)
+        assertEquals("BPM-26-NXX-0002", byId.getValue("m_solo").memberCode)
 
         // Permanence on edits: editing DOB/name does NOT regenerate an existing permanent ID
         val editedNavin = legacyWithId.copy(phone = "9876500000", birthDate = "1995-09-20", memberCode = "")
@@ -755,52 +760,81 @@ class BaglaDomainUnitTest {
         assertEquals("B-1508-NK-001", preserved.memberCode)
 
         // New member gets next global yearly sequential serial (0003)
-        val newChild = FamilyMember(id = "", fullName = "Aarav", fatherId = "m_navin", birthDate = "2020-01-05")
+        val newChild = FamilyMember(id = "", fullName = "Aarav Patel", fatherId = "m_navin", birthDate = "2020-01-05")
         val assignedNew = com.example.domain.MemberIdGenerator.assignPermanentCodeIfMissing(
             member = newChild,
             existingMembers = migratedAll,
             registrationYear = 2026
         )
-        assertEquals("BF-2026-AN-0003", assignedNew.memberCode)
+        assertEquals("BPM-26-ANP-0003", assignedNew.memberCode)
 
         // [MID] tag codec round-trip keeps plain contributions and [REL] metadata completely clean
         val relEncoded = com.example.domain.MemberRelationshipNotes.encode(
             "Family volunteer",
             com.example.domain.ExtendedRelationshipsMeta(elderBrotherName = "Rameshbhai")
         )
-        val withMid = com.example.domain.MemberRelationshipNotes.embedMemberCode(relEncoded, "BF-2026-NK-0001")
-        assertEquals("BF-2026-NK-0001", com.example.domain.MemberRelationshipNotes.extractMemberCode(withMid))
+        val withMid = com.example.domain.MemberRelationshipNotes.embedMemberCode(relEncoded, "BPM-26-NKP-0001")
+        assertEquals("BPM-26-NKP-0001", com.example.domain.MemberRelationshipNotes.extractMemberCode(withMid))
         val (plainAfter, metaAfter) = com.example.domain.MemberRelationshipNotes.parse(withMid)
         assertEquals("Family volunteer", plainAfter)
         assertEquals("Rameshbhai", metaAfter.elderBrotherName)
 
-        // Safe QR payload includes BOTH Family ID and Member ID without exposing private address
+        // Safe QR payload includes BOTH Family ID and Member ID without exposing private address or phone
         val qr = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(legacyWithId)
         assertTrue("QR must include Family ID: $qr", qr.contains("Family ID: BF-0001"))
         assertTrue("QR must include Member ID: $qr", qr.contains("Member ID: B-1508-NK-001"))
+        assertTrue("QR must open secure member profile URI: $qr", qr.contains("baglaparivar://member/m_navin"))
     }
 
     @Test
     fun baglaIdSystem_allTwelveTestCasesAndInitialsValidation() {
         val engine = com.example.domain.BaglaIdRegistryEngine()
 
-        // Gujarati -> English first-name + father first-name initials (NEVER surname)
-        val navinGu = FamilyMember(id = "m1", gujaratiName = "નવીન કાના ચૌધરી", fatherName = "કાનાભાઈ ચૌધરી")
-        val rameshGu = FamilyMember(id = "m2", gujaratiName = "રમેશ મહેશ પટેલ", fatherName = "મહેશભાઈ પટેલ")
-        val kiranGu = FamilyMember(id = "m3", gujaratiName = "કિરણ નાથા", fatherName = "નાથાભાઈ")
+        // Gujarati -> English 3-letter code: 1. Member First Name, 2. Father First Name, 3. Surname (અટક)
+        val navinGu = FamilyMember(id = "m1", gujaratiName = "નવીન કાના પટેલ", fatherName = "કાનાભાઈ પટેલ")
+        val rameshGu = FamilyMember(id = "m2", gujaratiName = "રમેશ મહેશ ચૌધરી", fatherName = "મહેશભાઈ ચૌધરી")
+        val kiranGu = FamilyMember(id = "m3", gujaratiName = "કિરણ નાથા પરમાર", fatherName = "નાથાભાઈ પરમાર")
         val hiteshGu = FamilyMember(id = "m4", gujaratiName = "હિતેશ ભીખા ચૌધરી", fatherName = "ભીખાભાઈ ચૌધરી")
-        val sameInitialsGu = FamilyMember(id = "m5", gujaratiName = "નરેશ કાળુ", fatherName = "કાળુભાઈ")
+        val sameCodeGu = FamilyMember(id = "m5", gujaratiName = "નરેશ કાળુ પટેલ", fatherName = "કાળુભાઈ પટેલ")
 
-        assertEquals("NK", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(navinGu, emptyList()).suggestedInitials)
-        assertEquals("RM", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(rameshGu, emptyList()).suggestedInitials)
-        assertEquals("KN", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(kiranGu, emptyList()).suggestedInitials)
-        assertEquals("HB", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(hiteshGu, emptyList()).suggestedInitials)
+        assertEquals("NKP", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(navinGu, emptyList()).suggestedInitials)
+        assertEquals("RMC", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(rameshGu, emptyList()).suggestedInitials)
+        assertEquals("KNP", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(kiranGu, emptyList()).suggestedInitials)
+        assertEquals("HBC", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(hiteshGu, emptyList()).suggestedInitials)
+        assertEquals("NKP", com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(sameCodeGu, emptyList()).suggestedInitials)
 
-        // Missing father name flags Admin confirmation
+        // IST (Asia/Kolkata) New Year boundary check:
+        // 2026-12-31 18:29:59 UTC == 2026-12-31 23:59:59 IST -> 2026
+        // 2026-12-31 18:30:01 UTC == 2027-01-01 00:00:01 IST -> 2027
+        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        utcCal.set(2026, java.util.Calendar.DECEMBER, 31, 18, 29, 59)
+        assertEquals(2026, com.example.domain.BaglaIdSystem.yearForEpochMillis(utcCal.timeInMillis))
+        utcCal.set(2026, java.util.Calendar.DECEMBER, 31, 18, 30, 1)
+        assertEquals(2027, com.example.domain.BaglaIdSystem.yearForEpochMillis(utcCal.timeInMillis))
+
+        // Missing father name OR missing surname flags Admin confirmation & blocks unconfirmed auto-generation
         val missingFather = FamilyMember(id = "m_nofather", gujaratiName = "નવીન ચૌધરી")
-        val missingRes = com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(missingFather, emptyList())
-        assertTrue(missingRes.isFatherNameMissing)
-        assertTrue(missingRes.requiresAdminConfirmation)
+        val missingFatherRes = com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(missingFather, emptyList())
+        assertTrue(missingFatherRes.isFatherNameMissing)
+        assertTrue(missingFatherRes.requiresAdminConfirmation)
+
+        val missingSurname = FamilyMember(id = "m_nosurname", gujaratiName = "કિરણ નાથા", fatherName = "નાથાભાઈ")
+        val missingSurnameRes = com.example.domain.BaglaIdSystem.resolveMemberAndFatherInitials(missingSurname, emptyList())
+        assertTrue(missingSurnameRes.isSurnameMissing)
+        assertTrue(missingSurnameRes.requiresAdminConfirmation)
+
+        var blockedWithoutAdminConfirm = false
+        try {
+            engine.allocateMemberId(
+                member = missingSurname,
+                allMembers = emptyList(),
+                registrationYear = 2026,
+                enforceAdminConfirmation = true
+            )
+        } catch (_: IllegalStateException) {
+            blockedWithoutAdminConfirm = true
+        }
+        assertTrue("Missing surname must require Admin confirmation when enforced", blockedWithoutAdminConfirm)
 
         // TEST CASE 1: First family registered -> BF-0001
         val fam1 = engine.allocateFamilyId(familyDocId = "doc_fam_1", familyName = "ગોવદાભાઈ પરિવાર", requestId = "req_fam_1")
@@ -810,51 +844,51 @@ class BaglaDomainUnitTest {
         val fam2 = engine.allocateFamilyId(familyDocId = "doc_fam_2", familyName = "કાનાભાઈ પરિવાર", requestId = "req_fam_2")
         assertEquals("BF-0002", fam2)
 
-        // TEST CASE 5: Different initials in same year share ONE global yearly counter
+        // TEST CASE 4 & 5: 2026 members with different 3-letter codes share ONE global yearly serial counter
         val m1Id = engine.allocateMemberId(navinGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m1")
         val m2Id = engine.allocateMemberId(rameshGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m2")
         val m3Id = engine.allocateMemberId(kiranGu.copy(familyCode = fam2), emptyList(), registrationYear = 2026, requestId = "req_m3")
-        assertEquals("BF-2026-NK-0001", m1Id)
-        assertEquals("BF-2026-RM-0002", m2Id)
-        assertEquals("BF-2026-KN-0003", m3Id)
+        assertEquals("BPM-26-NKP-0001", m1Id)
+        assertEquals("BPM-26-RMC-0002", m2Id)
+        assertEquals("BPM-26-KNP-0003", m3Id)
 
-        // TEST CASE 6: Same initials in same year get distinct sequential serial (0004)
-        val m5Id = engine.allocateMemberId(sameInitialsGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m5")
-        assertEquals("BF-2026-NK-0004", m5Id)
+        // TEST CASE 6: Same 3-letter code (NKP) in same year gets distinct next global serial (0004)
+        val m5Id = engine.allocateMemberId(sameCodeGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m5")
+        assertEquals("BPM-26-NKP-0004", m5Id)
 
-        // TEST CASE 3 & 4: New year starts -> Family ID continues (BF-0003, NEVER resets), Member ID resets to 0001 for 2027
+        // TEST CASE 3 & 5: New Year 2027 -> Family ID NEVER resets (BF-0003), Member ID resets to 0001 (BPM-27-HBC-0001)
         val fam3NextYear = engine.allocateFamilyId(familyDocId = "doc_fam_3", familyName = "નવો પરિવાર ૨૦૨૭", requestId = "req_fam_3")
         assertEquals("BF-0003", fam3NextYear)
         val m4NextYearId = engine.allocateMemberId(hiteshGu.copy(familyCode = fam3NextYear), emptyList(), registrationYear = 2027, requestId = "req_m4")
-        assertEquals("BF-2027-HB-0001", m4NextYearId)
+        assertEquals("BPM-27-HBC-0001", m4NextYearId)
 
         // TEST CASE 7: Member rename / father rename / surname / village edit -> Member ID NEVER changes
         val storedM1 = navinGu.copy(memberCode = m1Id, familyCode = fam1)
         val renamedM1 = engine.preserveMemberIdOnUpdate(
             existingMember = storedM1,
             updatedMember = storedM1.copy(
-                fullName = "Prakashbhai Patel",
-                gujaratiName = "પ્રકાશભાઈ પટેલ",
-                fatherName = "ધનજીભાઈ",
+                fullName = "Prakashbhai Desai",
+                gujaratiName = "પ્રકાશભાઈ દેસાઈ",
+                fatherName = "ધનજીભાઈ દેસાઈ",
                 village = "પાલનપુર",
                 memberCode = ""
             )
         )
-        assertEquals("BF-2026-NK-0001", renamedM1.memberCode)
+        assertEquals("BPM-26-NKP-0001", renamedM1.memberCode)
 
         // TEST CASE 8: Member death -> Member ID NEVER changes
         val deceasedM1 = engine.preserveMemberIdOnUpdate(
             existingMember = storedM1,
             updatedMember = storedM1.copy(deathDate = "2026-11-15")
         )
-        assertEquals("BF-2026-NK-0001", deceasedM1.memberCode)
+        assertEquals("BPM-26-NKP-0001", deceasedM1.memberCode)
 
         // TEST CASE 9: Member transferred to another family (BF-0001 -> BF-0002) -> Member ID NEVER changes
         val transferredM1 = engine.preserveMemberIdOnUpdate(
             existingMember = storedM1,
             updatedMember = storedM1.copy(familyCode = fam2)
         )
-        assertEquals("BF-2026-NK-0001", transferredM1.memberCode)
+        assertEquals("BPM-26-NKP-0001", transferredM1.memberCode)
         assertEquals("BF-0002", transferredM1.familyCode)
 
         // TEST CASE 10: Deleted Family ID & Deleted Member ID are NEVER reused
@@ -862,18 +896,18 @@ class BaglaDomainUnitTest {
         val fam4AfterDelete = engine.allocateFamilyId(familyDocId = "doc_fam_4", familyName = "ચોથો પરિવાર", requestId = "req_fam_4")
         assertEquals("BF-0004", fam4AfterDelete)
 
-        engine.markMemberDeleted(m4NextYearId) // BF-2027-HB-0001 deleted
+        engine.markMemberDeleted(m4NextYearId) // BPM-27-HBC-0001 deleted
         val mNextAfterDelete = engine.allocateMemberId(
-            member = FamilyMember(id = "m_2027_2", gujaratiName = "હિતેશ ભીખા", fatherName = "ભીખાભાઈ"),
+            member = FamilyMember(id = "m_2027_2", gujaratiName = "હિતેશ ભીખા ચૌધરી", fatherName = "ભીખાભાઈ ચૌધરી"),
             allMembers = emptyList(),
             registrationYear = 2027,
             requestId = "req_m_2027_2"
         )
-        assertEquals("BF-2027-HB-0002", mNextAfterDelete)
+        assertEquals("BPM-27-HBC-0002", mNextAfterDelete)
 
         // TEST CASE 11: Concurrent multi-threaded registrations produce ZERO duplicates + idempotent retry returns identical ID
         val retrySame = engine.allocateMemberId(navinGu, emptyList(), registrationYear = 2026, requestId = "req_m1")
-        assertEquals("BF-2026-NK-0001", retrySame)
+        assertEquals("BPM-26-NKP-0001", retrySame)
 
         val concurrentCount = 20
         val executor = java.util.concurrent.Executors.newFixedThreadPool(8)
@@ -882,7 +916,7 @@ class BaglaDomainUnitTest {
             executor.submit(java.util.concurrent.Callable {
                 startLatch.await()
                 engine.allocateMemberId(
-                    member = FamilyMember(id = "conc_$idx", fullName = "User$idx", fatherName = "Father$idx"),
+                    member = FamilyMember(id = "conc_$idx", fullName = "User$idx Patel", fatherName = "Father$idx Patel"),
                     allMembers = emptyList(),
                     registrationYear = 2026,
                     requestId = "conc_req_$idx"
@@ -894,28 +928,28 @@ class BaglaDomainUnitTest {
         executor.shutdown()
         assertEquals(concurrentCount, concurrentIds.toSet().size)
 
-        // TEST CASE 12: Existing legacy IDs & existing BF IDs are 100% preserved untouched (never overwritten)
+        // TEST CASE 12: Existing legacy IDs (B-DDMM-XX-NNN and BF-YYYY-XX-NNNN) & existing Family IDs are 100% preserved untouched
         val engine2 = com.example.domain.BaglaIdRegistryEngine()
-        val legacyMember = FamilyMember(id = "legacy_1", fullName = "Old Member", memberCode = "B-1508-NK-001", familyCode = "BF-0001")
-        val existingBfMember = FamilyMember(id = "existing_bf", fullName = "Existing BF", memberCode = "BF-2026-RM-0010", familyCode = "BF-0005")
+        val legacyBMember = FamilyMember(id = "legacy_1", fullName = "Old Member Patel", memberCode = "B-1508-NK-001", familyCode = "BF-0001")
+        val legacyBfMember = FamilyMember(id = "existing_bf", fullName = "Existing BF Patel", memberCode = "BF-2026-RM-0010", familyCode = "BF-0005")
         val existingFam = com.example.data.FamilyProfile(id = "fam_existing", familyName = "Existing Family", familyCode = "BF-0005")
-        engine2.seedFromExisting(listOf(existingFam), listOf(legacyMember, existingBfMember))
+        engine2.seedFromExisting(listOf(existingFam), listOf(legacyBMember, legacyBfMember))
 
-        assertEquals("B-1508-NK-001", engine2.allocateMemberId(legacyMember, listOf(legacyMember, existingBfMember), registrationYear = 2026))
-        assertEquals("BF-2026-RM-0010", engine2.allocateMemberId(existingBfMember, listOf(legacyMember, existingBfMember), registrationYear = 2026))
+        assertEquals("B-1508-NK-001", engine2.allocateMemberId(legacyBMember, listOf(legacyBMember, legacyBfMember), registrationYear = 2026))
+        assertEquals("BF-2026-RM-0010", engine2.allocateMemberId(legacyBfMember, listOf(legacyBMember, legacyBfMember), registrationYear = 2026))
         assertEquals("BF-0005", engine2.allocateFamilyId("fam_existing", "Existing Family", existingFamilyCode = "BF-0005"))
-        // Next new family starts strictly after highest existing (BF-0006), next 2026 member after 0010 (0011)
+        // Next new family starts strictly after highest existing (BF-0006), next 2026 member starts strictly after 0010 (BPM-26-NKP-0011)
         assertEquals("BF-0006", engine2.allocateFamilyId("fam_new", "New Family"))
         assertEquals(
-            "BF-2026-NK-0011",
+            "BPM-26-NKP-0011",
             engine2.allocateMemberId(
-                FamilyMember(id = "new_after_seed", fullName = "Navin", fatherName = "Kana"),
-                listOf(legacyMember, existingBfMember),
+                FamilyMember(id = "new_after_seed", fullName = "Navin Patel", fatherName = "Kana Patel"),
+                listOf(legacyBMember, legacyBfMember),
                 registrationYear = 2026
             )
         )
 
-        // Admin Validation Report verifies 0 duplicates & accurate counts/last IDs
+        // Admin Validation Report verifies 0 duplicates, accurate counts, last IDs, and Year-wise ID Generation Records
         val report = com.example.domain.BaglaIdSystem.buildValidationReport(
             families = listOf(
                 com.example.data.FamilyProfile(id = "f1", familyName = "F1", familyCode = "BF-0001"),
@@ -934,10 +968,15 @@ class BaglaDomainUnitTest {
         assertEquals(3, report.totalMembersRegistered)
         assertEquals(2, report.currentYearMembersRegistered)
         assertEquals("BF-0002", report.lastGeneratedFamilyId)
-        assertEquals("BF-2027-HB-0001", report.lastGeneratedMemberId)
+        assertEquals("BPM-27-HBC-0001", report.lastGeneratedMemberId)
         assertTrue(report.history.isNotEmpty())
+        assertEquals(2, report.yearWiseRecords.size)
+        assertEquals(2027, report.yearWiseRecords[0].year)
+        assertEquals(1, report.yearWiseRecords[0].memberCount)
+        assertEquals(2026, report.yearWiseRecords[1].year)
+        assertEquals(2, report.yearWiseRecords[1].memberCount)
 
-        // TEST CASE 13: Concurrent Family ID allocation across 8 threads produces 0 duplicates + idempotent retry returns exact same Family ID
+        // Concurrent Family ID allocation across 8 threads produces 0 duplicates + idempotent retry returns exact same Family ID
         val famEngine = com.example.domain.BaglaIdRegistryEngine()
         val famExec = java.util.concurrent.Executors.newFixedThreadPool(8)
         val famLatch = java.util.concurrent.CountDownLatch(1)
@@ -1026,6 +1065,140 @@ class BaglaDomainUnitTest {
             "ગોવદાભાઈ પટેલ",
             com.example.domain.ContactAndExportHelpers.resolveIdCardShortName(member, AppLanguage.GUJARATI)
         )
+    }
+
+    @Test
+    fun aiAgentService_allSixFunctionCallingToolsExecuteAccurately() {
+        val father = FamilyMember(
+            id = "m_kana",
+            fullName = "Kanabhai Bagla",
+            gujaratiName = "કાનાભાઈ બગલા",
+            village = "Tharad",
+            bloodGroup = "O+",
+            profession = "Farming",
+            phone = "9825011111",
+            memberCode = "BPM-26-KGB-0001",
+            familyCode = "BF-0001",
+            generation = 1L,
+            gender = "MALE"
+        )
+        val son = FamilyMember(
+            id = "m_navin",
+            fullName = "Navinbhai Kanabhai Chaudhary",
+            gujaratiName = "નવીનભાઈ કાનાભાઈ ચૌધરી",
+            fatherId = "m_kana",
+            fatherName = "Kanabhai Bagla",
+            village = "Tharad",
+            bloodGroup = "O+",
+            profession = "LIC Advisor",
+            phone = "9825022222",
+            memberCode = "BPM-26-NKC-0002",
+            familyCode = "BF-0001",
+            generation = 2L,
+            gender = "MALE"
+        )
+        val members = listOf(father, son)
+        val service = com.example.ai.AiAgentService()
+
+        // 1. search_members (Gujarati village + O+ blood group) via tool executor
+        val searchOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_SEARCH_MEMBERS,
+            args = mapOf("village" to "થરાદ", "bloodGroup" to "O+"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val searchCard = searchOut.card as? com.example.ai.AgentCardPayload.MemberSearchResults
+        assertNotNull(searchCard)
+        assertEquals(2, searchCard!!.members.size)
+
+        val licMatches = com.example.ai.AiAgentService.searchMembersLocally(
+            members = members,
+            occupation = "LIC"
+        )
+        assertEquals(1, licMatches.size)
+        assertEquals("m_navin", licMatches.first().id)
+
+        // 2. find_relationship
+        val relOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_FIND_RELATIONSHIP,
+            args = mapOf("person1Name" to "નવીનભાઈ", "person2Name" to "કાનાભાઈ"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val relCard = relOut.card as? com.example.ai.AgentCardPayload.RelationshipCard
+        assertNotNull(relCard)
+        assertTrue(relCard!!.result.connected)
+        assertEquals("પિતા", relCard.result.gujaratiTitle)
+
+        // 3. prepare_add_member (pending confirmation, never auto-saved)
+        val addOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_PREPARE_ADD_MEMBER,
+            args = mapOf(
+                "fullName" to "Rameshbhai Patel",
+                "fatherOrHusbandName" to "Kanabhai",
+                "village" to "Palanpur",
+                "mobile" to "9898012345",
+                "bloodGroup" to "B+",
+                "gender" to "MALE"
+            ),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val addCard = addOut.card as? com.example.ai.AgentCardPayload.PrepareAddMemberCard
+        assertNotNull(addCard)
+        assertEquals(com.example.ai.AgentDraftStatus.PENDING, addCard!!.status)
+        assertEquals("B+", addCard.bloodGroup)
+
+        // 4. create_family_event (pending confirmation)
+        val evOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_CREATE_FAMILY_EVENT,
+            args = mapOf(
+                "title" to "બગલા પરિવાર સ્નેહ મિલન",
+                "eventType" to "GATHERING",
+                "date" to "2026-12-25",
+                "village" to "રાણેસરી"
+            ),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val evCard = evOut.card as? com.example.ai.AgentCardPayload.CreateEventCard
+        assertNotNull(evCard)
+        assertEquals(com.example.ai.AgentDraftStatus.PENDING, evCard!!.status)
+        assertEquals("GATHERING", evCard.eventType)
+
+        // 5. generate_member_id_card
+        val idOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_GENERATE_MEMBER_ID_CARD,
+            args = mapOf("memberName" to "નવીનભાઈ"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val idCard = idOut.card as? com.example.ai.AgentCardPayload.MemberIdCardWidget
+        assertNotNull(idCard)
+        assertEquals("BPM-26-NKC-0002", idCard!!.memberCode)
+        assertEquals("BF-0001", idCard.familyCode)
+
+        // 6. draft_whatsapp_message
+        val waOut = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_DRAFT_WHATSAPP_MESSAGE,
+            args = mapOf(
+                "occasionType" to "SNEH_MILAN",
+                "recipientName" to "નવીનભાઈ",
+                "draftedGujaratiText" to "જય શ્રી કૃષ્ણ 🙏 સ્નેહ મિલનમાં પધારવા આમંત્રણ છે."
+            ),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val waCard = waOut.card as? com.example.ai.AgentCardPayload.WhatsAppDraftCard
+        assertNotNull(waCard)
+        assertEquals("9825022222", waCard!!.recipientPhone)
+        assertTrue(waCard.messageText.contains("જય શ્રી કૃષ્ણ"))
     }
 }
 

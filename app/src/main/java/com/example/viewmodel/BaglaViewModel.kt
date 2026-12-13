@@ -28,7 +28,7 @@ import com.example.data.UpdateCheckResult
 import com.example.data.UserProfile
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
-import com.example.data.BaglaIdCloudFunctionClient
+import com.example.data.BaglaIdFirestoreService
 import com.example.domain.BaglaIdRegistryEngine
 import com.example.domain.BaglaIdSystem
 import com.example.domain.FamilyLineageEngine
@@ -98,7 +98,7 @@ class BaglaViewModel(
     private val idRegistryEngine = BaglaIdRegistryEngine().apply {
         importStateJson(localFamilyStore.loadIdRegistryStateJson())
     }
-    private val idCloudClient = BaglaIdCloudFunctionClient()
+    private val idFirestoreService = BaglaIdFirestoreService(db = syncService.db)
     private val inFlightIdSubmissions = mutableSetOf<String>()
 
     private val _remoteIdHistory = MutableStateFlow<List<IdGenerationHistoryEntry>>(emptyList())
@@ -121,7 +121,7 @@ class BaglaViewModel(
     fun refreshRemoteIdAuditIfAdmin() {
         if (!isAdmin.value) return
         viewModelScope.launch {
-            idCloudClient.validateIdRegistryRemote().onSuccess { audit ->
+            idFirestoreService.fetchIdHistoryAndAuditDirect(scopePath = currentScope().rootPath()).onSuccess { audit ->
                 if (audit.history.isNotEmpty()) {
                     _remoteIdHistory.value = audit.history
                     refreshMergedIdHistory()
@@ -220,7 +220,7 @@ class BaglaViewModel(
             val adminStatus = isBootAdmin || releaseRepository.checkIsAdmin(currentUserId)
             if (adminStatus) {
                 viewModelScope.launch {
-                    idCloudClient.validateIdRegistryRemote().onSuccess { audit ->
+                    idFirestoreService.fetchIdHistoryAndAuditDirect(scopePath = currentScope().rootPath()).onSuccess { audit ->
                         if (audit.history.isNotEmpty()) {
                             _remoteIdHistory.value = audit.history
                             refreshMergedIdHistory()
@@ -492,25 +492,33 @@ class BaglaViewModel(
                     familyCode = resolvedFamilyCode
                 )
 
-                // Permanent Member ID rule:
-                // - Existing valid ID (BF-... or legacy B-...) NEVER changes on rename, father edit, death, or family transfer.
-                // - New member allocates via authoritative Cloud Function (with atomic transaction + idempotency),
-                //   falling back cleanly to thread-safe synchronized local engine if Functions aren't deployed yet.
+                // Permanent Member ID rule (100% Spark-Plan compatible):
+                // - Existing valid ID (BPM-..., legacy BF-..., legacy B-...) NEVER changes on rename, father edit, death, or family transfer.
+                // - New member allocates directly via atomic Firestore transaction (monotonic counter + collision-checked registry + idempotency),
+                //   falling back cleanly to the synchronized local engine if the device is offline.
                 val permanentMemberCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
                     existingRecord.memberCode.trim()
                 } else if (BaglaIdSystem.isValidMemberId(baseCandidate.memberCode)) {
                     baseCandidate.memberCode.trim()
                 } else {
                     val requestId = submissionKey
-                    val remoteCode = idCloudClient.allocateMemberIdRemote(
+                    val linkedFather = baseCandidate.fatherId
+                        .takeIf { it.isNotBlank() }
+                        ?.let { fid -> currentList.firstOrNull { it.id == fid } }
+                    val fatherEng = linkedFather?.fullName?.takeIf { it.isNotBlank() }
+                        ?: baseCandidate.fatherName.takeIf { it.any { c -> c in 'A'..'Z' || c in 'a'..'z' } }.orEmpty()
+                    val fatherGu = linkedFather?.gujaratiName?.takeIf { it.isNotBlank() }
+                        ?: baseCandidate.fatherName
+                    val remoteCode = idFirestoreService.allocateMemberIdAtomic(
                         requestId = requestId,
                         memberDocId = baseCandidate.id,
-                        familyCode = resolvedFamilyCode,
                         fullName = baseCandidate.fullName,
                         gujaratiName = baseCandidate.gujaratiName,
-                        fatherName = baseCandidate.fatherName,
+                        fatherEnglishName = fatherEng,
+                        fatherGujaratiName = fatherGu,
                         confirmedInitials = confirmedInitials,
                         existingMemberCode = baseCandidate.memberCode,
+                        existingMembers = currentList,
                         registrationYear = BaglaIdSystem.currentYear(),
                         scopePath = scope.rootPath()
                     ).getOrNull()
@@ -631,7 +639,7 @@ class BaglaViewModel(
                         // Permanently reserve deleted Member ID so it is NEVER reused
                         idRegistryEngine.markMemberDeleted(deletedCode)
                         persistIdRegistryState()
-                        runCatching { idCloudClient.markIdRecordDeletedRemote("MEMBER", deletedCode) }
+                        runCatching { idFirestoreService.markIdRecordDeletedDirect("MEMBER", deletedCode, scope.rootPath()) }
                     }
                     familyRepository.recordActivityLog(
                         scope = scope,
@@ -670,11 +678,12 @@ class BaglaViewModel(
                     else -> {
                         val requestId = submissionKey
                         val displayTitle = profile.familyName.trim().ifBlank { profile.gujaratiFamilyName.trim() }
-                        val remoteCode = idCloudClient.allocateFamilyIdRemote(
+                        val remoteCode = idFirestoreService.allocateFamilyIdAtomic(
                             requestId = requestId,
                             familyDocId = profile.id,
                             familyName = displayTitle,
                             existingFamilyCode = profile.familyCode,
+                            existingFamilies = currentFamilies,
                             scopePath = scope.rootPath()
                         ).getOrNull()
 
@@ -840,7 +849,7 @@ class BaglaViewModel(
                         // Permanently reserve deleted Family ID so it is NEVER reused
                         idRegistryEngine.markFamilyDeleted(deletedCode)
                         persistIdRegistryState()
-                        runCatching { idCloudClient.markIdRecordDeletedRemote("FAMILY", deletedCode) }
+                        runCatching { idFirestoreService.markIdRecordDeletedDirect("FAMILY", deletedCode, currentScope().rootPath()) }
                     }
                 }
                 .onFailure { handleWriteFailure(it, "Delete Family Profile") }

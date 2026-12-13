@@ -332,8 +332,10 @@ object ContactAndExportHelpers {
     }
 
     /**
-     * Generates a privacy-safe Digital Family ID QR payload (ONLY public emergency info:
-     * Member ID, Name, Branch, Village, Blood Group, Emergency Contact — NEVER private address or medical history).
+     * Generates a strictly privacy-safe Digital Family ID QR payload:
+     * Encodes ONLY the secure Member Profile deep-link reference alongside Family ID (`BF-0001`)
+     * and Member ID (`BPM-YY-ABC-0001`). NEVER embeds private phone numbers, addresses, health notes,
+     * birth dates, or personal details directly in the QR code.
      */
     fun buildSafeEmergencyQrPayload(
         member: FamilyMember,
@@ -345,18 +347,12 @@ object ContactAndExportHelpers {
         val famCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
             ?: member.familyCode.takeIf { BaglaIdSystem.isValidFamilyId(it) }
             ?: "BF-0001"
+        val memberRef = member.id.trim().ifBlank { code }
         return buildString {
             appendLine("BAGLA PARIVAR DIGITAL ID")
+            appendLine("Profile: baglaparivar://member/$memberRef?familyId=$famCode&memberId=$code")
             appendLine("Family ID: $famCode")
             appendLine("Member ID: $code")
-            appendLine("Name: ${member.fullName}")
-            if (member.gujaratiName.isNotBlank()) appendLine("નામ: ${member.gujaratiName}")
-            appendLine("Branch: ${member.branchName}")
-            val loc = member.village.ifBlank { member.city }
-            if (loc.isNotBlank()) appendLine("Village: $loc")
-            appendLine("Blood Group: ${member.bloodGroup}")
-            val emergency = member.emergencyContact.ifBlank { member.secondaryPhone }
-            if (emergency.isNotBlank()) appendLine("Emergency: $emergency")
         }.trim()
     }
 
