@@ -97,6 +97,8 @@ import com.example.domain.CloudPhotoEncoder
 import com.example.domain.FamilyTreeGraphBuilder
 import com.example.domain.MemberIdGenerator
 import com.example.ui.theme.BrightGold
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.domain.IdGenerationHistoryEntry
 import com.example.ui.theme.themePreviewColors
 import kotlinx.coroutines.Dispatchers
@@ -598,10 +600,12 @@ fun ApkPortalAndAdminScreen(
                 isMigrationRunning || syncDiagnostics.status == SyncStatus.SYNCING ->
                     if (isGu) "પરિવાર ડેટા અપડેટ થઈ રહ્યો છે..." else "Updating family data..."
                 isLocalMode ->
-                    if (isGu) "🟢 પરિવાર ડેટા ફોનમાં સુરક્ષિત છે" else "🟢 Family data is safely stored on device"
+                    if (isGu) "પરિવાર ડેટા ફોનમાં સુરક્ષિત છે" else "Family data is safely stored on device"
                 else ->
-                    if (isGu) "🟢 પરિવાર ડેટા સુરક્ષિત અને અપડેટ છે" else "🟢 Family data is safe & up to date"
+                    if (isGu) "પરિવાર ડેટા સુરક્ષિત અને અપડેટ છે" else "Family data is safe & up to date"
             }
+            val statusIconTint = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1E7E3E)
+            val statusFontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
             Surface(
                 modifier = Modifier
@@ -617,15 +621,30 @@ fun ApkPortalAndAdminScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (darkTheme) Color(0xFFA5E6B8) else Color(0xFF145A28),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_database_stack),
+                                contentDescription = if (isGu) "પરિવાર ડેટાબેઝ સુરક્ષિત" else "Family database safe",
+                                tint = statusIconTint,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .testTag("profile_safe_sync_database_icon")
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = statusFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (darkTheme) Color(0xFFA5E6B8) else Color(0xFF145A28),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
                         FilledTonalButton(
                             onClick = onTriggerGlobalSyncCheck,
@@ -650,6 +669,7 @@ fun ApkPortalAndAdminScreen(
                             Text(
                                 text = if (isGu) "રિફ્રેશ" else "Refresh",
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = statusFontFamily,
                                 fontWeight = FontWeight.Bold
                             )
                         }
