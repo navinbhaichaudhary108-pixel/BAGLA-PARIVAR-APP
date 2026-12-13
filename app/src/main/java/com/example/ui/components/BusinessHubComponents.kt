@@ -20,8 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -128,12 +126,14 @@ private data class DigitalBusinessCardDisplay(
     val addressLine: String,
     val hoursLine: String,
     val descriptionLine: String,
+    val ratingBadgeText: String,
+    val experienceBadgeText: String,
     val reviewCount: Long
 )
 
 private fun formatIndianMobileDisplay(raw: String): String {
     val clean = raw.trim()
-    if (clean.isBlank()) return "+91 98250 XXXXX"
+    if (clean.isBlank()) return ""
     val digits = clean.filter { it.isDigit() }
     return when {
         digits.length == 10 -> "+91 ${digits.substring(0, 5)} ${digits.substring(5)}"
@@ -148,81 +148,74 @@ private fun resolveBusinessCardDisplay(
     isGu: Boolean
 ): DigitalBusinessCardDisplay {
     val nameTrim = business.businessName.trim()
+    val subtitleTrim = business.subtitle.trim()
     val ownerTrim = business.ownerName.trim()
     val catTrim = business.category.trim()
-    val isLicAdvisor = nameTrim.contains("lic", ignoreCase = true) ||
-        catTrim.contains("વીમા", ignoreCase = true) ||
-        catTrim.contains("insurance", ignoreCase = true)
 
-    val title = when {
-        nameTrim.equals("LIC", ignoreCase = true) ||
-            nameTrim.equals("LIC Insurance", ignoreCase = true) ||
-            nameTrim.equals("LIC Advisor", ignoreCase = true) ->
-            "LIC Insurance & Financial Services"
-        nameTrim.isNotBlank() -> nameTrim
-        else -> "LIC Insurance & Financial Services"
+    val title = nameTrim.ifBlank {
+        if (isGu) "પરિવાર વ્યવસાય" else "Family Business"
     }
 
     val subtitle = when {
-        isLicAdvisor -> if (isGu) {
-            "નવીન ચૌધરી — LIC એડવાઇઝર & ફાઇનાન્સિયલ કન્સલ્ટન્ટ"
-        } else {
-            "Navin Chaudhary — LIC Advisor & Financial Consultant"
-        }
-        ownerTrim.isNotBlank() -> "$ownerTrim — ${catTrim.substringBefore("(").trim().ifBlank { if (isGu) "પરિવાર વ્યવસાય" else "Family Business" }}"
-        else -> catTrim.ifBlank { if (isGu) "બગલા પરિવાર વ્યવસાય" else "Bagla Parivar Business" }
-    }
-
-    val categoryTag = if (isLicAdvisor) {
-        "⚖ વીમા, ફાઇનાન્સ & બચત આયોજન (Insurance & Savings)"
-    } else {
-        val emoji = BusinessLocationHelper.categoryEmoji(catTrim)
-        "$emoji ${catTrim.ifBlank { if (isGu) "પરિવાર વ્યવસાય" else "Family Business" }}"
-    }
-
-    val ownerLine = when {
-        isLicAdvisor && (ownerTrim.isBlank() || ownerTrim.contains("navin", ignoreCase = true) || ownerTrim.contains("નવીન")) ->
-            "નવીનભાઈ કાનાભાઈ ચૌધરી (Navin Chaudhary)"
+        subtitleTrim.isNotBlank() -> subtitleTrim
+        ownerTrim.isNotBlank() && catTrim.isNotBlank() ->
+            "$ownerTrim — ${catTrim.substringBefore("(").trim()}"
         ownerTrim.isNotBlank() -> ownerTrim
-        else -> "નવીનભાઈ કાનાભાઈ ચૌધરી (Navin Chaudhary)"
+        else -> catTrim
+    }
+
+    val categoryTag = if (catTrim.isNotBlank()) {
+        val emoji = BusinessLocationHelper.categoryEmoji(catTrim)
+        if (catTrim.firstOrNull()?.isLetterOrDigit() == true) "$emoji $catTrim" else catTrim
+    } else {
+        ""
     }
 
     val rawPhone = business.phone.ifBlank { business.whatsappNumber }
     val mobileLine = formatIndianMobileDisplay(rawPhone)
 
-    val cleanLoc = BusinessLocationHelper.formatCleanShopLocation(business)
+    val addressTrim = business.address.trim()
+    val cityTrim = business.city.trim().takeUnless {
+        it.equals("India", ignoreCase = true) || it.equals("ભારત", ignoreCase = true)
+    }.orEmpty()
     val addressLine = when {
-        cleanLoc.isNotBlank() -> cleanLoc
-        business.address.isNotBlank() -> business.address.trim()
-        else -> if (isGu) "રાણેસરી, થરાદ (બનાસકાંઠા)" else "Ranesari, Tharad (Banaskantha)"
+        addressTrim.isNotBlank() && cityTrim.isNotBlank() && !addressTrim.contains(cityTrim, ignoreCase = true) ->
+            "$addressTrim, $cityTrim"
+        addressTrim.isNotBlank() -> addressTrim
+        else -> BusinessLocationHelper.formatCleanShopLocation(business)
     }
 
-    val hoursLine = business.openingHours.trim().ifBlank {
-        if (isGu) "સવારે ૯ થી રાત્રે ૮ | રવિવાર રજા" else "9:00 AM to 8:00 PM | Sunday Closed"
+    val hoursLine = business.openingHours.trim()
+    val descriptionLine = business.description.trim()
+
+    val reviewCount = business.effectiveReviewCount()
+    val avgRating = business.effectiveAverageRating()
+    val ratingBadgeText = if (reviewCount > 0L) {
+        val avgStr = String.format(Locale.US, "%.1f", avgRating)
+        if (isGu) "$avgStr ($reviewCount રિવ્યૂ)" else "$avgStr ($reviewCount)"
+    } else {
+        if (isGu) "0.0 (0 રિવ્યૂ)" else "0.0 (0)"
     }
 
-    val descriptionLine = business.description.trim().ifBlank {
-        if (isLicAdvisor) {
-            if (isGu) {
-                "LIC જીવન વીમો, ટર્મ પ્લાન, હેલ્થ ઇન્સ્યોરન્સ, પેન્શન, ચાઇલ્ડ એજ્યુકેશન અને બચત આયોજનની તમામ કામગીરી."
-            } else {
-                "Complete services for LIC Life Insurance, Term Plans, Health Insurance, Pension, Child Education & Savings Planning."
-            }
-        } else {
-            ""
-        }
+    val expYears = business.experienceYears.coerceAtLeast(0)
+    val experienceBadgeText = when {
+        expYears > 0 && isGu -> "$expYears+ વર્ષનો અનુભવ"
+        expYears > 0 -> "$expYears+ Yrs Exp"
+        isGu -> "પરિવાર વ્યવસાય"
+        else -> "Family Business"
     }
 
-    val reviewCount = (24L + business.recommendations.coerceAtLeast(0L))
     return DigitalBusinessCardDisplay(
         title = title,
         subtitle = subtitle,
         categoryTag = categoryTag,
-        ownerLine = ownerLine,
+        ownerLine = ownerTrim,
         mobileLine = mobileLine,
         addressLine = addressLine,
         hoursLine = hoursLine,
         descriptionLine = descriptionLine,
+        ratingBadgeText = ratingBadgeText,
+        experienceBadgeText = experienceBadgeText,
         reviewCount = reviewCount
     )
 }
@@ -231,12 +224,10 @@ private fun resolveBusinessCardDisplay(
  * Professional Digital Business Card for "પરિવારના વ્યવસાયો":
  * - Top-right subtle "✏ સુધારો" & "🗑 દૂર કરો" management tools (owner/admin gated)
  * - Circular formal owner portrait photo with solid forest-green verified checkmark badge (✔)
- * - Prominent business title + advisor subtitle + 3 trust/rating/experience pills
- * - Soft category banner pill
- * - Structured, uniformly bold & aligned Gujarati metadata rows (માલિક, મોબાઈલ, સરનામું, સમય)
- * - Clear service description + 2x2 action grid (કૉલ કરો, WhatsApp, મેપ / લોકેશન, વિઝિટિંગ કાર્ડ ડાઉનલોડ)
+ * - Fully editable business title, subtitle/tagline, category tag, experience years, metadata & description
+ * - Single-row equal-height 3-badge trust/rating/experience bar (zero wrapping)
+ * - Clean equal-width, equal-height 2x2 action grid (કૉલ કરો, WhatsApp, મેપ / લોકેશન, વિઝિટિંગ કાર્ડ ડાઉનલોડ)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExecutiveBusinessCard(
     business: FamilyBusiness,
@@ -422,42 +413,52 @@ fun ExecutiveBusinessCard(
                 }
             }
 
-            // Trust & Rating Badges: 3 Horizontal Mini Pill Badges underneath Header
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            // Trust & Rating Badges: Single horizontal non-wrapping 3-column row with equal height & font size
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("business_status_badges_row_${business.id}"),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Badge 1: "✔ વેરિફાઇડ બિઝનેસ" (green background, white text)
+                // Badge 1: "✓ વેરિફાઇડ બિઝનેસ" (green background, white text)
                 Surface(
                     shape = RoundedCornerShape(99.dp),
-                    color = VerifiedGreen
+                    color = VerifiedGreen,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Check,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
+                        Spacer(Modifier.width(2.5.dp))
                         Text(
-                            text = if (isGu) "વેરિફાઇડ બિઝનેસ" else "Verified Business",
+                            text = if (isGu) "વેરિફાઇડ બિઝનેસ" else "Verified",
                             fontFamily = bodyFont,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            letterSpacing = (-0.15).sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Badge 2: "★ 4.9 (24 રિવ્યૂ)" (soft yellow-gold tint, star icon — tap toggles like)
+                // Badge 2: Dynamic Rating & Review Count (tap to rate/like in real time)
                 Surface(
                     onClick = onRecommend,
                     shape = RoundedCornerShape(99.dp),
@@ -466,118 +467,153 @@ fun ExecutiveBusinessCard(
                         width = if (isLiked) 1.2.dp else 0.9.dp,
                         color = if (isLiked) RatingAmberBorder else RatingAmberBorder.copy(alpha = 0.45f)
                     ),
-                    modifier = Modifier.testTag("business_recommend_pill_${business.id}")
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .testTag("business_recommend_pill_${business.id}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Star,
                             contentDescription = null,
                             tint = RatingAmberBorder,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(11.dp)
                         )
+                        Spacer(Modifier.width(2.5.dp))
                         Text(
-                            text = if (isGu) "4.9 (${display.reviewCount} રિવ્યૂ)" else "4.9 (${display.reviewCount} Reviews)",
+                            text = display.ratingBadgeText,
                             fontFamily = bodyFont,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            letterSpacing = (-0.15).sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) BrightGold else RatingAmberText,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Badge 3: "10+ વર્ષનો અનુભવ" (soft beige tint)
+                // Badge 3: Dynamic Years of Experience (from editable experienceYears field)
                 Surface(
                     shape = RoundedCornerShape(99.dp),
                     color = if (isDark) Color(0xFF26302A) else ExperienceBeigeBg,
-                    border = BorderStroke(0.9.dp, if (isDark) Color(0xFF3B4A41) else Color(0xFFE2DFD7))
+                    border = BorderStroke(0.9.dp, if (isDark) Color(0xFF3B4A41) else Color(0xFFE2DFD7)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = display.experienceBadgeText,
+                            fontFamily = bodyFont,
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            letterSpacing = (-0.15).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color(0xFFE2E6E3) else Color(0xFF374151),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            // 2. Business Category Tag (Editable Soft Pill Banner)
+            if (display.categoryTag.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = categoryPillBg,
+                    border = BorderStroke(1.dp, categoryPillBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (isGu) "10+ વર્ષનો અનુભવ" else "10+ Years Experience",
+                        text = display.categoryTag,
                         fontFamily = bodyFont,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
+                        fontSize = 12.8.sp,
+                        lineHeight = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) Color(0xFFE2E6E3) else Color(0xFF374151),
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        color = if (isDark) BrightGold else RoyalMaroon,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
 
-            // 2. Business Category Tag (Soft Pill Banner)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = categoryPillBg,
-                border = BorderStroke(1.dp, categoryPillBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = display.categoryTag,
-                    fontFamily = bodyFont,
-                    fontSize = 12.8.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isDark) BrightGold else RoyalMaroon,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-            }
-
-            // 3. Structured, Bold Metadata (Uniformly Bold & Aligned Labels)
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = metaBoxBg,
-                border = BorderStroke(1.dp, metaBoxBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            // 3. Structured, Bold Metadata (Uniformly Bold & Aligned Labels — 100% Dynamic)
+            val hasAnyMeta = display.ownerLine.isNotBlank() ||
+                display.mobileLine.isNotBlank() ||
+                display.addressLine.isNotBlank() ||
+                display.hoursLine.isNotBlank()
+            if (hasAnyMeta) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = metaBoxBg,
+                    border = BorderStroke(1.dp, metaBoxBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    BusinessCardMetadataRow(
-                        icon = Icons.Filled.Person,
-                        iconTint = if (isDark) BrightGold else RoyalMaroon,
-                        label = if (isGu) "માલિક:" else "Owner:",
-                        value = display.ownerLine,
-                        labelColor = headingColor,
-                        valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
-                        isGu = isGu
-                    )
-                    BusinessCardMetadataRow(
-                        icon = Icons.Filled.Phone,
-                        iconTint = if (isDark) Color(0xFF4ADE80) else VerifiedGreen,
-                        label = if (isGu) "મોબાઈલ:" else "Mobile:",
-                        value = display.mobileLine,
-                        labelColor = headingColor,
-                        valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF1F2937),
-                        isGu = isGu,
-                        useLatinValueFont = true
-                    )
-                    BusinessCardMetadataRow(
-                        icon = Icons.Filled.LocationOn,
-                        iconTint = LocationPinAccentColor,
-                        label = if (isGu) "સરનામું:" else "Address:",
-                        value = display.addressLine,
-                        labelColor = headingColor,
-                        valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
-                        isGu = isGu
-                    )
-                    BusinessCardMetadataRow(
-                        icon = Icons.Filled.Schedule,
-                        iconTint = if (isDark) BrightGold else Color(0xFFB45309),
-                        label = if (isGu) "સમય:" else "Hours:",
-                        value = display.hoursLine,
-                        labelColor = headingColor,
-                        valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
-                        isGu = isGu
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (display.ownerLine.isNotBlank()) {
+                            BusinessCardMetadataRow(
+                                icon = Icons.Filled.Person,
+                                iconTint = if (isDark) BrightGold else RoyalMaroon,
+                                label = if (isGu) "માલિક:" else "Owner:",
+                                value = display.ownerLine,
+                                labelColor = headingColor,
+                                valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
+                                isGu = isGu
+                            )
+                        }
+                        if (display.mobileLine.isNotBlank()) {
+                            BusinessCardMetadataRow(
+                                icon = Icons.Filled.Phone,
+                                iconTint = if (isDark) Color(0xFF4ADE80) else VerifiedGreen,
+                                label = if (isGu) "મોબાઈલ:" else "Mobile:",
+                                value = display.mobileLine,
+                                labelColor = headingColor,
+                                valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF1F2937),
+                                isGu = isGu,
+                                useLatinValueFont = true
+                            )
+                        }
+                        if (display.addressLine.isNotBlank()) {
+                            BusinessCardMetadataRow(
+                                icon = Icons.Filled.LocationOn,
+                                iconTint = LocationPinAccentColor,
+                                label = if (isGu) "સરનામું:" else "Address:",
+                                value = display.addressLine,
+                                labelColor = headingColor,
+                                valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
+                                isGu = isGu
+                            )
+                        }
+                        if (display.hoursLine.isNotBlank()) {
+                            BusinessCardMetadataRow(
+                                icon = Icons.Filled.Schedule,
+                                iconTint = if (isDark) BrightGold else Color(0xFFB45309),
+                                label = if (isGu) "સમય:" else "Hours:",
+                                value = display.hoursLine,
+                                labelColor = headingColor,
+                                valueColor = if (isDark) Color(0xFFE7ECE9) else Color(0xFF262E2A),
+                                isGu = isGu
+                            )
+                        }
+                    }
                 }
             }
 
@@ -599,7 +635,7 @@ fun ExecutiveBusinessCard(
                 }
             }
 
-            // 4. Clear Service Description
+            // 4. Clear Service Description (100% Editable)
             if (display.descriptionLine.isNotBlank()) {
                 Text(
                     text = display.descriptionLine,
@@ -611,135 +647,142 @@ fun ExecutiveBusinessCard(
                 )
             }
 
-            // 5. Action Buttons 2x2 Grid
+            // 5. Action Buttons Equal 2x2 Grid (Identical Width, Fixed 48.dp Height, Uniform Radius & Centered Alignment)
+            val buttonShape = RoundedCornerShape(12.dp)
+            val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Row 1: Maroon "📞 કૉલ કરો" | Forest Green "💬 WhatsApp"
+                // Row 1: Maroon "કૉલ કરો" | Forest Green "WhatsApp"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = onCall,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = buttonShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = RoyalMaroon,
                             contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        contentPadding = buttonPadding,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("business_call_btn_${business.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Call,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (isGu) "કૉલ કરો" else "Call Now",
                             fontFamily = bodyFont,
-                            fontSize = 13.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Button(
                         onClick = onWhatsApp,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = buttonShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = WhatsAppGreen,
                             contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        contentPadding = buttonPadding,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("business_wa_btn_${business.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Chat,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = "WhatsApp",
                             fontFamily = InterFontFamily,
-                            fontSize = 13.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                // Row 2: Cream/Beige Border "📍 મેપ / લોકેશન" | "📇 વિઝિટિંગ કાર્ડ ડાઉનલોડ"
+                // Row 2: Cream/Beige Border "મેપ / લોકેશન" | "વિઝિટિંગ કાર્ડ ડાઉનલોડ"
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = onMap,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = buttonShape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (isDark) Color(0xFF202A25) else CreamButtonBg,
                             contentColor = if (isDark) Color(0xFFF3EFE6) else Color(0xFF1F2937)
                         ),
                         border = BorderStroke(1.2.dp, if (isDark) Color(0xFF3E4E45) else CreamButtonBorder),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        contentPadding = buttonPadding,
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("business_map_btn_${business.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.LocationOn,
                             contentDescription = null,
                             tint = LocationPinAccentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (isGu) "મેપ / લોકેશન" else "Map / Location",
                             fontFamily = bodyFont,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) Color(0xFFF3EFE6) else Color(0xFF1F2937),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     OutlinedButton(
                         onClick = onOpenVisitingCard,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = buttonShape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (isDark) Color(0xFF202A25) else CreamButtonBg,
                             contentColor = if (isDark) BrightGold else DeepMaroon
                         ),
                         border = BorderStroke(1.2.dp, if (isDark) Color(0xFF3E4E45) else CreamButtonBorder),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        contentPadding = buttonPadding,
                         modifier = Modifier
-                            .weight(1.15f)
-                            .height(46.dp)
+                            .weight(1f)
+                            .height(48.dp)
                             .testTag("business_visiting_card_btn_${business.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Badge,
                             contentDescription = null,
                             tint = if (isDark) BrightGold else RoyalMaroon,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (isGu) "વિઝિટિંગ કાર્ડ ડાઉનલોડ" else "Download Card",
                             fontFamily = bodyFont,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
+                            letterSpacing = (-0.2).sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isDark) BrightGold else DeepMaroon,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1099,22 +1142,30 @@ fun BusinessVisitingCardModal(
 
                             HorizontalDivider(color = BrightGold.copy(alpha = 0.35f))
 
-                            VisitingCardInfoRow(
-                                label = if (isGu) "માલિક" else "Owner",
-                                value = display.ownerLine
-                            )
-                            VisitingCardInfoRow(
-                                label = if (isGu) "મોબાઈલ" else "Mobile",
-                                value = display.mobileLine
-                            )
-                            VisitingCardInfoRow(
-                                label = if (isGu) "સરનામું" else "Address",
-                                value = display.addressLine
-                            )
-                            VisitingCardInfoRow(
-                                label = if (isGu) "સમય" else "Hours",
-                                value = display.hoursLine
-                            )
+                            if (display.ownerLine.isNotBlank()) {
+                                VisitingCardInfoRow(
+                                    label = if (isGu) "માલિક" else "Owner",
+                                    value = display.ownerLine
+                                )
+                            }
+                            if (display.mobileLine.isNotBlank()) {
+                                VisitingCardInfoRow(
+                                    label = if (isGu) "મોબાઈલ" else "Mobile",
+                                    value = display.mobileLine
+                                )
+                            }
+                            if (display.addressLine.isNotBlank()) {
+                                VisitingCardInfoRow(
+                                    label = if (isGu) "સરનામું" else "Address",
+                                    value = display.addressLine
+                                )
+                            }
+                            if (display.hoursLine.isNotBlank()) {
+                                VisitingCardInfoRow(
+                                    label = if (isGu) "સમય" else "Hours",
+                                    value = display.hoursLine
+                                )
+                            }
 
                             // Clickable "📍 Google Maps લોકેશન જુઓ" link inside the card
                             Surface(
@@ -1164,6 +1215,8 @@ fun BusinessVisitingCardModal(
                             displayAddress = display.addressLine,
                             displayHours = display.hoursLine,
                             displayDescription = display.descriptionLine,
+                            displayRatingBadge = display.ratingBadgeText,
+                            displayExperienceBadge = display.experienceBadgeText,
                             language = language,
                             shareAfterSave = false
                         )
@@ -1356,7 +1409,7 @@ fun ShopInteractiveMapPickerDialog(
                     }
                 }
 
-                // Self-contained Interactive Slippy-Tile Map WebView (Carto Voyager + OSM + ESRI fallback)
+                // Self-contained Interactive Slippy-Tile Map WebView (Keyless OpenStreetMap + Esri Street fallback)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1383,6 +1436,15 @@ fun ShopInteractiveMapPickerDialog(
                                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 settings.setGeolocationEnabled(false)
+                                settings.userAgentString = "${settings.userAgentString} BaglaParivarAndroid/1.0"
+                                setOnTouchListener { v, event ->
+                                    if (event.action == android.view.MotionEvent.ACTION_DOWN ||
+                                        event.action == android.view.MotionEvent.ACTION_MOVE
+                                    ) {
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    }
+                                    false
+                                }
                                 webChromeClient = WebChromeClient()
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
@@ -1616,7 +1678,7 @@ private fun buildInteractiveSlippyMapHtml(lat: Double, lng: Double): String {
       <button class="ctrl-btn" id="btnCenter" type="button" style="font-size:15px;">&#8982;</button>
     </div>
     <div id="coordPill">$latStr, $lngStr</div>
-    <div id="attrib">&copy; OpenStreetMap &bull; CARTO</div>
+    <div id="attrib">&copy; OpenStreetMap contributors</div>
   </div>
 
   <script>
@@ -1655,10 +1717,10 @@ private fun buildInteractiveSlippyMapHtml(lat: Double, lng: Double): String {
       }
 
       function tileUrls(z, tx, ty) {
-        var subs = ['a', 'b', 'c', 'd'];
+        var subs = ['a', 'b', 'c'];
         var sub = subs[Math.abs(tx + ty) % subs.length];
         return [
-          'https://' + sub + '.basemaps.cartocdn.com/rastertiles/voyager/' + z + '/' + tx + '/' + ty + '.png',
+          'https://' + sub + '.tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png',
           'https://tile.openstreetmap.org/' + z + '/' + tx + '/' + ty + '.png',
           'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/' + z + '/' + ty + '/' + tx
         ];

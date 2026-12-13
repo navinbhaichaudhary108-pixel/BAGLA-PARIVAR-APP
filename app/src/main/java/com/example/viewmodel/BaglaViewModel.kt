@@ -835,32 +835,43 @@ class BaglaViewModel(
         }
     }
 
-    fun recommendBusiness(business: FamilyBusiness) {
+    fun rateBusiness(business: FamilyBusiness, stars: Int) {
         if (rejectReadOnlyIfNeeded()) return
         val id = business.id.trim()
         if (id.isBlank() || !inFlightBusinessLikes.add(id)) return
-        val wasLiked = id in _likedBusinessIds.value
-        val delta = if (wasLiked) -1L else 1L
-        val nextLiked = if (wasLiked) _likedBusinessIds.value - id else _likedBusinessIds.value + id
+        val safeStars = stars.coerceIn(0, 5)
+        val prevLiked = _likedBusinessIds.value
+        val nextLiked = if (safeStars > 0) prevLiked + id else prevLiked - id
         _likedBusinessIds.value = nextLiked
         localEcosystemStore.saveLikedBusinessIds(currentUserId, nextLiked)
         viewModelScope.launch {
             try {
-                ecosystemRepository.recommendBusinessAtomic(currentScope(), id, delta)
+                ecosystemRepository.rateBusinessAtomic(currentScope(), id, currentUserId, safeStars)
                     .onSuccess {
                         syncService.clearWriteError()
                         syncService.triggerImmediateRestRefreshIfActive()
+                        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                            if (safeStars > 0) "તમારો $safeStars★ રિવ્યૂ સેવ થયો!" else "રિવ્યૂ દૂર કર્યો."
+                        } else {
+                            if (safeStars > 0) "Your $safeStars★ review was saved!" else "Review removed."
+                        }
                     }
                     .onFailure { err ->
-                        val reverted = if (wasLiked) _likedBusinessIds.value + id else _likedBusinessIds.value - id
-                        _likedBusinessIds.value = reverted
-                        localEcosystemStore.saveLikedBusinessIds(currentUserId, reverted)
-                        handleWriteFailure(err, "Like Business")
+                        _likedBusinessIds.value = prevLiked
+                        localEcosystemStore.saveLikedBusinessIds(currentUserId, prevLiked)
+                        handleWriteFailure(err, "Rate Business")
                     }
             } finally {
                 inFlightBusinessLikes.remove(id)
             }
         }
+    }
+
+    fun recommendBusiness(business: FamilyBusiness) {
+        val id = business.id.trim()
+        if (id.isBlank()) return
+        val wasLiked = id in _likedBusinessIds.value || business.userRating(currentUserId) > 0
+        rateBusiness(business, if (wasLiked) 0 else 5)
     }
 
     fun deleteBusiness(businessId: String) {

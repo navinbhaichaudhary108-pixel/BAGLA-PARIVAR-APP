@@ -31,6 +31,7 @@ enum class FestivalTheme(val guLabel: String, val enLabel: String) {
 data class FamilyBusiness(
     @DocumentId val id: String = "",
     val businessName: String = "",
+    val subtitle: String = "",
     val ownerName: String = "",
     val category: String = "કરિયાણા & જનરલ સ્ટોર (Grocery & General Store)",
     val description: String = "",
@@ -47,10 +48,35 @@ data class FamilyBusiness(
     val familyDiscount: String = "",
     val logoUri: String = "",
     val verified: Boolean = false,
+    val experienceYears: Int = 0,
     val recommendations: Long = 0L,
+    val ratingSum: Long = 0L,
+    val ratingCount: Long = 0L,
+    val ratingsByUser: Map<String, Long> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun effectiveReviewCount(): Long {
+        val mapCount = ratingsByUser.size.toLong()
+        return maxOf(ratingCount, mapCount, recommendations).coerceAtLeast(0L)
+    }
+
+    fun effectiveAverageRating(): Double {
+        val totalReviews = effectiveReviewCount()
+        if (totalReviews <= 0L) return 0.0
+        val explicitSum = when {
+            ratingSum > 0L -> ratingSum
+            ratingsByUser.isNotEmpty() -> ratingsByUser.values.sum()
+            else -> totalReviews * 5L
+        }
+        return (explicitSum.toDouble() / totalReviews.toDouble()).coerceIn(0.0, 5.0)
+    }
+
+    fun userRating(userId: String): Int {
+        if (userId.isBlank()) return 0
+        return (ratingsByUser[userId] ?: 0L).toInt().coerceIn(0, 5)
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

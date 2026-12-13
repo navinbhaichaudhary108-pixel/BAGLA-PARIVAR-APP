@@ -85,6 +85,10 @@ import com.example.ui.components.ExecutiveBusinessCard
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.PinCodeAutoFillField
 import com.example.ui.components.ShopInteractiveMapPickerDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -98,9 +102,9 @@ import java.util.Locale
  * - Royal header bar with "+ બિઝનેસ ઉમેરો"
  * - Search + City Filter Dropdown (શહેર મુજબ) + Category Filter (શ્રેણી મુજબ)
  * - 3-mode Exact Shop Map Location Picker (GPS / Interactive Map Pin / Google Maps Link)
- * - Owner / Super Admin gated Edit & Delete
- * - Royal Maroon-and-Gold Digital Visiting Card Modal with WhatsApp share & copy
- * - Clean Directory Professionals cards without duplicate occupation labels
+ * - Owner / Super Admin gated Edit & Delete (all card fields fully editable)
+ * - Dynamic per-user Star Rating & Review dialog
+ * - Royal Maroon-and-Gold Digital Visiting Card Modal with PNG download, WhatsApp share & copy
  */
 @Composable
 fun BusinessHubScreen(
@@ -109,6 +113,7 @@ fun BusinessHubScreen(
     members: List<FamilyMember>,
     onSaveBusiness: (FamilyBusiness, () -> Unit) -> Unit,
     onRecommendBusiness: (FamilyBusiness) -> Unit,
+    onRateBusiness: (FamilyBusiness, Int) -> Unit = { b, _ -> onRecommendBusiness(b) },
     onDeleteBusiness: (String) -> Unit,
     currentUserId: String = "",
     currentUserName: String = "",
@@ -126,6 +131,7 @@ fun BusinessHubScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
     var visitingCardBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
+    var ratingBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
     var pendingDeleteBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
 
     // Custom categories synced from Firestore businesses
@@ -180,6 +186,7 @@ fun BusinessHubScreen(
                 b.address.lowercase().contains(selectedCity!!.lowercase())
             val qOk = q.isEmpty() ||
                 b.businessName.lowercase().contains(q) ||
+                b.subtitle.lowercase().contains(q) ||
                 b.ownerName.lowercase().contains(q) ||
                 b.category.lowercase().contains(q) ||
                 b.city.lowercase().contains(q) ||
@@ -512,12 +519,13 @@ fun BusinessHubScreen(
                     currentUserRole = currentUserRole,
                     isSuperAdmin = isAdmin
                 )
+                val effectiveUserRating = biz.userRating(currentUserId.ifBlank { "local_device" })
                 ExecutiveBusinessCard(
                     business = biz,
                     ownerPhotoUri = findOwnerPhotoUri(biz.ownerName),
                     isGu = isGu,
                     canManage = canManage,
-                    isLiked = biz.id in likedBusinessIds,
+                    isLiked = biz.id in likedBusinessIds || effectiveUserRating > 0,
                     onCall = {
                         ContactAndExportHelpers.dialPhone(context, biz.phone.ifBlank { biz.whatsappNumber })
                     },
@@ -534,12 +542,29 @@ fun BusinessHubScreen(
                         ContactAndExportHelpers.openExternalWebUrl(context, mapUrl)
                     },
                     onOpenVisitingCard = { visitingCardBusiness = biz },
-                    onRecommend = { onRecommendBusiness(biz) },
+                    onRecommend = { ratingBusiness = biz },
                     onEdit = { editingBusiness = biz },
                     onDelete = { pendingDeleteBusiness = biz }
                 )
             }
         }
+    }
+
+    // Interactive Star Rating & Like Dialog (live dynamic rating & review count)
+    ratingBusiness?.let { bizToRate ->
+        val latestBiz = businesses.firstOrNull { it.id == bizToRate.id } ?: bizToRate
+        val userKey = currentUserId.ifBlank { "local_device" }
+        val existingStars = latestBiz.userRating(userKey)
+        BusinessRatingDialog(
+            business = latestBiz,
+            initialStars = existingStars,
+            isGu = isGu,
+            onDismiss = { ratingBusiness = null },
+            onSubmitRating = { stars ->
+                ratingBusiness = null
+                onRateBusiness(latestBiz, stars)
+            }
+        )
     }
 
     // Searchable Category Filter Picker for Main Business Directory
@@ -561,9 +586,10 @@ fun BusinessHubScreen(
 
     // Interactive Royal Digital Visiting Card Modal
     visitingCardBusiness?.let { biz ->
+        val latestBiz = businesses.firstOrNull { it.id == biz.id } ?: biz
         BusinessVisitingCardModal(
-            business = biz,
-            ownerPhotoUri = findOwnerPhotoUri(biz.ownerName),
+            business = latestBiz,
+            ownerPhotoUri = findOwnerPhotoUri(latestBiz.ownerName),
             language = language,
             onDismiss = { visitingCardBusiness = null }
         )
@@ -653,14 +679,19 @@ private fun AddEditBusinessDialog(
     val isEditing = !initial?.id.isNullOrBlank()
 
     var name by remember { mutableStateOf(initial?.businessName.orEmpty()) }
+    var subtitle by remember { mutableStateOf(initial?.subtitle.orEmpty()) }
+    var experienceYearsInput by remember {
+        mutableStateOf(
+            if ((initial?.experienceYears ?: 0) > 0) initial!!.experienceYears.toString() else ""
+        )
+    }
     var owner by remember { mutableStateOf(initial?.ownerName?.ifBlank { defaultOwnerName } ?: defaultOwnerName) }
-    var selectedCategory by remember {
+    var categoryInput by remember {
         mutableStateOf(
             initial?.category?.takeIf { it.isNotBlank() }
                 ?: DEFAULT_SELECTABLE_BUSINESS_CATEGORIES.first()
         )
     }
-    var customCategoryInput by remember { mutableStateOf("") }
     var showCategoryPicker by remember { mutableStateOf(false) }
 
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
@@ -758,8 +789,8 @@ private fun AddEditBusinessDialog(
         }
     }
 
-    val isCustomSelected = selectedCategory == CUSTOM_BUSINESS_CATEGORY_OPTION
-    val resolvedCategory = if (isCustomSelected) customCategoryInput.trim().take(80) else selectedCategory.trim()
+    val resolvedCategory = categoryInput.trim().take(120)
+    val parsedExperienceYears = experienceYearsInput.trim().toIntOrNull()?.coerceIn(0, 100) ?: 0
     val canSave = name.isNotBlank() && resolvedCategory.isNotBlank()
 
     AlertDialog(
@@ -782,80 +813,105 @@ private fun AddEditBusinessDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { name = it.take(160) },
                     label = { Text(if (isGu) "બિઝનેસનું નામ *" else "Business Name *") },
+                    placeholder = { Text(if (isGu) "ઉદા. Okhabhai LIC Office" else "e.g. Okhabhai LIC Office") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("business_name_input")
                 )
                 OutlinedTextField(
-                    value = owner,
-                    onValueChange = { owner = it },
-                    label = { Text(if (isGu) "માલિકનું નામ" else "Owner Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Searchable Category Selector
-                Text(
-                    text = if (isGu) "શ્રેણી પસંદ કરો *" else "Select Category *",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Surface(
-                    onClick = { showCategoryPicker = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isCustomSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                    value = subtitle,
+                    onValueChange = { subtitle = it.take(180) },
+                    label = { Text(if (isGu) "સબટાઇટલ / ટેગલાઇન / ભૂમિકા" else "Subtitle / Tagline / Role") },
+                    placeholder = {
+                        Text(
+                            if (isGu) "ઉદા. નવીન ચૌધરી — LIC એડવાઇઝર & ફાઇનાન્સિયલ કન્સલ્ટન્ટ"
+                            else "e.g. Navin Chaudhary — LIC Advisor & Financial Consultant"
+                        )
                     },
-                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+                    maxLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .testTag("business_category_selector")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Category,
-                            contentDescription = null,
-                            tint = RoyalMaroon,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = selectedCategory,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "Choose category",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                        .testTag("business_subtitle_input")
+                )
+                OutlinedTextField(
+                    value = experienceYearsInput,
+                    onValueChange = { raw ->
+                        experienceYearsInput = raw.filter { it.isDigit() }.take(3)
+                    },
+                    label = { Text(if (isGu) "અનુભવના વર્ષો (Years of Experience)" else "Years of Experience") },
+                    placeholder = { Text(if (isGu) "ઉદા. 10" else "e.g. 10") },
+                    supportingText = {
+                        if (parsedExperienceYears > 0) {
+                            Text(
+                                text = if (isGu) "કાર્ડ બેજ પર '$parsedExperienceYears+ વર્ષનો અનુભવ' દેખાશે"
+                                else "Displays as '$parsedExperienceYears+ Yrs Exp' on card badge"
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("business_experience_input")
+                )
+                OutlinedTextField(
+                    value = owner,
+                    onValueChange = { owner = it.take(120) },
+                    label = { Text(if (isGu) "માલિકનું નામ" else "Owner Name") },
+                    placeholder = { Text(if (isGu) "ઉદા. નવીનભાઈ કાનાભાઈ ચૌધરી" else "Owner full name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("business_owner_input")
+                )
 
-                if (isCustomSelected) {
-                    OutlinedTextField(
-                        value = customCategoryInput,
-                        onValueChange = { customCategoryInput = it.take(80) },
-                        label = { Text(if (isGu) "નવી શ્રેણીનું નામ *" else "New Category Name *") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("custom_business_category_input")
+                // Editable Category / Department Tag with 1-tap Preset Picker
+                OutlinedTextField(
+                    value = categoryInput,
+                    onValueChange = { categoryInput = it.take(120) },
+                    label = { Text(if (isGu) "શ્રેણી / વિભાગ ટેગ *" else "Category / Department Tag *") },
+                    placeholder = {
+                        Text(
+                            if (isGu) "ઉદા. વીમા, ફાઇનાન્સ & બચત આયોજન (Insurance & Savings)"
+                            else "e.g. Insurance, Finance & Savings"
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showCategoryPicker = true },
+                            modifier = Modifier.testTag("business_category_selector")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Category,
+                                contentDescription = if (isGu) "યાદીમાંથી શ્રેણી પસંદ કરો" else "Pick preset category",
+                                tint = RoyalMaroon
+                            )
+                        }
+                    },
+                    maxLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("business_category_input")
+                )
+                TextButton(
+                    onClick = { showCategoryPicker = true },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = RoyalMaroon,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isGu) "તૈયાર શ્રેણી યાદીમાંથી પસંદ કરો" else "Choose from standard categories",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalMaroon
                     )
                 }
 
@@ -1120,6 +1176,7 @@ private fun AddEditBusinessDialog(
                             FamilyBusiness(
                                 id = initial?.id.orEmpty(),
                                 businessName = name.trim(),
+                                subtitle = subtitle.trim(),
                                 ownerName = owner.trim(),
                                 category = resolvedCategory,
                                 phone = phone.trim(),
@@ -1139,7 +1196,11 @@ private fun AddEditBusinessDialog(
                                 openingHours = hours.trim(),
                                 description = desc.trim(),
                                 verified = initial?.verified ?: true,
+                                experienceYears = parsedExperienceYears,
                                 recommendations = initial?.recommendations ?: 0L,
+                                ratingSum = initial?.ratingSum ?: 0L,
+                                ratingCount = initial?.ratingCount ?: 0L,
+                                ratingsByUser = initial?.ratingsByUser ?: emptyMap(),
                                 createdAt = initial?.createdAt
                             )
                         )
@@ -1165,12 +1226,12 @@ private fun AddEditBusinessDialog(
             title = if (isGu) "વ્યવસાયની શ્રેણી પસંદ કરો" else "Select Business Category",
             isGu = isGu,
             customCategories = customCategoriesFromFirestore,
-            selectedCategory = selectedCategory,
+            selectedCategory = categoryInput,
             includeAllOption = false,
-            includeCustomCreationOption = true,
+            includeCustomCreationOption = false,
             onSelect = { chosen ->
-                if (chosen != null) {
-                    selectedCategory = chosen
+                if (!chosen.isNullOrBlank()) {
+                    categoryInput = chosen
                 }
                 showCategoryPicker = false
             },
@@ -1371,6 +1432,142 @@ private fun SearchableCategoryPickerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(if (isGu) "બંધ કરો" else "Close")
+            }
+        }
+    )
+}
+
+/**
+ * Interactive Star Rating & Like Dialog for real-time dynamic business reviews.
+ * Users can tap 1–5 stars (defaults to 5 stars for instant 1-tap like/rating) or remove their rating.
+ */
+@Composable
+private fun BusinessRatingDialog(
+    business: FamilyBusiness,
+    initialStars: Int,
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSubmitRating: (Int) -> Unit
+) {
+    var selectedStars by remember(business.id, initialStars) {
+        mutableStateOf(if (initialStars in 1..5) initialStars else 5)
+    }
+    val totalReviews = business.effectiveReviewCount()
+    val avgRating = business.effectiveAverageRating()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isGu) "બિઝનેસ રેટિંગ અને લાઇક" else "Rate & Like Business",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = RoyalMaroon
+                )
+                Text(
+                    text = business.businessName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = WarmGoldContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = if (totalReviews > 0L) {
+                            val avgStr = String.format(Locale.US, "%.1f", avgRating)
+                            if (isGu) "હાલનું રેટિંગ: ★ $avgStr ($totalReviews રિવ્યૂ)"
+                            else "Current Rating: ★ $avgStr ($totalReviews Reviews)"
+                        } else {
+                            if (isGu) "હજી સુધી કોઈ રિવ્યૂ નથી — પ્રથમ રિવ્યૂ આપો!"
+                            else "No reviews yet — be the first to rate!"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = DeepMaroon,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (star in 1..5) {
+                        IconButton(
+                            onClick = { selectedStars = star },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("business_rating_star_$star")
+                        ) {
+                            Icon(
+                                imageVector = if (star <= selectedStars) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                contentDescription = "$star stars",
+                                tint = if (star <= selectedStars) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = when (selectedStars) {
+                        5 -> if (isGu) "5★ ઉત્તમ સેવા (લાઇક)" else "5★ Excellent Service"
+                        4 -> if (isGu) "4★ ખૂબ સરસ" else "4★ Very Good"
+                        3 -> if (isGu) "3★ સારું" else "3★ Good"
+                        2 -> if (isGu) "2★ સાધારણ" else "2★ Fair"
+                        else -> if (isGu) "1★ સુધારાની જરૂર" else "1★ Needs Improvement"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = DeepMaroon
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmitRating(selectedStars) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RoyalMaroon,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("business_rating_submit_btn")
+            ) {
+                Text(
+                    text = if (isGu) "રેટિંગ સેવ કરો" else "Save Rating",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (initialStars > 0) {
+                    TextButton(
+                        onClick = { onSubmitRating(0) },
+                        modifier = Modifier.testTag("business_rating_remove_btn")
+                    ) {
+                        Text(
+                            text = if (isGu) "હટાવો" else "Remove",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
             }
         }
     )

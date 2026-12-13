@@ -143,10 +143,11 @@
     },
     "FamilyBusiness": {
       "title": "FamilyBusiness",
-      "description": "Family Business Hub listing with categories, discounts, recommendations, and contact links.",
+      "description": "Family Business Hub listing with editable tagline, experience years, categories, discounts, dynamic per-user ratings/reviews, and contact links.",
       "type": "object",
       "properties": {
         "businessName": { "type": "string" },
+        "subtitle": { "type": "string" },
         "ownerName": { "type": "string" },
         "category": { "type": "string" },
         "description": { "type": "string" },
@@ -160,7 +161,11 @@
         "familyDiscount": { "type": "string" },
         "logoUri": { "type": "string" },
         "verified": { "type": "boolean" },
+        "experienceYears": { "type": "integer" },
         "recommendations": { "type": "integer" },
+        "ratingSum": { "type": "integer" },
+        "ratingCount": { "type": "integer" },
+        "ratingsByUser": { "type": "object", "description": "Map of uid -> 1..5 star rating for automatic average rating & review count" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

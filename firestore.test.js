@@ -1229,5 +1229,79 @@ test("BAGLA PARIVAR Family ID & Member ID System: immutable IDs, legacy preserva
   await assertFails(adminDb.collection("id_idempotency_keys").doc("req_1").get());
 });
 
+test("FamilyBusiness: editable subtitle, experienceYears, category tag & dynamic per-user rating updates succeed while invalid bounds fail", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastTime(8000);
+
+  const bizRef = aliceDb.collection("families").doc(globalId).collection("businesses").doc("biz_lic_1");
+
+  // Create with all editable fields and initial dynamic rating map
+  await assertSucceeds(
+    bizRef.set({
+      businessName: "Okhabhai LIC Office",
+      subtitle: "નવીન ચૌધરી — LIC એડવાઇઝર & ફાઇનાન્સિયલ કન્સલ્ટન્ટ",
+      ownerName: "નવીનભાઈ કાનાભાઈ ચૌધરી",
+      category: "વીમા, ફાઇનાન્સ & બચત આયોજન (Insurance & Savings)",
+      description: "LIC જીવન વીમો, ટર્મ પ્લાન અને બચત આયોજનની તમામ કામગીરી.",
+      phone: "9825012345",
+      whatsappNumber: "9825012345",
+      address: "રાણેસરી, થરાદ (બનાસકાંઠા)",
+      city: "થરાદ",
+      mapsUrl: "https://www.google.com/maps/search/?api=1&query=24.391200,71.628400",
+      openingHours: "સવારે ૯ થી રાત્રે ૮ | રવિવાર રજા",
+      website: "bagla_uid:" + ALICE_UID,
+      familyDiscount: "",
+      logoUri: "",
+      verified: true,
+      experienceYears: 10,
+      recommendations: 0,
+      ratingSum: 0,
+      ratingCount: 0,
+      ratingsByUser: {},
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Edit all business card fields without overwriting ratings
+  await assertSucceeds(
+    bizRef.update({
+      businessName: "Okhabhai LIC & Savings Office",
+      subtitle: "ઓખાભાઈ — સિનિયર LIC એડવાઇઝર",
+      experienceYears: 15,
+      updatedAt: pastTime(3000),
+    })
+  );
+
+  // Dynamic rating update by another approved member (Bob rates 5 stars)
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("businesses").doc("biz_lic_1").update({
+      ratingsByUser: { [BOB_UID]: 5 },
+      ratingCount: 1,
+      ratingSum: 5,
+      recommendations: 1,
+      updatedAt: pastTime(2000),
+    })
+  );
+
+  // Reject out-of-bounds experienceYears (> 100)
+  await assertFails(
+    bizRef.update({
+      experienceYears: 150,
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // Reject negative ratingSum
+  await assertFails(
+    bizRef.update({
+      ratingSum: -5,
+      updatedAt: pastTime(1000),
+    })
+  );
+});
+
 
 

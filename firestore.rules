@@ -141,9 +141,10 @@ service cloud.firestore {
 
     function businessKeys() {
       return [
-        'businessName', 'ownerName', 'category', 'description', 'phone',
+        'businessName', 'subtitle', 'ownerName', 'category', 'description', 'phone',
         'whatsappNumber', 'address', 'city', 'mapsUrl', 'openingHours',
-        'website', 'familyDiscount', 'logoUri', 'verified', 'recommendations',
+        'website', 'familyDiscount', 'logoUri', 'verified', 'experienceYears',
+        'recommendations', 'ratingSum', 'ratingCount', 'ratingsByUser',
         'createdAt', 'updatedAt'
       ];
     }
@@ -309,9 +310,14 @@ service cloud.firestore {
 
     function isValidFamilyBusiness(data) {
       return data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 160 &&
-             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 180)) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 120 &&
              (!('verified' in data) || data.verified is bool) &&
+             (!('experienceYears' in data) || (data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 100)) &&
              (!('recommendations' in data) || (data.recommendations is int && data.recommendations >= 0)) &&
+             (!('ratingSum' in data) || (data.ratingSum is int && data.ratingSum >= 0)) &&
+             (!('ratingCount' in data) || (data.ratingCount is int && data.ratingCount >= 0)) &&
+             (!('ratingsByUser' in data) || data.ratingsByUser is map) &&
              hasValidTimestamps(data);
     }
 

@@ -40,6 +40,8 @@ object BusinessVisitingCardExporter {
         displayAddress: String,
         displayHours: String,
         displayDescription: String,
+        displayRatingBadge: String = "",
+        displayExperienceBadge: String = "",
         language: AppLanguage,
         shareAfterSave: Boolean = false
     ): Result<String> = runCatching {
@@ -218,15 +220,19 @@ object BusinessVisitingCardExporter {
             dy += 34f
         }
 
-        // Footer verified green strip
+        // Footer verified green strip (fully dynamic)
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#1E7E3E")
             textSize = 20f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        val footerParts = buildList {
+            add(if (language == AppLanguage.GUJARATI) "✔ વેરિફાઇડ બિઝનેસ" else "✔ Verified Business")
+            if (displayRatingBadge.isNotBlank()) add("★ $displayRatingBadge")
+            if (displayExperienceBadge.isNotBlank()) add(displayExperienceBadge)
+        }
         canvas.drawText(
-            if (language == AppLanguage.GUJARATI) "✔ વેરિફાઇડ બિઝનેસ  •  ★ 4.9 (24 રિવ્યૂ)  •  10+ વર્ષનો અનુભવ"
-            else "✔ Verified Business  •  ★ 4.9 (24 Reviews)  •  10+ Years Experience",
+            footerParts.joinToString("  •  "),
             62f,
             604f,
             footerPaint

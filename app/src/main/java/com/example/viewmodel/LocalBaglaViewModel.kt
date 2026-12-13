@@ -352,23 +352,44 @@ class LocalBaglaViewModel(
         onComplete()
     }
 
-    fun recommendBusiness(business: FamilyBusiness) {
+    fun rateBusiness(business: FamilyBusiness, stars: Int) {
         val id = business.id.trim()
         if (id.isBlank()) return
-        val wasLiked = id in _likedBusinessIds.value
-        val nextLiked = if (wasLiked) _likedBusinessIds.value - id else _likedBusinessIds.value + id
+        val safeStars = stars.coerceIn(0, 5)
+        val userKey = "local_device"
+        val nextLiked = if (safeStars > 0) _likedBusinessIds.value + id else _likedBusinessIds.value - id
         _likedBusinessIds.value = nextLiked
-        ecosystemStore.saveLikedBusinessIds("local_device", nextLiked)
-        val delta = if (wasLiked) -1L else 1L
+        ecosystemStore.saveLikedBusinessIds(userKey, nextLiked)
         val updated = _businesses.value.map { item ->
             if (item.id == id) {
-                item.copy(recommendations = (item.recommendations + delta).coerceIn(0L, 100000L))
+                val map = item.ratingsByUser.toMutableMap()
+                val legacyBase = (item.recommendations - maxOf(item.ratingCount, map.size.toLong())).coerceAtLeast(0L)
+                if (safeStars == 0) {
+                    map.remove(userKey)
+                } else {
+                    map[userKey] = safeStars.toLong()
+                }
+                val nextCount = (legacyBase + map.size.toLong()).coerceIn(0L, 100000L)
+                val nextSum = (legacyBase * 5L + map.values.sum()).coerceIn(0L, 500000L)
+                item.copy(
+                    ratingsByUser = map,
+                    ratingCount = nextCount,
+                    ratingSum = nextSum,
+                    recommendations = nextCount
+                )
             } else {
                 item
             }
         }
         _businesses.value = updated
         ecosystemStore.saveBusinesses(updated)
+    }
+
+    fun recommendBusiness(business: FamilyBusiness) {
+        val id = business.id.trim()
+        if (id.isBlank()) return
+        val wasLiked = id in _likedBusinessIds.value || business.userRating("local_device") > 0
+        rateBusiness(business, if (wasLiked) 0 else 5)
     }
 
     fun deleteBusiness(businessId: String) {

@@ -395,26 +395,40 @@ class FirestoreRestFallbackClient(
         updatedAt = f.ts("updatedAt")
     )
 
-    private fun mapToFamilyBusiness(id: String, f: Map<String, Any?>): FamilyBusiness = FamilyBusiness(
-        id = id,
-        businessName = f.str("businessName"),
-        ownerName = f.str("ownerName"),
-        category = f.str("category", "Shops"),
-        description = f.str("description"),
-        phone = f.str("phone"),
-        whatsappNumber = f.str("whatsappNumber"),
-        address = f.str("address"),
-        city = f.str("city"),
-        mapsUrl = f.str("mapsUrl"),
-        openingHours = f.str("openingHours"),
-        website = f.str("website"),
-        familyDiscount = f.str("familyDiscount"),
-        logoUri = f.str("logoUri"),
-        verified = f.bool("verified", false),
-        recommendations = f.lng("recommendations", 0L),
-        createdAt = f.ts("createdAt"),
-        updatedAt = f.ts("updatedAt")
-    )
+    private fun mapToFamilyBusiness(id: String, f: Map<String, Any?>): FamilyBusiness {
+        val mapsUrl = f.str("mapsUrl")
+        val website = f.str("website")
+        val parsedCoords = com.example.domain.BusinessLocationHelper.parseCoordinatesFromInput(mapsUrl)
+        val parsedOwnerUid = com.example.domain.BusinessLocationHelper.extractOwnerUidFromWebsite(website)
+        return FamilyBusiness(
+            id = id,
+            businessName = f.str("businessName"),
+            subtitle = f.str("subtitle"),
+            ownerName = f.str("ownerName"),
+            category = f.str("category", "Shops"),
+            description = f.str("description"),
+            phone = f.str("phone"),
+            whatsappNumber = f.str("whatsappNumber"),
+            address = f.str("address"),
+            city = f.str("city"),
+            mapsUrl = mapsUrl,
+            lat = parsedCoords?.first,
+            lng = parsedCoords?.second,
+            createdByUserId = parsedOwnerUid,
+            openingHours = f.str("openingHours"),
+            website = website,
+            familyDiscount = f.str("familyDiscount"),
+            logoUri = f.str("logoUri"),
+            verified = f.bool("verified", false),
+            experienceYears = f.lng("experienceYears", 0L).toInt().coerceIn(0, 100),
+            recommendations = f.lng("recommendations", 0L),
+            ratingSum = f.lng("ratingSum", 0L),
+            ratingCount = f.lng("ratingCount", 0L),
+            ratingsByUser = f.longMap("ratingsByUser"),
+            createdAt = f.ts("createdAt"),
+            updatedAt = f.ts("updatedAt")
+        )
+    }
 
     private fun mapToCommunityRecord(id: String, f: Map<String, Any?>): CommunityRecord = CommunityRecord(
         id = id,
@@ -584,6 +598,19 @@ class FirestoreRestFallbackClient(
         (this[key] as? Map<*, *>)?.entries
             ?.mapNotNull { (k, v) ->
                 if (k is String && v is String) k to v else null
+            }?.toMap() ?: emptyMap()
+
+    private fun Map<String, Any?>.longMap(key: String): Map<String, Long> =
+        (this[key] as? Map<*, *>)?.entries
+            ?.mapNotNull { (k, v) ->
+                val num = when (v) {
+                    is Long -> v
+                    is Int -> v.toLong()
+                    is Double -> v.toLong()
+                    is String -> v.toLongOrNull()
+                    else -> null
+                }
+                if (k is String && num != null) k to num else null
             }?.toMap() ?: emptyMap()
 
     companion object {

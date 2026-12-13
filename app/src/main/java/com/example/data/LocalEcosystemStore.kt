@@ -80,10 +80,22 @@ class LocalEcosystemStore(context: Context) {
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val ratingsObj = o.optJSONObject("ratingsByUser")
+                val ratingsMap = buildMap<String, Long> {
+                    if (ratingsObj != null) {
+                        val keys = ratingsObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val v = ratingsObj.optLong(k, 0L)
+                            if (v in 1L..5L) put(k, v)
+                        }
+                    }
+                }
                 add(
                     FamilyBusiness(
                         id = o.optString("id"),
                         businessName = o.optString("businessName"),
+                        subtitle = o.optString("subtitle"),
                         ownerName = o.optString("ownerName"),
                         category = o.optString("category", "Shops"),
                         description = o.optString("description"),
@@ -100,7 +112,11 @@ class LocalEcosystemStore(context: Context) {
                         familyDiscount = o.optString("familyDiscount"),
                         logoUri = o.optString("logoUri"),
                         verified = o.optBoolean("verified", false),
-                        recommendations = o.optLong("recommendations", 0L)
+                        experienceYears = o.optInt("experienceYears", 0).coerceIn(0, 100),
+                        recommendations = o.optLong("recommendations", 0L),
+                        ratingSum = o.optLong("ratingSum", 0L),
+                        ratingCount = o.optLong("ratingCount", 0L),
+                        ratingsByUser = ratingsMap
                     )
                 )
             }
@@ -114,6 +130,7 @@ class LocalEcosystemStore(context: Context) {
                 JSONObject().apply {
                     put("id", b.id)
                     put("businessName", b.businessName)
+                    put("subtitle", b.subtitle)
                     put("ownerName", b.ownerName)
                     put("category", b.category)
                     put("description", b.description)
@@ -132,7 +149,13 @@ class LocalEcosystemStore(context: Context) {
                     put("familyDiscount", b.familyDiscount)
                     put("logoUri", b.logoUri)
                     put("verified", b.verified)
+                    put("experienceYears", b.experienceYears)
                     put("recommendations", b.recommendations)
+                    put("ratingSum", b.ratingSum)
+                    put("ratingCount", b.ratingCount)
+                    put("ratingsByUser", JSONObject().apply {
+                        b.ratingsByUser.forEach { (k, v) -> put(k, v) }
+                    })
                 }
             )
         }

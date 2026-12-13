@@ -114,15 +114,16 @@ class EcosystemRepository(
         )
     }
 
-    internal fun buildBusinessFields(business: FamilyBusiness): Map<String, Any> {
+    internal fun buildBusinessFields(business: FamilyBusiness, includeRatingInit: Boolean = true): Map<String, Any> {
         val safeName = business.businessName.trim().take(160)
         require(safeName.isNotEmpty()) { "Business name is required" }
         val safeCat = business.category.trim()
             .takeIf { it.isNotEmpty() && it != CUSTOM_BUSINESS_CATEGORY_OPTION }
-            ?.take(80)
+            ?.take(120)
             ?: DEFAULT_SELECTABLE_BUSINESS_CATEGORIES.first()
         return buildMap {
             put("businessName", safeName)
+            put("subtitle", business.subtitle.trim().take(180))
             put("ownerName", business.ownerName.trim().take(120))
             put("category", safeCat)
             put("description", business.description.trim().take(800))
@@ -145,7 +146,16 @@ class EcosystemRepository(
             put("familyDiscount", business.familyDiscount.trim().take(120))
             put("logoUri", CloudPhotoEncoder.encodeForCloudSync(business.logoUri, maxDimension = 360))
             put("verified", business.verified)
-            put("recommendations", business.recommendations.coerceIn(0L, 100000L))
+            put("experienceYears", business.experienceYears.coerceIn(0, 100))
+            if (includeRatingInit) {
+                val safeRecs = business.recommendations.coerceIn(0L, 100000L)
+                val safeCount = business.ratingCount.coerceIn(0L, 100000L)
+                val safeSum = business.ratingSum.coerceIn(0L, 500000L)
+                put("recommendations", safeRecs)
+                put("ratingCount", safeCount)
+                put("ratingSum", safeSum)
+                put("ratingsByUser", business.ratingsByUser)
+            }
             put("updatedAt", FieldValue.serverTimestamp())
         }
     }
@@ -157,7 +167,7 @@ class EcosystemRepository(
         return try {
             requireAuthorizedForScope(scope)
             runCatching { db.enableNetwork() }
-            val fields = buildBusinessFields(business)
+            val fields = buildBusinessFields(business, includeRatingInit = !isEdit)
             val createPayload = fields + ("createdAt" to FieldValue.serverTimestamp())
             try {
                 if (isEdit) {
@@ -184,24 +194,47 @@ class EcosystemRepository(
         }
     }
 
-    suspend fun recommendBusinessAtomic(
+    suspend fun rateBusinessAtomic(
         scope: FamilyDataScope,
         businessId: String,
-        delta: Long = 1L
+        userId: String,
+        stars: Int
     ): Result<Unit> {
         val path = "${scope.rootPath()}/businesses/$businessId"
         return try {
-            requireAuthorizedForScope(scope)
+            val uid = userId.ifBlank { requireAuthorizedForScope(scope) }
             require(businessId.isNotBlank()) { "Business ID required" }
+            val safeStars = stars.coerceIn(0, 5)
             val docRef = scope.rootDoc(db).collection("businesses").document(businessId)
             db.runTransaction { tx ->
                 val snap = tx.get(docRef)
-                val current = (snap.getLong("recommendations") ?: 0L).coerceAtLeast(0L)
-                val next = (current + delta).coerceIn(0L, 100000L)
+                val existingRecs = (snap.getLong("recommendations") ?: 0L).coerceAtLeast(0L)
+                val existingCount = (snap.getLong("ratingCount") ?: 0L).coerceAtLeast(0L)
+                val existingMap = ((snap.get("ratingsByUser") as? Map<*, *>)?.entries
+                    ?.mapNotNull { (k, v) ->
+                        val key = k as? String
+                        val num = (v as? Number)?.toLong()?.coerceIn(1L, 5L)
+                        if (key != null && num != null) key to num else null
+                    }?.toMap() ?: emptyMap()).toMutableMap()
+
+                // Preserve any legacy anonymous like count predating per-user ratings map
+                val legacyBaseCount = (existingRecs - maxOf(existingCount, existingMap.size.toLong())).coerceAtLeast(0L)
+
+                if (safeStars == 0) {
+                    existingMap.remove(uid)
+                } else {
+                    existingMap[uid] = safeStars.toLong()
+                }
+
+                val nextCount = (legacyBaseCount + existingMap.size.toLong()).coerceIn(0L, 100000L)
+                val nextSum = (legacyBaseCount * 5L + existingMap.values.sum()).coerceIn(0L, 500000L)
                 tx.update(
                     docRef,
                     mapOf(
-                        "recommendations" to next,
+                        "ratingsByUser" to existingMap,
+                        "ratingCount" to nextCount,
+                        "ratingSum" to nextSum,
+                        "recommendations" to nextCount,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -213,6 +246,20 @@ class EcosystemRepository(
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun recommendBusinessAtomic(
+        scope: FamilyDataScope,
+        businessId: String,
+        delta: Long = 1L
+    ): Result<Unit> {
+        val uid = runCatching { requireAuthorizedForScope(scope) }.getOrDefault("")
+        return rateBusinessAtomic(
+            scope = scope,
+            businessId = businessId,
+            userId = uid,
+            stars = if (delta > 0L) 5 else 0
+        )
     }
 
     suspend fun deleteBusiness(scope: FamilyDataScope, id: String): Result<Unit> {
