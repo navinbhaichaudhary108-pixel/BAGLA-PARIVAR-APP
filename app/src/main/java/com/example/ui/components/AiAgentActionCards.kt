@@ -669,8 +669,10 @@ private fun MemberIdCardAgentWidget(
                         )
                         Text(
                             text = "Family ID: ${card.familyCode}  •  Member ID: ${card.memberCode}",
-                            fontSize = 10.5.sp,
+                            fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                             color = Color.White.copy(alpha = 0.92f)
                         )
                     }

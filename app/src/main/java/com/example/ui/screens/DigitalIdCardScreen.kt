@@ -579,9 +579,11 @@ fun DigitalIdCardScreen(
                                 )
                                 Text(
                                     text = familyCode,
-                                    fontSize = 11.5.sp,
+                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
                                     lineHeight = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
@@ -639,9 +641,11 @@ fun DigitalIdCardScreen(
                                 )
                                 Text(
                                     text = memberCode,
-                                    fontSize = 11.5.sp,
+                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
                                     lineHeight = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
@@ -1138,20 +1142,24 @@ private fun LuxurySmartCardShell(
                             ) {
                                 Text(
                                     text = "Family ID: $familyCode",
-                                    fontSize = 6.7.sp,
+                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontSize = 6.5.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                                 Text(
                                     text = "Member ID: $memberCode",
-                                    fontSize = 6.7.sp,
+                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontSize = 6.5.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.Bold,
+                                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
                                     softWrap = false
@@ -1575,9 +1583,11 @@ private fun LuxuryDigitalIdBackCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Family: $familyCode",
-                    fontSize = 7.4.sp,
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontSize = 7.2.sp,
                     lineHeight = 9.sp,
                     fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     color = labelInk,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -1585,9 +1595,11 @@ private fun LuxuryDigitalIdBackCard(
                 )
                 Text(
                     text = memberCode,
-                    fontSize = 7.4.sp,
+                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontSize = 7.2.sp,
                     lineHeight = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     color = accentInk,
                     textAlign = TextAlign.Center,
                     maxLines = 1,

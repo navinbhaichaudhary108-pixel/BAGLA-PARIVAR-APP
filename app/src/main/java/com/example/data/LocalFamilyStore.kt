@@ -452,6 +452,22 @@ class LocalFamilyStore(context: Context) {
         private const val KEY_EVENTS = "local_events_json"
         private const val KEY_GALLERY = "local_gallery_json"
         private const val KEY_ID_REGISTRY_STATE = "bagla_id_registry_state_json"
+        private const val KEY_PERSONAL_USER_NAME = "personal_greeting_user_name"
+
+        fun loadPersonalUserName(context: Context): String =
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PERSONAL_USER_NAME, "")
+                .orEmpty()
+                .trim()
+
+        fun savePersonalUserName(context: Context, name: String) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PERSONAL_USER_NAME, name.trim())
+                .apply()
+        }
 
         fun isLocalModeEnabled(context: Context): Boolean =
             context.applicationContext

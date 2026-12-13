@@ -117,7 +117,6 @@ import com.example.ui.components.MapPinIcon
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.DeepMaroon
-import com.example.ui.theme.HindVadodaraFamily
 import com.example.ui.theme.HomeActionGreen
 import com.example.ui.theme.HomeActionRed
 import com.example.ui.theme.HomeCardBorder
@@ -128,14 +127,12 @@ import com.example.ui.theme.HomeMutedGray
 import com.example.ui.theme.HomePrideAmberBg
 import com.example.ui.theme.HomePrideAmberBorder
 import com.example.ui.theme.HomePrideAmberText
-import com.example.ui.theme.MerriweatherSerifFamily
-import com.example.ui.theme.NavinAiGujaratiSerifFamily
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NotoSansGujaratiFamily
-import com.example.ui.theme.NotoSerifDevanagariFamily
-import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.TiroDevanagariSanskritFamily
 import com.example.ui.theme.homeHeritageFontFamily
+import com.example.ui.theme.notionHeadingFontFamily
 import com.example.viewmodel.WishUiState
 import java.util.Locale
 
@@ -145,6 +142,7 @@ fun HomeScreen(
     darkTheme: Boolean,
     isLocalMode: Boolean,
     userName: String,
+    onUpdatePersonalName: (String) -> Unit = {},
     members: List<FamilyMember>,
     events: List<FamilyEvent>,
     businesses: List<FamilyBusiness>,
@@ -183,6 +181,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showPersonalNameDialog by remember { mutableStateOf(false) }
     var activeWishTarget by remember { mutableStateOf<UpcomingCelebration?>(null) }
     var universalQuery by remember { mutableStateOf("") }
 
@@ -395,17 +394,109 @@ fun HomeScreen(
 
     val homeFont = homeHeritageFontFamily(isGu)
     val todayPanchangPair = remember { ContactAndExportHelpers.formatTodayGujaratiAndEnglish() }
-    val displayUserName = remember(userName, isGu) {
-        val raw = userName.trim()
-        if (raw.isBlank()) {
-            if (isGu) "પરિવાર સભ્ય" else "Family Member"
+    val genericNames = remember {
+        setOf(
+            "બગલા પરિવાર સભ્ય", "બગલા પરિવારના સભ્ય", "બગલા સભ્ય", "પરિવાર સભ્ય",
+            "bagla parivar member", "family member", "bagla member"
+        )
+    }
+    val displayUserName = remember(userName, members, isGu) {
+        val cleaned = userName.trim().takeIf { it.isNotBlank() && it.lowercase() !in genericNames }
+            ?: members.firstOrNull()?.displayName(language)?.trim()?.takeIf { it.isNotBlank() }
+            ?: ""
+        if (cleaned.isBlank()) {
+            if (isGu) "તમારું નામ" else "Your Name"
         } else {
-            raw.split(Regex("\\s+")).joinToString(" ") { word ->
+            cleaned.split(Regex("\\s+")).joinToString(" ") { word ->
                 word.replaceFirstChar { ch ->
                     if (ch.isLowerCase()) ch.titlecase(Locale.getDefault()) else ch.toString()
                 }
             }
         }
+    }
+
+    if (showPersonalNameDialog) {
+        var draftPersonalName by remember(displayUserName) {
+            mutableStateOf(
+                if (displayUserName == "તમારું નામ" || displayUserName == "Your Name") "" else displayUserName
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showPersonalNameDialog = false },
+            title = {
+                Text(
+                    text = if (isGu) "તમારું વ્યક્તિગત નામ" else "Your Personal Name",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isGu) {
+                            "હોમ સ્ક્રીન પર 'જય શ્રી કૃષ્ણ' પછી દેખાતું તમારું વ્યક્તિગત નામ અહીં લખો:"
+                        } else {
+                            "Enter your personal name to display after 'Jay Shri Krishna' on the Home screen:"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = draftPersonalName,
+                        onValueChange = { draftPersonalName = it },
+                        singleLine = true,
+                        label = { Text(if (isGu) "તમારું નામ (ગુજરાતી / English)" else "Your Name") },
+                        placeholder = { Text(if (isGu) "દા.ત. નવીનભાઈ ચૌધરી" else "e.g. Navin Chaudhary") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("personal_name_input")
+                    )
+                    if (members.isNotEmpty()) {
+                        Text(
+                            text = if (isGu) "અથવા પરિવારમાંથી તમારું નામ પસંદ કરો:" else "Or pick from family members:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            members.take(4).forEach { m ->
+                                val mName = m.displayName(language)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { draftPersonalName = mName }
+                                ) {
+                                    Text(
+                                        text = mName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdatePersonalName(draftPersonalName.trim())
+                        showPersonalNameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
+                    modifier = Modifier.testTag("save_personal_name_button")
+                ) {
+                    Text(if (isGu) "સેવ કરો" else "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPersonalNameDialog = false }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
     }
     val screenBackground = if (darkTheme) MaterialTheme.colorScheme.background else HomeCreamBackground
     val whiteCardBg = if (darkTheme) MaterialTheme.colorScheme.surface else HomeCardWhite
@@ -519,7 +610,7 @@ fun HomeScreen(
                         }
 
                         val heroTitleText = if (isGu) "બગલા પરિવાર" else "Bagla Parivar"
-                        val heroTitleFont = if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily
+                        val heroTitleFont = notionHeadingFontFamily(isGu)
 
                         Column(
                             modifier = Modifier.weight(1f),
@@ -530,9 +621,9 @@ fun HomeScreen(
                                 style = TextStyle(
                                     fontFamily = heroTitleFont,
                                     fontSize = 20.sp,
-                                    lineHeight = 24.sp,
+                                    lineHeight = 25.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.25.sp,
+                                    letterSpacing = 0.2.sp,
                                     color = Color(0xFFF7D786),
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.85f),
@@ -546,11 +637,11 @@ fun HomeScreen(
                             Text(
                                 text = if (isGu) "જય શ્રી કૃષ્ણ, $displayUserName" else "Jay Shri Krishna, $displayUserName",
                                 style = TextStyle(
-                                    fontFamily = if (isGu) HindVadodaraFamily else PlusJakartaSansFamily,
+                                    fontFamily = homeFont,
                                     fontSize = 12.sp,
-                                    lineHeight = 15.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.15.sp,
+                                    letterSpacing = 0.2.sp,
                                     color = Color(0xFFFFF7E6),
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.78f),
@@ -559,7 +650,10 @@ fun HomeScreen(
                                     )
                                 ),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clickable { showPersonalNameDialog = true }
+                                    .testTag("home_personal_greeting_name")
                             )
                         }
 
@@ -615,9 +709,10 @@ fun HomeScreen(
                                     Text(
                                         text = if (isGu) "EN" else "ગુ",
                                         style = TextStyle(
-                                            fontFamily = if (isGu) PlusJakartaSansFamily else NotoSansGujaratiFamily,
+                                            fontFamily = if (isGu) InterFontFamily else NotoSansGujaratiFamily,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 0.2.sp,
                                             color = Color.White
                                         ),
                                         maxLines = 1,
@@ -694,9 +789,9 @@ fun HomeScreen(
                             Text(
                                 text = "वसुधैव कुटुम्बकम्",
                                 style = TextStyle(
-                                    fontFamily = NotoSerifDevanagariFamily,
+                                    fontFamily = TiroDevanagariSanskritFamily,
                                     fontSize = 15.5.sp,
-                                    lineHeight = 19.sp,
+                                    lineHeight = 19.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.35.sp,
                                     color = Color(0xFFF8D988),
@@ -736,11 +831,12 @@ fun HomeScreen(
                         Text(
                             text = if (isGu) todayPanchangPair.first else todayPanchangPair.second,
                             style = TextStyle(
-                                fontFamily = HindVadodaraFamily,
+                                fontFamily = homeFont,
                                 fontSize = 10.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.15.sp,
+                                lineHeight = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.2.sp,
+                                fontFeatureSettings = "tnum",
                                 color = Color(0xFFEAE4D3),
                                 shadow = secondaryDropShadow
                             ),
@@ -766,11 +862,11 @@ fun HomeScreen(
                             Text(
                                 text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો" else "One Family – One Identity – One Digital Heritage",
                                 style = TextStyle(
-                                    fontFamily = if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily,
+                                    fontFamily = notionHeadingFontFamily(isGu),
                                     fontSize = 11.sp,
-                                    lineHeight = 14.5.sp,
+                                    lineHeight = 14.8.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.15.sp,
+                                    letterSpacing = 0.2.sp,
                                     color = Color(0xFFFFFFFF),
                                     shadow = secondaryDropShadow
                                 ),
@@ -828,7 +924,9 @@ fun HomeScreen(
                                 style = TextStyle(
                                     fontFamily = homeFont,
                                     fontSize = 14.sp,
+                                    lineHeight = 19.sp,
                                     fontWeight = FontWeight.Normal,
+                                    letterSpacing = 0.2.sp,
                                     color = mutedSubtitleColor
                                 ),
                                 maxLines = 1,
@@ -842,7 +940,9 @@ fun HomeScreen(
                             textStyle = TextStyle(
                                 fontFamily = homeFont,
                                 fontSize = 14.sp,
+                                lineHeight = 19.sp,
                                 fontWeight = FontWeight.Normal,
+                                letterSpacing = 0.2.sp,
                                 color = if (darkTheme) MaterialTheme.colorScheme.onSurface else DeepInk
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1124,10 +1224,11 @@ fun HomeScreen(
                             Text(
                                 text = "Navin AI",
                                 style = TextStyle(
-                                    fontFamily = PlusJakartaSansFamily,
+                                    fontFamily = InterFontFamily,
                                     fontSize = 16.sp,
-                                    lineHeight = 20.sp,
+                                    lineHeight = 21.6.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp,
                                     color = Color.White
                                 ),
                                 maxLines = 1,
@@ -1138,8 +1239,9 @@ fun HomeScreen(
                                 style = TextStyle(
                                     fontFamily = homeFont,
                                     fontSize = 12.sp,
-                                    lineHeight = 15.sp,
+                                    lineHeight = 16.2.sp,
                                     fontWeight = FontWeight.Normal,
+                                    letterSpacing = 0.2.sp,
                                     color = Color.White.copy(alpha = 0.90f)
                                 ),
                                 maxLines = 1,
@@ -1188,12 +1290,14 @@ fun HomeScreen(
                                 text = if (isGu) "ઈમરજન્સી SOS" else "Emergency SOS",
                                 style = TextStyle(
                                     fontFamily = homeFont,
-                                    fontSize = 16.sp,
-                                    lineHeight = 20.sp,
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 19.5.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.1.sp,
                                     color = Color.White
                                 ),
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -1201,8 +1305,9 @@ fun HomeScreen(
                                 style = TextStyle(
                                     fontFamily = homeFont,
                                     fontSize = 12.sp,
-                                    lineHeight = 15.sp,
+                                    lineHeight = 16.2.sp,
                                     fontWeight = FontWeight.Normal,
+                                    letterSpacing = 0.2.sp,
                                     color = Color.White.copy(alpha = 0.90f)
                                 ),
                                 maxLines = 1,
@@ -1319,10 +1424,11 @@ fun HomeScreen(
                         Text(
                             text = if (isGu) "પરિવારના રત્નો (BAGLA FAMILY PRIDE)" else "Bagla Family Pride",
                             style = TextStyle(
-                                fontFamily = homeFont,
+                                fontFamily = notionHeadingFontFamily(isGu),
                                 fontSize = 15.sp,
-                                lineHeight = 19.sp,
+                                lineHeight = 20.sp,
                                 fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.15.sp,
                                 color = prideTitleInk
                             ),
                             maxLines = 1,
@@ -1338,8 +1444,9 @@ fun HomeScreen(
                             style = TextStyle(
                                 fontFamily = homeFont,
                                 fontSize = 12.sp,
-                                lineHeight = 16.sp,
+                                lineHeight = 16.2.sp,
                                 fontWeight = FontWeight.Normal,
+                                letterSpacing = 0.2.sp,
                                 color = prideSubInk
                             ),
                             maxLines = 2,
@@ -1355,10 +1462,11 @@ fun HomeScreen(
             Text(
                 text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
                 style = TextStyle(
-                    fontFamily = homeFont,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
+                    fontFamily = notionHeadingFontFamily(isGu),
+                    fontSize = 16.5.sp,
+                    lineHeight = 22.5.sp,
                     fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.15.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             )
@@ -1682,8 +1790,9 @@ private fun QuickActionStatTile(
                     style = TextStyle(
                         fontFamily = homeFont,
                         fontSize = 15.sp,
-                        lineHeight = 19.sp,
+                        lineHeight = 20.2.sp,
                         fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.2.sp,
                         color = titleColor
                     ),
                     maxLines = 1,
@@ -1694,8 +1803,9 @@ private fun QuickActionStatTile(
                     style = TextStyle(
                         fontFamily = homeFont,
                         fontSize = 12.sp,
-                        lineHeight = 15.sp,
+                        lineHeight = 16.2.sp,
                         fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.2.sp,
                         color = subtitleColor
                     ),
                     maxLines = 1,
@@ -1757,10 +1867,12 @@ private fun StatTile(
                 Text(
                     text = value,
                     style = TextStyle(
-                        fontFamily = PlusJakartaSansFamily,
+                        fontFamily = InterFontFamily,
                         fontSize = 15.sp,
-                        lineHeight = 19.sp,
+                        lineHeight = 20.2.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.2.sp,
+                        fontFeatureSettings = "tnum",
                         color = valueColor
                     ),
                     maxLines = 1,
@@ -1771,8 +1883,9 @@ private fun StatTile(
                     style = TextStyle(
                         fontFamily = homeFont,
                         fontSize = 12.sp,
-                        lineHeight = 15.sp,
+                        lineHeight = 16.2.sp,
                         fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.2.sp,
                         color = labelColor
                     ),
                     maxLines = 1,
@@ -1821,8 +1934,9 @@ private fun EcosystemActionTile(
                 style = TextStyle(
                     fontFamily = NotoSansGujaratiFamily,
                     fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    lineHeight = 16.2.sp,
                     fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp,
                     color = if (isDark) MaterialTheme.colorScheme.onSurface else DeepInk
                 ),
                 maxLines = 1,
@@ -1864,10 +1978,11 @@ private fun AiAgentHomeServiceTile(
             Text(
                 text = "AI Agent",
                 style = TextStyle(
-                    fontFamily = PlusJakartaSansFamily,
+                    fontFamily = InterFontFamily,
                     fontSize = 12.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.2.sp,
                     color = antiqueGold
                 ),
                 maxLines = 1,
@@ -1879,8 +1994,9 @@ private fun AiAgentHomeServiceTile(
                 style = TextStyle(
                     fontFamily = NotoSansGujaratiFamily,
                     fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
+                    lineHeight = 12.8.sp,
                     fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
                     color = Color.White.copy(alpha = 0.90f)
                 ),
                 maxLines = 1,

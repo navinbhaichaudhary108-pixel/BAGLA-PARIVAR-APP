@@ -275,8 +275,15 @@ private fun AppContent(
     when {
         user != null -> {
             val uid = user.uid
-            val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "બગલા સભ્ય"
             val email = user.email
+            val emailFallbackName = email
+                ?.substringBefore("@")
+                ?.replace(Regex("[._\\-0-9]+"), " ")
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val displayName = user.displayName?.takeIf { it.isNotBlank() }
+                ?: emailFallbackName
+                ?: ""
             key("${uid}_$authSessionNonce") {
                 AuthenticatedBaglaApp(
                     currentUserId = uid,
@@ -405,6 +412,16 @@ private fun LocalBaglaApp(
     val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
     val idGenerationHistory by localViewModel.idGenerationHistory.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    var savedPersonalName by remember(context) {
+        mutableStateOf(LocalFamilyStore.loadPersonalUserName(context))
+    }
+    val resolvedLocalUserName = remember(savedPersonalName, members, language) {
+        savedPersonalName.takeIf { it.isNotBlank() }
+            ?: members.firstOrNull()?.displayName(language)?.takeIf { it.isNotBlank() }
+            ?: ""
+    }
+
     BaglaAppScaffold(
         language = language,
         darkTheme = darkTheme,
@@ -413,11 +430,15 @@ private fun LocalBaglaApp(
         lowDataMode = lowDataMode,
         morningReminders = morningReminders,
         userId = "LOCAL_DEVICE",
-        userName = if (language == AppLanguage.GUJARATI) "બગલા પરિવાર સભ્ય" else "Bagla Parivar Member",
+        userName = resolvedLocalUserName,
         userEmail = null,
         isAdmin = false,
         userRole = UserRole.FAMILY_MEMBER,
         isLocalMode = true,
+        onUpdatePersonalName = { newName ->
+            LocalFamilyStore.savePersonalUserName(context, newName)
+            savedPersonalName = newName.trim()
+        },
         members = members,
         familyProfiles = familyProfiles,
         activityLogs = activityLogs,
@@ -626,6 +647,32 @@ private fun AuthenticatedBaglaApp(
     val adminReleases = (adminReleasesState as? UiState.Success)?.data.orEmpty()
     val adminBuilds = (adminBuildsState as? UiState.Success)?.data.orEmpty()
 
+    var savedPersonalName by remember(context) {
+        mutableStateOf(LocalFamilyStore.loadPersonalUserName(context))
+    }
+    val matchedSelfMember = remember(members, userEmail, userName) {
+        com.example.domain.FamilyTreeGraphBuilder.findLoggedInUserMember(
+            members = members,
+            currentUserEmail = userEmail.orEmpty(),
+            currentUserName = userName
+        )
+    }
+    val resolvedAuthUserName = remember(savedPersonalName, matchedSelfMember, cloudProfile?.displayName, userName, language) {
+        val genericPlaceholders = setOf(
+            "બગલા પરિવાર સભ્ય", "બગલા પરિવારના સભ્ય", "બગલા સભ્ય", "પરિવાર સભ્ય",
+            "bagla parivar member", "family member", "bagla member"
+        )
+        fun String?.validPersonal(): String? {
+            val t = this?.trim().orEmpty()
+            return if (t.isNotBlank() && t.lowercase() !in genericPlaceholders) t else null
+        }
+        savedPersonalName.validPersonal()
+            ?: matchedSelfMember?.displayName(language).validPersonal()
+            ?: cloudProfile?.displayName.validPersonal()
+            ?: userName.validPersonal()
+            ?: ""
+    }
+
     BaglaAppScaffold(
         language = language,
         darkTheme = darkTheme,
@@ -634,11 +681,15 @@ private fun AuthenticatedBaglaApp(
         lowDataMode = lowDataMode,
         morningReminders = morningReminders,
         userId = currentUserId,
-        userName = userName,
+        userName = resolvedAuthUserName,
         userEmail = userEmail,
         isAdmin = isAdmin,
         userRole = userRole,
         isLocalMode = false,
+        onUpdatePersonalName = { newName ->
+            LocalFamilyStore.savePersonalUserName(context, newName)
+            savedPersonalName = newName.trim()
+        },
         members = members,
         familyProfiles = familyProfiles,
         activityLogs = activityLogs,
@@ -766,6 +817,7 @@ private fun BaglaAppScaffold(
     aiViewModel: SarthiAiViewModel,
     aiAgentViewModel: AiAgentViewModel,
     onClearStatusBanner: () -> Unit,
+    onUpdatePersonalName: (String) -> Unit = {},
     onToggleLanguage: () -> Unit,
     onToggleTheme: () -> Unit,
     onChangeFontScale: (Float) -> Unit,
@@ -1380,6 +1432,7 @@ private fun BaglaAppScaffold(
                     darkTheme = darkTheme,
                     isLocalMode = isLocalMode,
                     userName = userName,
+                    onUpdatePersonalName = onUpdatePersonalName,
                     members = members,
                     events = events,
                     businesses = businesses,

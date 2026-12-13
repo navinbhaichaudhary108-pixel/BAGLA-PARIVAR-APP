@@ -11,10 +11,30 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 /**
- * Unified high-contrast botanical typography system for BAGLA PARIVAR & Navin AI:
- * - Headings & Center Greeting: "Noto Serif Gujarati" paired with "Merriweather".
- * - All UI Text, Buttons, Chat Messages & Navigation: "Hind Vadodara" paired with "Plus Jakarta Sans".
+ * Clean, editorial-grade Notion-inspired typography system for BAGLA PARIVAR:
+ * - Gujarati & English Display/Headings: "Noto Serif Gujarati" paired with "Lora" (Bold 700 / Semi-Bold 600).
+ * - Sanskrit Banner Motto ("वसुधैव कुटुम्बकम्"): "Tiro Devanagari Sanskrit" (Bold 700).
+ * - UI Cards, Buttons, Search Bar & Body Text: "Noto Sans Gujarati" paired with "Inter"
+ *   (Semi-Bold 600 for titles, Regular 400 / Medium 500 for descriptions, 1.35x line-height, 0.2.sp tracking).
+ * - Numbers & Bagla Parivar IDs: "Inter" with tabular numbers (`tnum`) & "JetBrains Mono".
  */
+@OptIn(ExperimentalTextApi::class)
+val LoraSerifFamily = FontFamily(
+    Font(R.font.lora, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.lora, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.lora, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.lora, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700)))
+)
+
+@OptIn(ExperimentalTextApi::class)
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.jetbrains_mono, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.jetbrains_mono, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.jetbrains_mono, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800)))
+)
+
 @OptIn(ExperimentalTextApi::class)
 val MerriweatherSerifFamily = FontFamily(
     Font(R.font.merriweather, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
@@ -35,8 +55,6 @@ val NavinAiGujaratiSerifFamily = FontFamily(
     Font(R.font.noto_serif_gujarati, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
 )
 
-// Hind Vadodara is a static single-weight TTF; registering at Normal allows Android to render
-// crisp SemiBold (600), Bold (700), and ExtraBold (800) strokes across Gujarati & Latin text.
 val HindVadodaraFamily = FontFamily(
     Font(R.font.hind_vadodara, FontWeight.Normal)
 )
@@ -61,6 +79,7 @@ val NotoSansGujaratiFamily = FontFamily(
     Font(R.font.noto_sans_gujarati, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
 )
 
+// Static Regular TTF registered at Normal so Bold (700) synthesizes crisp Devanagari strokes cleanly.
 val TiroDevanagariSanskritFamily = FontFamily(
     Font(R.font.tiro_devanagari_sanskrit, FontWeight.Normal)
 )
@@ -84,119 +103,146 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
 )
 
-// Backwards-compatible aliases used throughout the BAGLA PARIVAR app
-val HeritageDisplayFamily: FontFamily = MerriweatherSerifFamily
+// Semantic aliases used throughout the BAGLA PARIVAR app
+val HeritageDisplayFamily: FontFamily = LoraSerifFamily
 val GujaratiSansFamily: FontFamily = NotoSansGujaratiFamily
 val CleanSansFamily: FontFamily = InterFontFamily
 
-// Editorial Navin AI typography pairs:
-// - Major headings, titles & AI section headers: Noto Serif Gujarati
-// - Body, lists, tables & UI labels: Noto Sans Gujarati paired with Inter (for English & numbers)
+// Editorial typography pairs (Notion-inspired)
 val NavinEditorialHeadingFamily: FontFamily = NavinAiGujaratiSerifFamily
 val NavinEditorialGujaratiBodyFamily: FontFamily = NotoSansGujaratiFamily
 val NavinEditorialLatinBodyFamily: FontFamily = InterFontFamily
+
+fun notionHeadingFontFamily(isGu: Boolean): FontFamily =
+    if (isGu) NavinAiGujaratiSerifFamily else LoraSerifFamily
+
+fun notionBodyFontFamily(isGu: Boolean): FontFamily =
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun navinEditorialUiFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun botanicalHeadingFontFamily(isGu: Boolean): FontFamily =
-    if (isGu) NavinAiGujaratiSerifFamily else MerriweatherSerifFamily
+    if (isGu) NavinAiGujaratiSerifFamily else LoraSerifFamily
 
 fun botanicalUiFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun homeHeritageFontFamily(isGu: Boolean): FontFamily =
-    if (isGu) NotoSansGujaratiFamily else PlusJakartaSansFamily
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 val Typography = Typography(
+    // Display & Headline styles: Classic Notion Editorial Serif (Noto Serif Gujarati / Lora)
     displayLarge = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 36.sp,
-        lineHeight = 44.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 45.sp,
+        letterSpacing = (-0.2).sp
     ),
     displayMedium = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 38.sp
+        fontSize = 28.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.1).sp
     ),
     displaySmall = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 34.sp
+        fontSize = 24.sp,
+        lineHeight = 32.5.sp,
+        letterSpacing = 0.sp
     ),
     headlineLarge = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.1.sp
     ),
     headlineMedium = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 30.sp
+        fontSize = 20.sp,
+        lineHeight = 27.sp,
+        letterSpacing = 0.1.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 26.sp
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.5.sp,
+        letterSpacing = 0.15.sp
     ),
+    // Modal titles & section headers: Serif editorial presence
     titleLarge = TextStyle(
-        fontFamily = HindVadodaraFamily,
+        fontFamily = NavinAiGujaratiSerifFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp,
-        lineHeight = 25.sp
+        lineHeight = 24.5.sp,
+        letterSpacing = 0.15.sp
     ),
+    // UI Cards & interactive headings: Noto Sans Gujarati paired with Inter (SemiBold 600, 1.35x LH, 0.2sp tracking)
     titleMedium = TextStyle(
-        fontFamily = HindVadodaraFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.2.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = HindVadodaraFamily,
+        fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.5.sp,
-        lineHeight = 20.sp
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.2.sp
     ),
+    // Body & Descriptions: Noto Sans Gujarati (Regular 400 / Medium 500, 1.35x line-height, 0.2sp tracking)
     bodyLarge = TextStyle(
-        fontFamily = HindVadodaraFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 24.8.sp
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.2.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = HindVadodaraFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.5.sp,
-        lineHeight = 21.5.sp
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.2.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = HindVadodaraFamily,
+        fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.5.sp
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.2.sp
     ),
+    // Buttons, badges & tabular labels
     labelLarge = TextStyle(
-        fontFamily = HindVadodaraFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 19.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelMedium = TextStyle(
-        fontFamily = HindVadodaraFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 12.5.sp,
-        lineHeight = 17.sp
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.2.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
-        fontFamily = PlusJakartaSansFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum"
     )
 )
