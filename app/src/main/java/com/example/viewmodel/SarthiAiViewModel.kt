@@ -58,6 +58,7 @@ data class AiChatMessage(
     val attachedFileMime: String? = null,
     val generatedImageBase64: String? = null,
     val generatedImageMimeType: String? = null,
+    val generatedImageEngine: String? = null,
     val isPdfDocument: Boolean = false
 )
 
@@ -339,58 +340,19 @@ class SarthiAiViewModel(
     }
 
     /**
-     * Zero-billing AI image pipeline:
-     * - Text-to-Image: Uses the free, keyless Pollinations AI endpoint first for unlimited
-     *   free image generation, falling back to Gemini image models only if Pollinations is
-     *   unreachable and the user has configured an active paid API key.
-     * - Photo Editing: Tries Gemini image-editing models first when a key is present, and
-     *   automatically falls back to `gemini-3.5-flash-lite` vision + free Pollinations AI
-     *   if Free-Tier HTTP 429 / billing limits occur.
+     * Native Google Nano Banana + Smart Free Studio Fallback pipeline:
+     * 1. Primary (Nano Banana): Tries `gemini-2.5-flash-image` -> `gemini-3.1-flash-image-preview`
+     *    for both Text-to-Image generation and true identity-preserving Photo Editing (`inlineData`).
+     * 2. Smart Free-Tier Quota Fallback: If the user's Gemini API key hits HTTP 429 / 403 /
+     *    Free-Tier billing restriction (or no key is set), automatically falls back to the
+     *    keyless Pollinations AI endpoint ("Free Studio") instead of showing an error screen.
      */
     private suspend fun runImageModelWithFallback(
         prompt: String,
         inputImage: GeminiInlineAttachment?,
         apiKey: String = ""
     ): GeminiImageResult {
-        if (inputImage == null) {
-            // 1. Primary (Zero Billing, Keyless): Pollinations AI
-            val pollinationsError = try {
-                val freeResult = withTimeout(IMAGE_TIMEOUT_MS) {
-                    geminiClient.generateFreePollinationsImage(englishPrompt = prompt)
-                }
-                if (!freeResult.imageBase64.isNullOrBlank()) {
-                    Log.i(AI_TAG, "Navin AI image generated via free Pollinations endpoint")
-                    return freeResult
-                }
-                IllegalStateException("Free image service returned empty image payload.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(AI_TAG, "Pollinations free image endpoint failed: ${e.message}", e)
-                e
-            }
-
-            // 2. Optional Fallback (only if user has a paid Gemini API key configured)
-            if (apiKey.isNotBlank()) {
-                try {
-                    return runGeminiImageModels(
-                        apiKey = apiKey,
-                        prompt = prompt,
-                        inputImage = null
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(AI_TAG, "Optional Gemini image fallback unavailable: ${e.message}")
-                    // Never surface a Gemini HTTP 429 Free-Tier billing block to the user
-                    throw pollinationsError
-                }
-            }
-            throw pollinationsError
-        }
-
-        // Photo Editing (Image-to-Image): try Gemini edit models first if key is configured
-        var geminiEditError: Exception? = null
+        // 1. Primary: Google Nano Banana (gemini-2.5-flash-image -> gemini-3.1-flash-image-preview)
         if (apiKey.isNotBlank()) {
             try {
                 return runGeminiImageModels(
@@ -401,26 +363,32 @@ class SarthiAiViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                geminiEditError = e
-                Log.w(AI_TAG, "Gemini photo edit hit limit/error; switching to free vision+Pollinations fallback: ${e.message}")
+                Log.w(
+                    AI_TAG,
+                    "Nano Banana models unavailable or quota-limited (edit=${inputImage != null}); falling back seamlessly to Free Studio: ${e.message}"
+                )
             }
         }
 
-        // Free-Tier safe photo-edit fallback: describe uploaded photo + edit via gemini-3.5-flash-lite, then render free via Pollinations
-        val fallbackPrompt = geminiClient.describePhotoForFreeEditFallback(
-            apiKey = apiKey,
-            editInstructionEnglish = prompt,
-            inputImage = inputImage
-        ) ?: prompt
+        // 2. Smart Free-Tier Fallback ("Free Studio" via keyless Pollinations AI)
+        val freePrompt = if (inputImage != null) {
+            geminiClient.describePhotoForFreeEditFallback(
+                apiKey = apiKey,
+                editInstructionEnglish = prompt,
+                inputImage = inputImage
+            ) ?: prompt
+        } else {
+            prompt
+        }
 
         return try {
             withTimeout(IMAGE_TIMEOUT_MS) {
-                geminiClient.generateFreePollinationsImage(englishPrompt = fallbackPrompt)
+                geminiClient.generateFreePollinationsImage(englishPrompt = freePrompt)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AI_TAG, "Free photo-edit fallback also failed", e)
+            Log.e(AI_TAG, "Free Studio fallback image generation failed", e)
             throw e
         }
     }
@@ -446,10 +414,11 @@ class SarthiAiViewModel(
         val q = prompt.lowercase()
         val editTriggers = listOf(
             "એડિટ", "edit", "બેકગ્રાઉન્ડ", "background", "બદલી આપ", "બદલો", "change ",
-            "ચોખ્ખો", "ચોખ્ખું", "clear", "enhance", "restore", "hd", "સુધાર",
-            "લખી આપ", "લખો", "ઉમેરો", "add text", "add ", "remove", "હટાવ", "દૂર કર",
+            "ચોખ્ખો", "ચોખ્ખું", "ક્લીન", "સાફ", "clean", "clear", "enhance", "restore", "hd", "સુધાર",
+            "લખી આપ", "લખો", "ઉમેરો", "મૂકો", "લગાવ", "પાઘડી", "પહેરાવ", "કપડાં",
+            "add text", "add ", "remove", "હટાવ", "દૂર કર",
             "ફ્રેમ", "frame", "ફિલ્ટર", "filter", "કાર્ટૂન", "cartoon", "રંગ", "color",
-            "પોસ્ટર", "poster", "શુભેચ્છા લખ", "blur", "bright", "clean up", "retouch",
+            "પોસ્ટર", "poster", "શુભેચ્છા લખ", "blur", "bright", "retouch",
             "ફોટો બનાવ", "બનાવી આપ"
         )
         return editTriggers.any { it in q }
@@ -822,12 +791,14 @@ class SarthiAiViewModel(
                     chatHistory.add(GeminiChatTurn(role = "model", text = captionText))
                     trimChatHistory()
 
+                    val engineBadge = GeminiDirectClient.resolveStudioBadgeLabel(result.modelUsed)
                     val aiMsg = AiChatMessage(
                         id = "a_${System.currentTimeMillis()}",
                         fromUser = false,
                         text = captionText,
                         generatedImageBase64 = result.imageBase64,
                         generatedImageMimeType = result.imageMimeType ?: "image/jpeg",
+                        generatedImageEngine = engineBadge,
                         followUpChips = followUps
                     )
                     _uiState.value = _uiState.value.copy(

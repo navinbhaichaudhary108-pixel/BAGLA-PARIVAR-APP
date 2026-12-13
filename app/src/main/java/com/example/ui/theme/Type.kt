@@ -56,7 +56,8 @@ val NavinAiGujaratiSerifFamily = FontFamily(
 )
 
 val HindVadodaraFamily = FontFamily(
-    Font(R.font.hind_vadodara, FontWeight.Normal)
+    Font(R.font.hind_vadodara, FontWeight.Normal),
+    Font(R.font.hind_vadodara, FontWeight.Medium)
 )
 
 @OptIn(ExperimentalTextApi::class)

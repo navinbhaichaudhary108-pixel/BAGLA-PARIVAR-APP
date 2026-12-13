@@ -1419,14 +1419,15 @@ private fun EditorialAiDocumentBlock(
             )
         }
 
-        // AI-Generated or AI-Edited Photo Card with One-Tap Download & WhatsApp Share
+        // AI-Generated or AI-Edited Photo Card with Engine Badge, Save & WhatsApp Share
         if (!msg.generatedImageBase64.isNullOrBlank()) {
             NavinAiGeneratedImageCard(
                 imageBase64 = msg.generatedImageBase64,
-                mimeType = msg.generatedImageMimeType ?: "image/png",
+                mimeType = msg.generatedImageMimeType ?: "image/jpeg",
                 caption = plainShareText,
                 isGu = isGu,
-                isDark = isDark
+                isDark = isDark,
+                engineBadge = msg.generatedImageEngine
             )
         }
 

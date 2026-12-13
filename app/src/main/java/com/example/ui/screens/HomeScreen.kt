@@ -118,6 +118,7 @@ import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.HomeActionGreen
+import com.example.ui.theme.HindVadodaraFamily
 import com.example.ui.theme.HomeActionRed
 import com.example.ui.theme.HomeCardBorder
 import com.example.ui.theme.HomeCardWhite
@@ -134,7 +135,9 @@ import com.example.ui.theme.TiroDevanagariSanskritFamily
 import com.example.ui.theme.homeHeritageFontFamily
 import com.example.ui.theme.notionHeadingFontFamily
 import com.example.viewmodel.WishUiState
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun HomeScreen(
@@ -393,7 +396,13 @@ fun HomeScreen(
     }
 
     val homeFont = homeHeritageFontFamily(isGu)
-    val todayPanchangPair = remember { ContactAndExportHelpers.formatTodayGujaratiAndEnglish() }
+    val istCalNow = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"))
+    val istDayKey = istCalNow.get(Calendar.YEAR) * 1000 + istCalNow.get(Calendar.DAY_OF_YEAR)
+    val todayPanchangPair = remember(istDayKey) {
+        ContactAndExportHelpers.formatTodayGujaratiAndEnglish(
+            Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"))
+        )
+    }
     val genericNames = remember {
         setOf(
             "બગલા પરિવાર સભ્ય", "બગલા પરિવારના સભ્ય", "બગલા સભ્ય", "પરિવાર સભ્ય",
@@ -550,7 +559,7 @@ fun HomeScreen(
                             )
                     )
 
-                    // Smooth, natural vignette gradient ONLY across the bottom 32% of the photo
+                    // Smooth, natural dark bottom gradient scrim (rgba(18, 12, 6, 0.78)) keeping text crisp
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -558,9 +567,9 @@ fun HomeScreen(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0.0f to Color.Transparent,
-                                        0.68f to Color.Transparent,
-                                        0.824f to Color(15, 12, 8).copy(alpha = 0.45f),
-                                        1.0f to Color(15, 12, 8).copy(alpha = 0.88f)
+                                        0.60f to Color.Transparent,
+                                        0.76f to Color(18, 12, 6).copy(alpha = 0.42f),
+                                        1.0f to Color(18, 12, 6).copy(alpha = 0.78f)
                                     )
                                 )
                             )
@@ -611,6 +620,11 @@ fun HomeScreen(
 
                         val heroTitleText = if (isGu) "બગલા પરિવાર" else "Bagla Parivar"
                         val heroTitleFont = notionHeadingFontFamily(isGu)
+                        val heroTitleGoldBrush = remember {
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFFFCE196), Color(0xFFE5B84B))
+                            )
+                        }
 
                         Column(
                             modifier = Modifier.weight(1f),
@@ -620,11 +634,11 @@ fun HomeScreen(
                                 text = heroTitleText,
                                 style = TextStyle(
                                     fontFamily = heroTitleFont,
-                                    fontSize = 20.sp,
-                                    lineHeight = 25.sp,
+                                    fontSize = 21.sp,
+                                    lineHeight = 26.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.2.sp,
-                                    color = Color(0xFFF7D786),
+                                    brush = heroTitleGoldBrush,
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.85f),
                                         offset = Offset(0f, 2f),
@@ -640,9 +654,9 @@ fun HomeScreen(
                                     fontFamily = homeFont,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.2.sp,
-                                    color = Color(0xFFFFF7E6),
+                                    color = Color(0xFFFFF8EB),
                                     shadow = Shadow(
                                         color = Color.Black.copy(alpha = 0.78f),
                                         offset = Offset(0f, 1.5f),
@@ -723,7 +737,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Bottom Compact Royal Plaque Composition: ✦ ─── ✵ वसुधैव कुटुम्बकम् ✵ ─── ✦, Date & Tagline
+                    // Bottom Royal Plaque Composition: Motto, Full IST Date + Gujarati Vikram Samvat Tithi, & Tagline
                     val mottoDropShadow = remember {
                         Shadow(
                             color = Color.Black.copy(alpha = 0.85f),
@@ -733,19 +747,9 @@ fun HomeScreen(
                     }
                     val secondaryDropShadow = remember {
                         Shadow(
-                            color = Color.Black.copy(alpha = 0.85f),
-                            offset = Offset(0f, 1f),
-                            blurRadius = 4f
-                        )
-                    }
-                    val leftRuleBrush = remember {
-                        Brush.horizontalGradient(
-                            colors = listOf(Color(0xFFE6BD56).copy(alpha = 0.65f), Color(0xFFF8D988))
-                        )
-                    }
-                    val rightRuleBrush = remember {
-                        Brush.horizontalGradient(
-                            colors = listOf(Color(0xFFF8D988), Color(0xFFE6BD56).copy(alpha = 0.65f))
+                            color = Color.Black.copy(alpha = 0.88f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4.5f
                         )
                     }
 
@@ -753,137 +757,67 @@ fun HomeScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "✦",
-                                style = TextStyle(
-                                    fontSize = 8.sp,
-                                    color = Color(0xFFF8D988),
-                                    shadow = mottoDropShadow
-                                )
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(22.dp)
-                                    .height(1.dp)
-                                    .background(leftRuleBrush)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "✵",
-                                style = TextStyle(
-                                    fontSize = 9.sp,
-                                    color = Color(0xFFF8D988),
-                                    shadow = mottoDropShadow
-                                )
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "वसुधैव कुटुम्बकम्",
-                                style = TextStyle(
-                                    fontFamily = TiroDevanagariSanskritFamily,
-                                    fontSize = 15.5.sp,
-                                    lineHeight = 19.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.35.sp,
-                                    color = Color(0xFFF8D988),
-                                    shadow = mottoDropShadow
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "✵",
-                                style = TextStyle(
-                                    fontSize = 9.sp,
-                                    color = Color(0xFFF8D988),
-                                    shadow = mottoDropShadow
-                                )
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(22.dp)
-                                    .height(1.dp)
-                                    .background(rightRuleBrush)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "✦",
-                                style = TextStyle(
-                                    fontSize = 8.sp,
-                                    color = Color(0xFFF8D988),
-                                    shadow = mottoDropShadow
-                                )
-                            )
-                        }
+                        // Line 1: Sanskrit Motto
+                        Text(
+                            text = "✦  वसुधैव कुटुम्बकम्  ✦",
+                            style = TextStyle(
+                                fontFamily = TiroDevanagariSanskritFamily,
+                                fontSize = 16.5.sp,
+                                lineHeight = 20.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.35.sp,
+                                color = Color(0xFFF8D988),
+                                shadow = mottoDropShadow
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
                         Spacer(Modifier.height(2.dp))
+                        // Line 2: Full IST Gregorian Date + Vikram Samvat + Gujarati Lunar Month, Paksha & Tithi
                         Text(
                             text = if (isGu) todayPanchangPair.first else todayPanchangPair.second,
                             style = TextStyle(
-                                fontFamily = homeFont,
-                                fontSize = 10.sp,
-                                lineHeight = 13.5.sp,
+                                fontFamily = HindVadodaraFamily,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.2.sp,
+                                letterSpacing = 0.15.sp,
                                 fontFeatureSettings = "tnum",
-                                color = Color(0xFFEAE4D3),
+                                color = Color(0xFFEFE2C6),
+                                shadow = secondaryDropShadow
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_banner_panchang_tithi")
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        // Line 3: Royal Family Heritage Tagline
+                        Text(
+                            text = if (isGu) {
+                                "✦ એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો ✦"
+                            } else {
+                                "✦ One Family – One Identity – One Digital Heritage ✦"
+                            },
+                            style = TextStyle(
+                                fontFamily = notionHeadingFontFamily(isGu),
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp,
+                                color = Color(0xFFFFFFFF),
                                 shadow = secondaryDropShadow
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "◆",
-                                style = TextStyle(
-                                    fontSize = 6.5.sp,
-                                    color = Color(0xFFE6BD56),
-                                    shadow = secondaryDropShadow
-                                )
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો" else "One Family – One Identity – One Digital Heritage",
-                                style = TextStyle(
-                                    fontFamily = notionHeadingFontFamily(isGu),
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.2.sp,
-                                    color = Color(0xFFFFFFFF),
-                                    shadow = secondaryDropShadow
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "◆",
-                                style = TextStyle(
-                                    fontSize = 6.5.sp,
-                                    color = Color(0xFFE6BD56),
-                                    shadow = secondaryDropShadow
-                                )
-                            )
-                        }
                     }
                 }
             }

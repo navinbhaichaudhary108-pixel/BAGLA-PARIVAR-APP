@@ -643,7 +643,8 @@ fun NavinAiGeneratedImageCard(
     mimeType: String,
     caption: String,
     isGu: Boolean,
-    isDark: Boolean
+    isDark: Boolean,
+    engineBadge: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -652,15 +653,15 @@ fun NavinAiGeneratedImageCard(
     var sharing by remember { mutableStateOf(false) }
     val uiFont = navinEditorialUiFontFamily(isGu)
     val cardBg = if (isDark) Color(0xFF1A251F) else NavinEditorialCreamElevated
-    val borderColor = if (isDark) NavinEditorialTableBorderDark else NavinEditorialTableBorder
+    val heritageGoldBorder = if (isDark) NavinAiWarmGold.copy(alpha = 0.45f) else NavinAiWarmGold.copy(alpha = 0.55f)
 
     if (bitmap == null) return
 
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = cardBg),
-        border = BorderStroke(1.dp, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.2.dp, heritageGoldBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("navin_ai_generated_image_card")
@@ -671,15 +672,54 @@ fun NavinAiGeneratedImageCard(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = if (isGu) "Navin AI દ્વારા બનાવેલો ફોટો" else "AI generated photo",
-                contentScale = ContentScale.FillWidth,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 380.dp)
                     .clip(RoundedCornerShape(14.dp))
-            )
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = if (isGu) "Navin AI દ્વારા બનાવેલો ફોટો" else "AI generated photo",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 380.dp)
+                )
+
+                val badgeLabel = engineBadge?.takeIf { it.isNotBlank() }
+                if (badgeLabel != null) {
+                    val isNanoBanana = badgeLabel.contains("Nano Banana", ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (isNanoBanana) {
+                            Color(0xFF1E4635).copy(alpha = 0.88f)
+                        } else {
+                            Color(0xFF2B2114).copy(alpha = 0.84f)
+                        },
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (isNanoBanana) Color(0xFFF8D988).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .testTag("navin_ai_image_engine_badge")
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            style = TextStyle(
+                                fontFamily = uiFont,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = if (isNanoBanana) Color(0xFFFCE196) else Color(0xFFF6EFE0),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -728,14 +768,14 @@ fun NavinAiGeneratedImageCard(
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        text = if (isGu) "⬇️ ફોટો સેવ કરો" else "⬇️ Download Image",
+                        text = if (isGu) "⬇️ સેવ કરો" else "⬇️ Save to Gallery",
                         style = TextStyle(
                             fontFamily = uiFont,
                             fontSize = 12.5.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -760,12 +800,12 @@ fun NavinAiGeneratedImageCard(
                     border = BorderStroke(1.2.dp, NavinAiWhatsAppGreen),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.05f)
                         .heightIn(min = 48.dp)
                         .testTag("navin_ai_share_whatsapp_image_button")
                 ) {
                     Text(
-                        text = if (isGu) "📲 WhatsApp પર શેર કરો" else "📲 Share on WhatsApp",
+                        text = if (isGu) "📲 WhatsApp શેર" else "📲 WhatsApp Share",
                         style = TextStyle(
                             fontFamily = uiFont,
                             fontSize = 12.5.sp,
@@ -773,7 +813,7 @@ fun NavinAiGeneratedImageCard(
                             fontWeight = FontWeight.Bold
                         ),
                         color = NavinAiWhatsAppGreen,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

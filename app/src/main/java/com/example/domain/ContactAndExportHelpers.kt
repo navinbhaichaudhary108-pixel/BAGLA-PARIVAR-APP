@@ -25,6 +25,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.sin
@@ -160,12 +161,16 @@ object ContactAndExportHelpers {
         shareText(context, title, text)
     }
 
+    private val IST_TIME_ZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
     /**
-     * Formats today's Gujarati + English date including dynamically calculated
-     * Vikram Samvat year and Gujarati Amanta Panchang Month + Paksha + Tithi
-     * (e.g., "ગુરુવાર, ૧૦ ડિસેમ્બર ૨૦૨૬ • વિ.સં. ૨૦૮૩ • માગશર સુદ એકમ").
+     * Formats today's Gujarati + English date using IST (`Asia/Kolkata`) including dynamically
+     * calculated Vikram Samvat year and Gujarati Amanta Panchang Month + Paksha + Tithi
+     * (e.g., "સોમવાર, ૧૪ ડિસેમ્બર ૨૦૨૬ • વિ.સં. ૨૦૮૩ • માગશર સુદ પાંચમ").
      */
-    fun formatTodayGujaratiAndEnglish(cal: Calendar = Calendar.getInstance()): Pair<String, String> {
+    fun formatTodayGujaratiAndEnglish(
+        cal: Calendar = Calendar.getInstance(IST_TIME_ZONE)
+    ): Pair<String, String> {
         val guDays = listOf("રવિવાર", "સોમવાર", "મંગળવાર", "બુધવાર", "ગુરુવાર", "શુક્રવાર", "શનિવાર")
         val guMonths = listOf(
             "જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન",
@@ -177,14 +182,21 @@ object ContactAndExportHelpers {
         val monthOneBased = cal.get(Calendar.MONTH) + 1
         val year = cal.get(Calendar.YEAR)
 
-        val panchang = computeGujaratiPanchang(year, monthOneBased, dayNum)
+        val panchang = runCatching {
+            computeGujaratiPanchang(year, monthOneBased, dayNum)
+        }.getOrElse {
+            computeFallbackGujaratiPanchang(year, monthOneBased, dayNum)
+        }
 
         val guDay = toGujaratiDigits(dayNum.toString())
         val guYear = toGujaratiDigits(year.toString())
         val guVs = toGujaratiDigits(panchang.vikramSamvat.toString())
 
         val gu = "$dayName, $guDay $monthName $guYear • વિ.સં. $guVs • ${panchang.gujaratiMonth} ${panchang.gujaratiPaksha} ${panchang.gujaratiTithi}"
-        val engDate = SimpleDateFormat("EEE, dd MMM yyyy", Locale.ENGLISH).format(cal.time)
+        val engFormatter = SimpleDateFormat("EEE, dd MMM yyyy", Locale.ENGLISH).apply {
+            timeZone = cal.timeZone
+        }
+        val engDate = engFormatter.format(cal.time)
         val eng = "$engDate • V.S. ${panchang.vikramSamvat} • ${panchang.englishMonth} ${panchang.englishPaksha} ${panchang.englishTithi}"
         return gu to eng
     }
@@ -279,7 +291,12 @@ object ContactAndExportHelpers {
         }
 
         // Gujarati Amanta lunar month determined by Sun's Nirayana Rashi at the previous New Moon
-        val jdPrevNewMoon = jd - (elongation / 12.190749)
+        var jdPrevNewMoon = jd - (elongation / 12.190749)
+        repeat(2) {
+            val diff = normalizeDegrees(moonTropicalLongitude(jdPrevNewMoon) - sunTropicalLongitude(jdPrevNewMoon))
+            val signedDiff = if (diff > 180.0) diff - 360.0 else diff
+            jdPrevNewMoon -= signedDiff / 12.190749
+        }
         val tPrev = (jdPrevNewMoon - 2451545.0) / 36525.0
         val lahiriAyanamsha = 23.853 + 1.39697 * tPrev
         val nirayanaSunAtNewMoon = normalizeDegrees(sunTropicalLongitude(jdPrevNewMoon) - lahiriAyanamsha)
@@ -288,11 +305,11 @@ object ContactAndExportHelpers {
         // Rashi 0 (Mesha) -> Vaishakh ... Rashi 6 (Tula) -> Kartak, Rashi 7 (Vrishchika) -> Magshar ...
         val guLunarMonthsByRashi = listOf(
             "વૈશાખ", "જેઠ", "અષાઢ", "શ્રાવણ", "ભાદરવો", "આસો",
-            "કારતક", "માગશર", "પોષ", "માઘ", "ફાગણ", "ચૈત્ર"
+            "કારતક", "માગશર", "પોષ", "મહા", "ફાગણ", "ચૈત્ર"
         )
         val enLunarMonthsByRashi = listOf(
             "Vaishakh", "Jeth", "Ashadh", "Shravan", "Bhadarvo", "Aso",
-            "Kartak", "Magshar", "Posh", "Magh", "Fagan", "Chaitra"
+            "Kartak", "Magshar", "Posh", "Maha", "Fagan", "Chaitra"
         )
 
         val guMonth = guLunarMonthsByRashi[rashiIndex]
@@ -307,6 +324,59 @@ object ContactAndExportHelpers {
             gujaratiPaksha = if (isShukla) "સુદ" else "વદ",
             gujaratiTithi = guTithi,
             englishMonth = enMonth,
+            englishPaksha = if (isShukla) "Sud" else "Vad",
+            englishTithi = enTithi
+        )
+    }
+
+    /**
+     * Offline synodic-cycle fallback anchored to the known Amavasya on 2026-12-09 IST,
+     * guaranteeing the Hero Banner always displays a valid Gujarati Vikram Samvat Tithi.
+     */
+    private fun computeFallbackGujaratiPanchang(year: Int, month: Int, day: Int): GujaratiPanchangInfo {
+        val jd = gregorianToJdAtIstSunrise(year, month, day)
+        val synodicMonth = 29.530588853
+        val anchorNewMoonJd = 2461383.536 // Dec 9, 2026 Amavasya
+        val lunarAge = ((jd - anchorNewMoonJd) % synodicMonth + synodicMonth) % synodicMonth
+        val tithiIndex = floor((lunarAge / synodicMonth) * 30.0).toInt().coerceIn(0, 29)
+        val isShukla = tithiIndex < 15
+        val dayInPaksha = if (isShukla) tithiIndex else tithiIndex - 15
+        val guTithis = listOf(
+            "એકમ", "બીજ", "ત્રીજ", "ચોથ", "પાંચમ",
+            "છઠ", "સાતમ", "આઠમ", "નોમ", "દસમ",
+            "અગિયારસ", "બારસ", "તેરસ", "ચૌદશ"
+        )
+        val enTithis = listOf(
+            "Ekam", "Beej", "Trij", "Choth", "Pancham",
+            "Chhath", "Satam", "Aatham", "Nom", "Dasham",
+            "Agiyaras", "Baras", "Teras", "Chaudash"
+        )
+        val guByGregorianMonth = listOf(
+            "પોષ", "મહા", "ફાગણ", "ચૈત્ર", "વૈશાખ", "જેઠ",
+            "અષાઢ", "શ્રાવણ", "ભાદરવો", "આસો", "કારતક", "માગશર"
+        )
+        val enByGregorianMonth = listOf(
+            "Posh", "Maha", "Fagan", "Chaitra", "Vaishakh", "Jeth",
+            "Ashadh", "Shravan", "Bhadarvo", "Aso", "Kartak", "Magshar"
+        )
+        val mIdx = (month - 1).coerceIn(0, 11)
+        val guTithi = when {
+            dayInPaksha == 14 && isShukla -> "પૂનમ"
+            dayInPaksha == 14 && !isShukla -> "અમાસ"
+            else -> guTithis[dayInPaksha.coerceIn(0, 13)]
+        }
+        val enTithi = when {
+            dayInPaksha == 14 && isShukla -> "Poonam"
+            dayInPaksha == 14 && !isShukla -> "Amas"
+            else -> enTithis[dayInPaksha.coerceIn(0, 13)]
+        }
+        val vikramSamvat = if (month >= 11) year + 57 else year + 56
+        return GujaratiPanchangInfo(
+            vikramSamvat = vikramSamvat,
+            gujaratiMonth = guByGregorianMonth[mIdx],
+            gujaratiPaksha = if (isShukla) "સુદ" else "વદ",
+            gujaratiTithi = guTithi,
+            englishMonth = enByGregorianMonth[mIdx],
             englishPaksha = if (isShukla) "Sud" else "Vad",
             englishTithi = enTithi
         )

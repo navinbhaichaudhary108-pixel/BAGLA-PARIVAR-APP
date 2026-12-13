@@ -1316,8 +1316,7 @@ class BaglaDomainUnitTest {
         assertEquals(
             listOf(
                 "gemini-2.5-flash-image",
-                "gemini-3.1-flash-image-preview",
-                "imagen-3.0-generate-002"
+                "gemini-3.1-flash-image-preview"
             ),
             com.example.ai.GeminiDirectClient.IMAGE_GENERATION_MODELS
         )
@@ -1328,12 +1327,34 @@ class BaglaDomainUnitTest {
             ),
             com.example.ai.GeminiDirectClient.IMAGE_EDIT_MODELS
         )
-        assertTrue(com.example.ai.GeminiDirectClient.isImagenModel("imagen-3.0-generate-002"))
-        assertFalse(com.example.ai.GeminiDirectClient.isImagenModel("gemini-2.5-flash-image"))
+        assertTrue(com.example.ai.GeminiDirectClient.isNanoBananaModel("gemini-2.5-flash-image"))
+        assertTrue(com.example.ai.GeminiDirectClient.isNanoBananaModel("gemini-3.1-flash-image-preview"))
+        assertFalse(com.example.ai.GeminiDirectClient.isNanoBananaModel("pollinations-free-ai"))
+
+        // Verify Nano Banana vs Free Studio badge labels
+        assertEquals(
+            "✨ Nano Banana",
+            com.example.ai.GeminiDirectClient.resolveStudioBadgeLabel("gemini-2.5-flash-image")
+        )
+        assertEquals(
+            "✨ Nano Banana 2",
+            com.example.ai.GeminiDirectClient.resolveStudioBadgeLabel("gemini-3.1-flash-image-preview")
+        )
+        assertEquals(
+            "🎨 Free Studio",
+            com.example.ai.GeminiDirectClient.resolveStudioBadgeLabel("pollinations-free-ai")
+        )
+
+        // Verify Nano Banana responseModalities configuration uses ["TEXT", "IMAGE"]
+        assertEquals(
+            listOf("TEXT", "IMAGE"),
+            com.example.ai.GeminiDirectClient.NANO_BANANA_RESPONSE_MODALITIES
+        )
 
         // Gujarati prompt triggers silent English translation/enhancement via gemini-3.5-flash-lite
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("રામ"))
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("સિંહ બનાવી આપ"))
+        assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("પાઘડી પહેરાવી આપ"))
         assertFalse(
             com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement(
                 "A majestic realistic Indian Asiatic lion standing proudly in Gir forest at golden hour, high detail"
@@ -1385,6 +1406,34 @@ class BaglaDomainUnitTest {
         assertFalse(friendlyMsg.contains("Free Tier"))
         assertFalse(friendlyMsg.contains("બિલિંગ"))
         assertTrue(friendlyMsg.contains("ફરી પ્રયાસ કરો"))
+    }
+
+    @Test
+    fun gujaratiPanchangTithi_formatsFullIstDateWithVikramSamvatAndTithi() {
+        val istZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+        val dec14 = java.util.Calendar.getInstance(istZone).apply {
+            set(2026, java.util.Calendar.DECEMBER, 14, 9, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val (gu, en) = com.example.domain.ContactAndExportHelpers.formatTodayGujaratiAndEnglish(dec14)
+        assertEquals("સોમવાર, ૧૪ ડિસેમ્બર ૨૦૨૬ • વિ.સં. ૨૦૮૩ • માગશર સુદ પાંચમ", gu)
+        assertTrue(en.contains("Mon, 14 Dec 2026"))
+        assertTrue(en.contains("V.S. 2083"))
+        assertTrue(en.contains("Magshar Sud Pancham"))
+
+        // Verify Maha (મહા) month name in late January 2027
+        val lateJan = java.util.Calendar.getInstance(istZone).apply {
+            set(2027, java.util.Calendar.FEBRUARY, 12, 9, 0, 0)
+        }
+        val (guMaha, _) = com.example.domain.ContactAndExportHelpers.formatTodayGujaratiAndEnglish(lateJan)
+        assertTrue(guMaha.contains("વિ.સં. ૨૦૮૩"))
+        assertTrue(guMaha.contains("મહા"))
+
+        // Default IST call always produces non-blank date + Vikram Samvat + Paksha + Tithi
+        val (todayGu, todayEn) = com.example.domain.ContactAndExportHelpers.formatTodayGujaratiAndEnglish()
+        assertTrue(todayGu.contains("• વિ.સં. "))
+        assertTrue(todayGu.contains(" સુદ ") || todayGu.contains(" વદ "))
+        assertTrue(todayEn.contains("• V.S. "))
     }
 }
 

@@ -197,9 +197,13 @@ class GeminiDirectClient(
 
         val translatorSystemPrompt = if (isPhotoEdit) {
             """
-            You are an expert photo-editing prompt translator.
-            Translate the user's Gujarati, Hindi, Hinglish, or English photo editing request into one clear, natural English editing instruction that preserves the subject's identity and natural quality.
-            Output ONLY the plain English instruction with no quotes, no markdown, and no explanation.
+            You are an expert photo-editing prompt translator for Google Nano Banana image editing.
+            Translate the user's Gujarati, Hindi, Hinglish, or English photo editing request into one clear, precise English editing instruction that faithfully preserves the person's exact face, identity, expression, and natural lighting.
+            Examples:
+            - "પાઘડી પહેરાવી આપ" -> "Place a traditional regal Gujarati silk turban (paghdi) naturally on the person's head while keeping their exact face, identity, and natural lighting unchanged"
+            - "બેકગ્રાઉન્ડમાં મંદિર મૂકો" -> "Replace only the background with a serene sunlit carved Indian heritage temple while keeping the person's exact face, pose, and clothing intact"
+            - "ફોટો HD અને ક્લીન કરો" -> "Enhance the photo to crisp HD clarity, balanced warm lighting, and clean details while preserving the person's exact facial features naturally"
+            Output ONLY the plain English editing instruction with no quotes, no markdown, and no explanation.
             """.trimIndent()
         } else {
             """
@@ -339,9 +343,8 @@ class GeminiDirectClient(
 
     /**
      * Generates a brand-new AI image (Text-to-Image) OR edits an uploaded/captured photo
-     * (Image-to-Image). Automatically routes `imagen-*` models to the `:predict` endpoint
-     * and Gemini native image models (`gemini-2.5-flash-image`, `gemini-3.1-flash-image-preview`)
-     * to `:generateContent` with `responseModalities: ["IMAGE", "TEXT"]`.
+     * (Image-to-Image) using Google's native Nano Banana models (`gemini-2.5-flash-image`,
+     * `gemini-3.1-flash-image-preview`) via `:generateContent` with `responseModalities: ["TEXT", "IMAGE"]`.
      */
     suspend fun generateOrEditImage(
         apiKey: String,
@@ -358,38 +361,7 @@ class GeminiDirectClient(
         }
 
         val url = "$BASE_URL/models/$modelName:generateContent"
-        val parts = JSONArray()
-        if (inputImage != null) {
-            parts.put(
-                JSONObject().put(
-                    "inline_data",
-                    JSONObject().apply {
-                        put("mime_type", inputImage.mimeType)
-                        put("data", inputImage.base64Data)
-                    }
-                )
-            )
-        }
-        parts.put(JSONObject().put("text", prompt))
-
-        val bodyJson = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().apply {
-                        put("role", "user")
-                        put("parts", parts)
-                    }
-                )
-            )
-            put(
-                "generationConfig",
-                JSONObject().put(
-                    "responseModalities",
-                    JSONArray().put("IMAGE").put("TEXT")
-                )
-            )
-        }
+        val bodyJson = buildNanoBananaRequestBody(prompt = prompt, inputImage = inputImage)
 
         val request = Request.Builder()
             .url(url)
@@ -593,24 +565,82 @@ class GeminiDirectClient(
         const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
         const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
         const val PROMPT_TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
+        const val NANO_BANANA_PRIMARY_MODEL = "gemini-2.5-flash-image"
+        const val NANO_BANANA_FALLBACK_MODEL = "gemini-3.1-flash-image-preview"
         const val POLLINATIONS_MODEL_ID = "pollinations-free-ai"
         const val POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt"
+        const val BADGE_NANO_BANANA = "✨ Nano Banana"
+        const val BADGE_NANO_BANANA_2 = "✨ Nano Banana 2"
+        const val BADGE_FREE_STUDIO = "🎨 Free Studio"
 
-        val IMAGE_GENERATION_MODELS = listOf(
-            "gemini-2.5-flash-image",
-            "gemini-3.1-flash-image-preview",
-            "imagen-3.0-generate-002"
+        val NANO_BANANA_MODELS = listOf(
+            NANO_BANANA_PRIMARY_MODEL,
+            NANO_BANANA_FALLBACK_MODEL
         )
 
-        val IMAGE_EDIT_MODELS = listOf(
-            "gemini-2.5-flash-image",
-            "gemini-3.1-flash-image-preview"
-        )
+        val IMAGE_GENERATION_MODELS = NANO_BANANA_MODELS
 
-        val IMAGE_MODELS = IMAGE_GENERATION_MODELS
+        val IMAGE_EDIT_MODELS = NANO_BANANA_MODELS
+
+        val IMAGE_MODELS = NANO_BANANA_MODELS
 
         fun isImagenModel(modelName: String): Boolean =
             modelName.startsWith("imagen-", ignoreCase = true)
+
+        fun isNanoBananaModel(modelName: String): Boolean =
+            modelName.equals(NANO_BANANA_PRIMARY_MODEL, ignoreCase = true) ||
+                modelName.equals(NANO_BANANA_FALLBACK_MODEL, ignoreCase = true) ||
+                (modelName.startsWith("gemini-", ignoreCase = true) && "image" in modelName.lowercase())
+
+        fun resolveStudioBadgeLabel(modelUsed: String): String = when {
+            modelUsed.equals(NANO_BANANA_FALLBACK_MODEL, ignoreCase = true) -> BADGE_NANO_BANANA_2
+            isNanoBananaModel(modelUsed) -> BADGE_NANO_BANANA
+            else -> BADGE_FREE_STUDIO
+        }
+
+        val NANO_BANANA_RESPONSE_MODALITIES = listOf("TEXT", "IMAGE")
+
+        fun buildNanoBananaRequestBody(
+            prompt: String,
+            inputImage: GeminiInlineAttachment? = null
+        ): JSONObject {
+            val parts = JSONArray()
+            if (inputImage != null) {
+                parts.put(
+                    JSONObject().put(
+                        "inlineData",
+                        JSONObject().apply {
+                            put("mimeType", inputImage.mimeType)
+                            put("data", inputImage.base64Data)
+                        }
+                    )
+                )
+            }
+            parts.put(JSONObject().put("text", prompt))
+
+            val modalitiesArray = JSONArray().apply {
+                NANO_BANANA_RESPONSE_MODALITIES.forEach { put(it) }
+            }
+
+            return JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("parts", parts)
+                        }
+                    )
+                )
+                put(
+                    "generationConfig",
+                    JSONObject().put(
+                        "responseModalities",
+                        modalitiesArray
+                    )
+                )
+            }
+        }
 
         fun encodeUrlPathComponent(value: String): String =
             URLEncoder.encode(value.trim(), "UTF-8")
