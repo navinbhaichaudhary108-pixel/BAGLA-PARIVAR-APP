@@ -635,8 +635,8 @@ fun HomeScreen(
                                 text = heroTitleText,
                                 style = TextStyle(
                                     fontFamily = heroTitleFont,
-                                    fontSize = 21.sp,
-                                    lineHeight = 26.sp,
+                                    fontSize = 16.8.sp,
+                                    lineHeight = 20.8.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.2.sp,
                                     brush = heroTitleGoldBrush,
@@ -766,8 +766,8 @@ fun HomeScreen(
                             text = "✦  वसुधैव कुटुम्बकम्  ✦",
                             style = TextStyle(
                                 fontFamily = TiroDevanagariSanskritFamily,
-                                fontSize = 16.5.sp,
-                                lineHeight = 20.5.sp,
+                                fontSize = 13.2.sp,
+                                lineHeight = 16.4.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.35.sp,
                                 color = Color(0xFFF8D988),
@@ -1888,14 +1888,18 @@ private fun AiAgentHomeServiceTile(
     subtitle: String,
     onClick: () -> Unit
 ) {
-    val sageGreen = Color(0xFF1E4635)
-    val antiqueGold = Color(0xFFF8D988)
+    val isDark = MaterialTheme.colorScheme.background.red < 0.3f
     Card(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = sageGreen),
-        border = BorderStroke(1.2.dp, antiqueGold.copy(alpha = 0.85f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.5.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDark) MaterialTheme.colorScheme.surface else HomeCardWhite
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 1.dp else 1.5.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1907,7 +1911,7 @@ private fun AiAgentHomeServiceTile(
             Icon(
                 imageVector = Icons.Filled.SmartToy,
                 contentDescription = "AI Agent",
-                tint = antiqueGold,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(21.dp)
             )
             Text(
@@ -1916,9 +1920,9 @@ private fun AiAgentHomeServiceTile(
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     lineHeight = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.2.sp,
-                    color = antiqueGold
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.15.sp,
+                    color = if (isDark) MaterialTheme.colorScheme.onSurface else DeepInk
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1931,8 +1935,8 @@ private fun AiAgentHomeServiceTile(
                     fontSize = 9.5.sp,
                     lineHeight = 12.8.sp,
                     fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp,
-                    color = Color.White.copy(alpha = 0.90f)
+                    letterSpacing = 0.15.sp,
+                    color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
