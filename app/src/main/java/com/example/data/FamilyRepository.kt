@@ -560,6 +560,16 @@ class FamilyRepository(
             .map { CloudPhotoEncoder.encodeForCloudSync(it, maxDimension = 420, maxChars = CloudPhotoEncoder.MAX_ARRAY_PHOTO_CHARS) }
             .filter { it.isNotEmpty() }
             .take(30)
+        val safeProfileLevel = if (profile.profileLevel in listOf(
+                FamilyProfile.PROFILE_LEVEL_MAIN_BRANCH,
+                FamilyProfile.PROFILE_LEVEL_SUB_FAMILY
+            )
+        ) profile.profileLevel else FamilyProfile.PROFILE_LEVEL_SUB_FAMILY
+        val safeLinkStatus = if (profile.linkStatus in listOf(
+                FamilyProfile.LINK_STATUS_LINKED,
+                FamilyProfile.LINK_STATUS_UNLINKED
+            )
+        ) profile.linkStatus else FamilyProfile.LINK_STATUS_LINKED
         return buildMap {
             val safeFamilyCode = profile.familyCode.trim()
                 .takeIf { com.example.domain.BaglaIdSystem.isValidFamilyId(it) }
@@ -579,6 +589,16 @@ class FamilyRepository(
             put("contactInfo", profile.contactInfo.trim().take(400))
             put("branchDetails", profile.branchDetails.trim().take(800))
             put("galleryUris", safeGallery)
+            put("profileLevel", safeProfileLevel)
+            put("mainBranchName", profile.mainBranchName.trim().take(120))
+            put("parentProfileId", profile.parentProfileId.trim().take(128))
+            put("subFamilyCode", profile.subFamilyCode.trim().take(40))
+            put("linkStatus", safeLinkStatus)
+            put("parentAncestorMemberId", profile.parentAncestorMemberId.trim().take(128))
+            put("parentAncestorName", profile.parentAncestorName.trim().take(140))
+            put("headMemberId", profile.headMemberId.trim().take(128))
+            put("headMemberName", profile.headMemberName.trim().take(140))
+            put("ancestorClues", profile.ancestorClues.trim().take(1200))
             put("updatedAt", FieldValue.serverTimestamp())
         }
     }
@@ -590,11 +610,24 @@ class FamilyRepository(
         val path = docRef.path
         return try {
             requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
             val mutableFields = buildFamilyProfileFields(profile)
-            if (isEdit) {
-                docRef.update(mutableFields).await()
-            } else {
-                docRef.set(mutableFields + ("createdAt" to FieldValue.serverTimestamp())).await()
+            val createPayload = mutableFields + ("createdAt" to FieldValue.serverTimestamp())
+            try {
+                if (isEdit) {
+                    docRef.update(mutableFields).await()
+                } else {
+                    docRef.set(createPayload).await()
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                rest.patchDocument(
+                    documentPath = path,
+                    fields = if (isEdit) mutableFields else createPayload,
+                    mergeFields = isEdit
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -195,7 +195,17 @@ class LocalFamilyStore(context: Context) {
                         contactInfo = obj.optString("contactInfo"),
                         branchDetails = obj.optString("branchDetails"),
                         galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
-                        familyCode = obj.optString("familyCode")
+                        familyCode = obj.optString("familyCode"),
+                        profileLevel = obj.optString("profileLevel", FamilyProfile.PROFILE_LEVEL_SUB_FAMILY),
+                        mainBranchName = obj.optString("mainBranchName"),
+                        parentProfileId = obj.optString("parentProfileId"),
+                        subFamilyCode = obj.optString("subFamilyCode"),
+                        linkStatus = obj.optString("linkStatus", FamilyProfile.LINK_STATUS_LINKED),
+                        parentAncestorMemberId = obj.optString("parentAncestorMemberId"),
+                        parentAncestorName = obj.optString("parentAncestorName"),
+                        headMemberId = obj.optString("headMemberId"),
+                        headMemberName = obj.optString("headMemberName"),
+                        ancestorClues = obj.optString("ancestorClues")
                     )
                 )
             }
@@ -221,6 +231,16 @@ class LocalFamilyStore(context: Context) {
                     put("branchDetails", p.branchDetails)
                     put("galleryUris", stringListToJsonArray(p.galleryUris))
                     put("familyCode", p.familyCode)
+                    put("profileLevel", p.profileLevel)
+                    put("mainBranchName", p.mainBranchName)
+                    put("parentProfileId", p.parentProfileId)
+                    put("subFamilyCode", p.subFamilyCode)
+                    put("linkStatus", p.linkStatus)
+                    put("parentAncestorMemberId", p.parentAncestorMemberId)
+                    put("parentAncestorName", p.parentAncestorName)
+                    put("headMemberId", p.headMemberId)
+                    put("headMemberName", p.headMemberName)
+                    put("ancestorClues", p.ancestorClues)
                 }
             )
         }

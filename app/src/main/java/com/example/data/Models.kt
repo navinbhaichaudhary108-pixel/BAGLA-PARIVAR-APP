@@ -164,12 +164,42 @@ data class FamilyProfile(
     val contactInfo: String = "",
     val branchDetails: String = "",
     val galleryUris: List<String> = emptyList(),
+    // 3-Level Hierarchy (Master Tree -> Main Branch -> Independent Sub-Family) & Unlinked Branch Discovery
+    val profileLevel: String = PROFILE_LEVEL_SUB_FAMILY,
+    val mainBranchName: String = "",
+    val parentProfileId: String = "",
+    val subFamilyCode: String = "",
+    val linkStatus: String = LINK_STATUS_LINKED,
+    val parentAncestorMemberId: String = "",
+    val parentAncestorName: String = "",
+    val headMemberId: String = "",
+    val headMemberName: String = "",
+    val ancestorClues: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun displayTitle(language: AppLanguage): String = when (language) {
         AppLanguage.GUJARATI -> gujaratiFamilyName.ifBlank { familyName }
         AppLanguage.ENGLISH -> familyName.ifBlank { gujaratiFamilyName }
+    }
+
+    fun isMainBranchProfile(): Boolean = profileLevel == PROFILE_LEVEL_MAIN_BRANCH
+
+    fun isUnlinkedBranch(): Boolean = linkStatus == LINK_STATUS_UNLINKED
+
+    fun resolvedMainBranchName(): String =
+        mainBranchName.trim().ifBlank {
+            if (isMainBranchProfile()) gujaratiFamilyName.trim().ifBlank { familyName.trim() }
+            else branchDetails.trim().lineSequence().firstOrNull()?.take(80).orEmpty()
+        }
+
+    fun effectiveSubId(): String = subFamilyCode.trim().ifBlank { familyCode.trim() }
+
+    companion object {
+        const val PROFILE_LEVEL_MAIN_BRANCH = "MAIN_BRANCH"
+        const val PROFILE_LEVEL_SUB_FAMILY = "SUB_FAMILY"
+        const val LINK_STATUS_LINKED = "LINKED"
+        const val LINK_STATUS_UNLINKED = "UNLINKED_UNKNOWN_ANCESTOR"
     }
 }
 

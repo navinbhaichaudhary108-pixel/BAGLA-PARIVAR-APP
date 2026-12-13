@@ -703,7 +703,12 @@ class BaglaViewModel(
                     }
                 }
 
-                val normalizedProfile = profile.copy(familyCode = permanentFamilyCode)
+                val baseNormalized = profile.copy(familyCode = permanentFamilyCode)
+                val computedSubCode = com.example.domain.FamilyHierarchyHelper.computeSubFamilyCode(
+                    profile = baseNormalized,
+                    allProfiles = currentFamilies
+                )
+                val normalizedProfile = baseNormalized.copy(subFamilyCode = computedSubCode)
                 familyRepository.saveFamilyProfile(scope, normalizedProfile)
                     .onSuccess {
                         syncService.clearWriteError()
@@ -725,6 +730,100 @@ class BaglaViewModel(
             } finally {
                 inFlightIdSubmissions.remove(submissionKey)
             }
+        }
+    }
+
+    /**
+     * Admin action: "🔗 વડવા સાથે જોડો" — Merges an unlinked village branch into the Master Tree
+     * under a chosen parent ancestor without re-entering any member data.
+     */
+    fun linkUnlinkedBranchToAncestor(
+        profile: FamilyProfile,
+        ancestor: FamilyMember,
+        targetMainBranchName: String,
+        branchRootMemberId: String?,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (rejectReadOnlyIfNeeded()) return
+        viewModelScope.launch {
+            val scope = currentScope()
+            val resolvedBranchName = targetMainBranchName.trim().ifBlank { ancestor.branchName.trim() }
+            val currentFamilies = (familyProfilesState.value as? UiState.Success)?.data.orEmpty()
+            val updatedBase = profile.copy(
+                linkStatus = FamilyProfile.LINK_STATUS_LINKED,
+                parentAncestorMemberId = ancestor.id,
+                parentAncestorName = ancestor.respectfulDisplayName(AppLanguage.GUJARATI),
+                mainBranchName = resolvedBranchName
+            )
+            val updatedSubCode = com.example.domain.FamilyHierarchyHelper.computeSubFamilyCode(
+                profile = updatedBase,
+                allProfiles = currentFamilies
+            )
+            val linkedProfile = updatedBase.copy(subFamilyCode = updatedSubCode)
+
+            familyRepository.saveFamilyProfile(scope, linkedProfile)
+                .onSuccess {
+                    // Attach the unlinked branch's root member (if any) under the chosen ancestor
+                    val currentMembers = (membersState.value as? UiState.Success)?.data.orEmpty()
+                    val rootMember = branchRootMemberId?.takeIf { it.isNotBlank() && it != ancestor.id }?.let { rid ->
+                        currentMembers.firstOrNull { it.id == rid }
+                    }
+                    if (rootMember != null) {
+                        val isAncestorMale = ancestor.gender.equals("MALE", ignoreCase = true)
+                        val updatedRoot = if (isAncestorMale) {
+                            rootMember.copy(
+                                fatherId = ancestor.id,
+                                fatherName = ancestor.displayName(AppLanguage.GUJARATI),
+                                branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                            )
+                        } else {
+                            rootMember.copy(
+                                motherId = ancestor.id,
+                                motherName = ancestor.displayName(AppLanguage.GUJARATI),
+                                branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                            )
+                        }
+                        val combined = currentMembers.filterNot { it.id == updatedRoot.id } + updatedRoot
+                        val recalculated = FamilyLineageEngine.recalculateAll(combined)
+                        val finalRoot = recalculated.firstOrNull { it.id == updatedRoot.id } ?: updatedRoot
+                        val oldById = currentMembers.associateBy { it.id }
+                        val lineageDiffs = recalculated.mapNotNull { m ->
+                            val prev = oldById[m.id]
+                            if (m.id != finalRoot.id && prev != null &&
+                                (prev.branchName != m.branchName || prev.generation != m.generation)
+                            ) {
+                                Triple(m.id, m.branchName, m.generation)
+                            } else null
+                        }
+                        familyRepository.saveMemberWithLineageBatch(
+                            scope = scope,
+                            member = finalRoot,
+                            lineageUpdates = lineageDiffs,
+                            canModifyPrivilegedFields = isAdmin.value || !scope.isSharedFamily,
+                            activityAction = "BRANCH_LINKED_TO_ANCESTOR",
+                            activitySummary = "${linkedProfile.displayTitle(AppLanguage.GUJARATI)} → ${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}",
+                            actorName = currentUserName,
+                            actorRole = currentUserRole.value.name
+                        )
+                    } else {
+                        familyRepository.recordActivityLog(
+                            scope = scope,
+                            action = "BRANCH_LINKED_TO_ANCESTOR",
+                            summary = "${linkedProfile.displayTitle(AppLanguage.GUJARATI)} → ${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}",
+                            actorName = currentUserName,
+                            actorRole = currentUserRole.value.name
+                        )
+                    }
+
+                    syncService.clearWriteError()
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "🔗 '${linkedProfile.displayTitle(AppLanguage.GUJARATI)}' સફળતાપૂર્વક '${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}' સાથે જોડાઈ ગઈ!"
+                    } else {
+                        "🔗 Linked '${linkedProfile.displayTitle(AppLanguage.ENGLISH)}' under '${ancestor.respectfulDisplayName(AppLanguage.ENGLISH)}'!"
+                    }
+                    onSuccess()
+                }
+                .onFailure { handleWriteFailure(it, "Link Branch to Ancestor") }
         }
     }
 

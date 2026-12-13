@@ -67,44 +67,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.data.FamilyProfile
+import com.example.domain.BranchSubFamilyOption
 import com.example.domain.FamilyBookMetadata
 import com.example.domain.FamilyBookPdfGenerator
+import com.example.domain.FamilyHierarchyHelper
 import com.example.domain.FamilyTreeGraphBuilder
+import com.example.domain.VamshvrukshFilterMode
+import com.example.ui.components.BotanicalCardSurface
+import com.example.ui.components.BotanicalDeepText
+import com.example.ui.components.BotanicalMossMuted
+import com.example.ui.components.BotanicalParchmentBg
+import com.example.ui.components.BotanicalSageBorder
+import com.example.ui.components.BotanicalSageGreen
+import com.example.ui.components.BotanicalSageTint
+import com.example.ui.components.BotanicalWarmBorder
 import com.example.ui.components.ClassicTopDownVisualTreeCanvas
 import com.example.ui.components.CoupleTreeCard
+import com.example.ui.components.FamilyProfileEditorDialog
 import com.example.ui.components.FullScreenTreeModal
 import com.example.ui.components.HorizontalBranchFlowCanvas
 import com.example.ui.components.LineageGlowGold
+import com.example.ui.components.LinkBranchToAncestorDialog
 import com.example.ui.components.MemberQuickActionBottomSheet
 import com.example.ui.components.RelationshipFinderSection
+import com.example.ui.components.UnlinkedVillageBranchesSection
 import com.example.ui.components.VamshvrukshIcons
 import com.example.ui.components.toGujaratiDigits
-import com.example.ui.theme.RoyalMaroon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Strictly identical dimensions for all 3 full-width control rows
-private val CONTROL_BAR_HEIGHT = 44.dp
+// Strictly identical dimensions for all full-width control rows
+private val CONTROL_BAR_HEIGHT = 46.dp
 private val CONTROL_BAR_RADIUS = 12.dp
-private val CONTROL_BAR_SPACING = 8.dp
+private val CONTROL_BAR_SPACING = 9.dp
 private val HEADER_PILL_HEIGHT = 36.dp
-private val BRANCH_PILL_HEIGHT = 34.dp
+private val BRANCH_PILL_HEIGHT = 38.dp
 
-private val GoldCreamFillLight = Color(0xFFFBF0D9)
-private val GoldCreamFillDark = Color(0xFF3A2D18)
-private val GoldCreamBorderLight = Color(0xFFD4AF37)
-private val GoldCreamBorderDark = Color(0xFFB48640)
+private val SageCreamFillLight = BotanicalSageTint
+private val SageCreamFillDark = Color(0xFF1D382B)
+private val SageBorderLight = BotanicalSageBorder
+private val SageBorderDark = Color(0xFF3E7059)
 private val HeaderGoldBorder = Color(0xFFD4AF37)
 
 /**
- * Redesigned, geometrically uniform Vanshvruksh (વંશવૃક્ષ) Screen:
- * - Royal Maroon & Gold header with circular tree icon and matching PDF/Print & Directory pills
- * - 3 strictly identical full-width control bars (Stats + Find Relation | View Modes + My Lineage | Search)
- * - Equal-height Branch filter pills
- * - Uniform 132x126dp family tree cards connected by crisp thin black orthogonal lines
- * - Left-edge generation markers & symmetrical bottom floating Legend + Zoom bar
- * - Clean "સભ્ય પરિચય" bottom sheet with Call, WhatsApp, and Suggest Edit actions
+ * Upgraded Multi-Village & 3-Level Hierarchical Vanshvruksh (વંશવૃક્ષ) Screen:
+ * - Soothing organic sage-green (#1E4635), warm parchment (#F7F5EE), and bold elder-friendly typography
+ * - Top Filter Pills: 🌳 સંપૂર્ણ બગલા પરિવાર | 🏡 ગામ મુજબ | 🌿 શાખા / કુટુંબ મુજબ
+ * - Supports Level 1 Master Tree, Level 2 Main Branches, and Level 3 Independent Sub-Families
+ * - Dedicated "🔍 વડવા કડી શોધમાં (અન્ય ગામ શાખાઓ)" discovery section with oral history clues
+ *   and Admin "🔗 વડવા સાથે જોડો" one-tap branch merge into the Master Tree
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +134,11 @@ fun FamilyTreeScreen(
     externalHighlightedPathIds: Set<String> = emptySet(),
     externalHighlightLabel: String? = null,
     onClearExternalHighlight: (() -> Unit)? = null,
-    onHighlightPathInTree: ((Set<String>, String) -> Unit)? = null
+    onHighlightPathInTree: ((Set<String>, String) -> Unit)? = null,
+    familyProfiles: List<FamilyProfile> = emptyList(),
+    isAdmin: Boolean = true,
+    onSaveFamilyProfile: ((FamilyProfile, () -> Unit) -> Unit)? = null,
+    onLinkBranchToAncestor: ((FamilyProfile, FamilyMember, String, String?, () -> Unit) -> Unit)? = null
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -132,10 +149,19 @@ fun FamilyTreeScreen(
     // 0 = ઊભું (Vertical), 1 = આડું (Horizontal), 2 = ટ્રી ફોર્મેટ (Classic Top-Down Tree)
     var treeViewMode by remember { mutableIntStateOf(2) }
     var treeSearchQuery by remember { mutableStateOf("") }
-    var selectedBranch by remember { mutableStateOf<String?>(null) }
+
+    // 3-Mode Vamshvruksh View Filters (Master | Village | Branch/Sub-Family)
+    var activeFilterMode by remember { mutableStateOf(VamshvrukshFilterMode.MASTER) }
+    var selectedVillage by remember { mutableStateOf<String?>(null) }
+    var selectedBranchOption by remember { mutableStateOf<BranchSubFamilyOption?>(null) }
+
     var collapsedUnitIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isFullScreenTree by remember { mutableStateOf(false) }
     var isExportingPdf by remember { mutableStateOf(false) }
+
+    // Unlinked Village Branch dialogs
+    var linkingBranchProfile by remember { mutableStateOf<FamilyProfile?>(null) }
+    var showAddUnlinkedBranchDialog by remember { mutableStateOf(false) }
 
     // "✨ મારી વંશાવલી" (Highlight My Lineage) state
     var highlightMyLineage by remember { mutableStateOf(false) }
@@ -153,11 +179,23 @@ fun FamilyTreeScreen(
 
     val byId = remember(members) { members.associateBy { it.id } }
 
+    val villageOptions = remember(members, familyProfiles) {
+        FamilyHierarchyHelper.extractAllVillages(members, familyProfiles)
+    }
+    val branchSubFamilyOptions = remember(members, familyProfiles, language) {
+        FamilyHierarchyHelper.extractBranchAndSubFamilyOptions(members, familyProfiles, language)
+    }
+    val unlinkedBranches = remember(familyProfiles) {
+        familyProfiles.filter { it.isUnlinkedBranch() }
+    }
+
     LaunchedEffect(externalHighlightedPathIds) {
         if (externalHighlightedPathIds.isNotEmpty()) {
             treeViewMode = 2
             treeSearchQuery = ""
-            selectedBranch = null
+            activeFilterMode = VamshvrukshFilterMode.MASTER
+            selectedVillage = null
+            selectedBranchOption = null
             highlightMyLineage = false
             localPathHighlightIds = emptySet()
             localPathHighlightLabel = null
@@ -199,18 +237,30 @@ fun FamilyTreeScreen(
         }
     }
 
-    val filteredMembers = remember(members, selectedBranch, treeSearchQuery) {
-        val q = treeSearchQuery.trim().lowercase()
-        members.filter { m ->
-            val branchMatch = selectedBranch == null || m.branchName.trim() == selectedBranch
-            val queryMatch = q.isEmpty() ||
-                m.fullName.lowercase().contains(q) ||
-                m.gujaratiName.lowercase().contains(q) ||
-                m.branchName.lowercase().contains(q) ||
-                m.village.lowercase().contains(q) ||
-                m.city.lowercase().contains(q)
-            branchMatch && queryMatch
-        }
+    val filteredMembers = remember(
+        members,
+        familyProfiles,
+        activeFilterMode,
+        selectedVillage,
+        selectedBranchOption,
+        treeSearchQuery
+    ) {
+        FamilyHierarchyHelper.filterMembersForVamshvruksh(
+            members = members,
+            profiles = familyProfiles,
+            filterMode = activeFilterMode,
+            selectedVillage = selectedVillage,
+            selectedBranchOption = selectedBranchOption,
+            searchQuery = treeSearchQuery
+        )
+    }
+
+    val activeFilterLabel = when (activeFilterMode) {
+        VamshvrukshFilterMode.MASTER -> if (isGu) "બગલા પરિવાર મુખ્ય વંશવૃક્ષ" else "Bagla Parivar Master Tree"
+        VamshvrukshFilterMode.VILLAGE -> selectedVillage?.let { if (isGu) "ગામ: $it" else "Village: $it" }
+            ?: if (isGu) "ગામ મુજબ વંશવૃક્ષ" else "Village Tree"
+        VamshvrukshFilterMode.BRANCH_OR_SUBFAMILY -> selectedBranchOption?.label
+            ?: if (isGu) "શાખા / કુટુંબ મુજબ વંશવૃક્ષ" else "Branch / Sub-Family Tree"
     }
 
     val treeGraph = remember(filteredMembers, members) {
@@ -222,7 +272,9 @@ fun FamilyTreeScreen(
 
     if (relationshipFinderOnly) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isDark) MaterialTheme.colorScheme.background else BotanicalParchmentBg),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -240,20 +292,23 @@ fun FamilyTreeScreen(
         return
     }
 
-    val barBgColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White
-    val barBorderColor = if (isDark) MaterialTheme.colorScheme.outlineVariant else Color(0xFFDCD3C6)
-    val dividerColor = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f) else Color(0xFFE5DDD0)
-    val activeHighlightBg = if (isDark) GoldCreamFillDark else GoldCreamFillLight
-    val activeHighlightBorder = if (isDark) GoldCreamBorderDark else GoldCreamBorderLight
-    val activeHighlightText = if (isDark) Color(0xFFFDE68A) else RoyalMaroon
+    val screenBgColor = if (isDark) MaterialTheme.colorScheme.background else BotanicalParchmentBg
+    val barBgColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerLow else BotanicalCardSurface
+    val barBorderColor = if (isDark) MaterialTheme.colorScheme.outlineVariant else BotanicalWarmBorder
+    val dividerColor = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f) else BotanicalWarmBorder
+    val activeHighlightBg = if (isDark) SageCreamFillDark else SageCreamFillLight
+    val activeHighlightBorder = if (isDark) SageBorderDark else SageBorderLight
+    val activeHighlightText = if (isDark) Color(0xFF9BE7BE) else BotanicalSageGreen
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(screenBgColor),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(CONTROL_BAR_SPACING)
     ) {
-        // 1. Royal Maroon & Gold Top Header
+        // 1. Organic Sage-Green & Gold Top Header
         item(key = "vanshvruksh_header") {
             Row(
                 modifier = Modifier
@@ -269,32 +324,33 @@ fun FamilyTreeScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = RoyalMaroon,
+                        color = BotanicalSageGreen,
                         border = BorderStroke(1.5.dp, HeaderGoldBorder),
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = VamshvrukshIcons.TreesFilled,
                                 contentDescription = if (isGu) "વંશવૃક્ષ" else "Family Tree",
                                 tint = Color(0xFFF9E29C),
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = if (isGu) "વંશવૃક્ષ" else "Vamshvruksh",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                            color = if (isDark) Color(0xFF9BE7BE) else BotanicalDeepText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (isGu) "બગલા પરિવારની પેઢીગત વંશાવલી" else "Bagla Parivar Lineage",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (isGu) "બગલા પરિવાર મુખ્ય વંશવૃક્ષ" else "Bagla Parivar Master Lineage",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else BotanicalMossMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -303,7 +359,7 @@ fun FamilyTreeScreen(
 
                 Spacer(Modifier.width(6.dp))
 
-                // Top-right: Two matching-height rounded pill buttons ("📥 PDF / પ્રિન્ટ" & "👥 સભ્ય યાદી")
+                // Top-right: Two matching-height rounded pill buttons ("PDF / પ્રિન્ટ" & "સભ્ય યાદી")
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -319,7 +375,7 @@ fun FamilyTreeScreen(
                                             members = filteredMembers.ifEmpty { members },
                                             allMembersForRelatives = members,
                                             metadata = FamilyBookMetadata(
-                                                filterLabel = selectedBranch ?: if (isGu) "બગલા પરિવાર વંશવૃક્ષ" else "Bagla Parivar Tree"
+                                                filterLabel = activeFilterLabel
                                             ),
                                             language = language
                                         )
@@ -336,7 +392,7 @@ fun FamilyTreeScreen(
                             }
                         },
                         shape = RoundedCornerShape(99.dp),
-                        color = if (isDark) GoldCreamFillDark else GoldCreamFillLight,
+                        color = activeHighlightBg,
                         border = BorderStroke(1.dp, activeHighlightBorder),
                         modifier = Modifier
                             .height(HEADER_PILL_HEIGHT)
@@ -355,7 +411,7 @@ fun FamilyTreeScreen(
                             )
                             Text(
                                 text = if (isGu) "PDF / પ્રિન્ટ" else "PDF",
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = activeHighlightText,
                                 maxLines = 1,
@@ -368,14 +424,14 @@ fun FamilyTreeScreen(
                         Surface(
                             onClick = onOpenDirectory,
                             shape = RoundedCornerShape(99.dp),
-                            color = RoyalMaroon,
-                            border = BorderStroke(1.dp, HeaderGoldBorder.copy(alpha = 0.7f)),
+                            color = BotanicalSageGreen,
+                            border = BorderStroke(1.dp, HeaderGoldBorder.copy(alpha = 0.65f)),
                             modifier = Modifier
                                 .height(HEADER_PILL_HEIGHT)
                                 .testTag("tree_open_directory_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -387,7 +443,7 @@ fun FamilyTreeScreen(
                                 )
                                 Text(
                                     text = if (isGu) "સભ્ય યાદી" else "Directory",
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
@@ -395,6 +451,151 @@ fun FamilyTreeScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 1B. PRIMARY VAMSHVRUKSH VIEW FILTER PILLS:
+        //     🌳 સંપૂર્ણ બગલા પરિવાર | 🏡 ગામ મુજબ | 🌿 શાખા / કુટુંબ મુજબ
+        item(key = "vamshvruksh_top_view_filters") {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("vamshvruksh_primary_filter_pills"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                item(key = "filter_mode_master") {
+                    val selected = activeFilterMode == VamshvrukshFilterMode.MASTER
+                    PrimaryViewFilterPill(
+                        label = if (isGu) "🌳 સંપૂર્ણ બગલા પરિવાર" else "🌳 Full Bagla Parivar",
+                        selected = selected,
+                        onClick = {
+                            activeFilterMode = VamshvrukshFilterMode.MASTER
+                            selectedVillage = null
+                            selectedBranchOption = null
+                        },
+                        modifier = Modifier.testTag("tree_filter_master")
+                    )
+                }
+                item(key = "filter_mode_village") {
+                    val selected = activeFilterMode == VamshvrukshFilterMode.VILLAGE
+                    PrimaryViewFilterPill(
+                        label = if (isGu) "🏡 ગામ મુજબ" else "🏡 By Village",
+                        selected = selected,
+                        onClick = {
+                            activeFilterMode = VamshvrukshFilterMode.VILLAGE
+                            selectedBranchOption = null
+                            if (selectedVillage == null && villageOptions.isNotEmpty()) {
+                                selectedVillage = villageOptions.first().first
+                            }
+                        },
+                        modifier = Modifier.testTag("tree_filter_village")
+                    )
+                }
+                item(key = "filter_mode_branch_subfamily") {
+                    val selected = activeFilterMode == VamshvrukshFilterMode.BRANCH_OR_SUBFAMILY
+                    PrimaryViewFilterPill(
+                        label = if (isGu) "🌿 શાખા / કુટુંબ મુજબ" else "🌿 By Branch / Family",
+                        selected = selected,
+                        onClick = {
+                            activeFilterMode = VamshvrukshFilterMode.BRANCH_OR_SUBFAMILY
+                            selectedVillage = null
+                            if (selectedBranchOption == null && branchSubFamilyOptions.isNotEmpty()) {
+                                selectedBranchOption = branchSubFamilyOptions.first()
+                            }
+                        },
+                        modifier = Modifier.testTag("tree_filter_branch_subfamily")
+                    )
+                }
+            }
+        }
+
+        // Dynamic Secondary Filter Pills when "🏡 ગામ મુજબ" or "🌿 શાખા / કુટુંબ મુજબ" is selected
+        if (activeFilterMode == VamshvrukshFilterMode.VILLAGE) {
+            item(key = "village_sub_filter_pills") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("village_filter_sub_pills"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "village_all") {
+                        BranchFilterPill(
+                            label = if (isGu) "બધા ગામ (${toGujaratiDigits(villageOptions.size)})" else "All Villages (${villageOptions.size})",
+                            selected = selectedVillage == null,
+                            activeBg = activeHighlightBg,
+                            activeBorder = BotanicalSageGreen,
+                            activeText = activeHighlightText,
+                            inactiveBg = barBgColor,
+                            inactiveBorder = barBorderColor,
+                            onClick = { selectedVillage = null },
+                            modifier = Modifier.testTag("tree_village_all")
+                        )
+                    }
+                    items(villageOptions, key = { "village_${it.first}" }) { (village, count) ->
+                        val isSel = selectedVillage.equals(village, ignoreCase = true)
+                        BranchFilterPill(
+                            label = if (count > 0) {
+                                if (isGu) "🏡 $village (${toGujaratiDigits(count)})" else "🏡 $village ($count)"
+                            } else {
+                                "🏡 $village"
+                            },
+                            selected = isSel,
+                            activeBg = activeHighlightBg,
+                            activeBorder = BotanicalSageGreen,
+                            activeText = activeHighlightText,
+                            inactiveBg = barBgColor,
+                            inactiveBorder = barBorderColor,
+                            onClick = { selectedVillage = if (isSel) null else village },
+                            modifier = Modifier.testTag("tree_village_$village")
+                        )
+                    }
+                }
+            }
+        } else if (activeFilterMode == VamshvrukshFilterMode.BRANCH_OR_SUBFAMILY && branchSubFamilyOptions.isNotEmpty()) {
+            item(key = "branch_subfamily_sub_filter_pills") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("branch_subfamily_filter_sub_pills"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "branch_all") {
+                        BranchFilterPill(
+                            label = if (isGu) "બધી શાખા / કુટુંબ" else "All Branches",
+                            selected = selectedBranchOption == null,
+                            activeBg = activeHighlightBg,
+                            activeBorder = BotanicalSageGreen,
+                            activeText = activeHighlightText,
+                            inactiveBg = barBgColor,
+                            inactiveBorder = barBorderColor,
+                            onClick = { selectedBranchOption = null },
+                            modifier = Modifier.testTag("tree_branch_all")
+                        )
+                    }
+                    items(branchSubFamilyOptions, key = { it.id }) { opt ->
+                        val isSel = selectedBranchOption?.id == opt.id
+                        val prefix = if (opt.isSubFamily) "🏠 " else "🌿 "
+                        BranchFilterPill(
+                            label = if (opt.memberCount > 0) {
+                                if (isGu) "$prefix${opt.label} (${toGujaratiDigits(opt.memberCount)})"
+                                else "$prefix${opt.label} (${opt.memberCount})"
+                            } else {
+                                "$prefix${opt.label}"
+                            },
+                            selected = isSel,
+                            activeBg = activeHighlightBg,
+                            activeBorder = BotanicalSageGreen,
+                            activeText = activeHighlightText,
+                            inactiveBg = barBgColor,
+                            inactiveBorder = barBorderColor,
+                            onClick = { selectedBranchOption = if (isSel) null else opt },
+                            modifier = Modifier.testTag("tree_opt_${opt.id}")
+                        )
                     }
                 }
             }
@@ -469,14 +670,14 @@ fun FamilyTreeScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.CompareArrows,
                                 contentDescription = relText,
-                                tint = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                                tint = activeHighlightText,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = relText,
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFFF9E29C) else RoyalMaroon,
+                                color = activeHighlightText,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -781,44 +982,7 @@ fun FamilyTreeScreen(
             }
         }
 
-        // 5. Equal-Height Branch Filter Pills ("બધી શાખા" in gold-cream fill, others in white fill)
-        if (branches.isNotEmpty()) {
-            item(key = "branch_filter_pills") {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    item(key = "branch_all") {
-                        val isAllSelected = selectedBranch == null
-                        BranchFilterPill(
-                            label = if (isGu) "બધી શાખા" else "All Branches",
-                            selected = isAllSelected,
-                            activeBg = activeHighlightBg,
-                            activeBorder = activeHighlightBorder,
-                            activeText = activeHighlightText,
-                            inactiveBg = barBgColor,
-                            inactiveBorder = barBorderColor,
-                            onClick = { selectedBranch = null },
-                            modifier = Modifier.testTag("tree_branch_all")
-                        )
-                    }
-                    items(branches, key = { "branch_$it" }) { branch ->
-                        val isBranchSelected = selectedBranch == branch
-                        BranchFilterPill(
-                            label = branch,
-                            selected = isBranchSelected,
-                            activeBg = activeHighlightBg,
-                            activeBorder = activeHighlightBorder,
-                            activeText = activeHighlightText,
-                            inactiveBg = barBgColor,
-                            inactiveBorder = barBorderColor,
-                            onClick = { selectedBranch = if (isBranchSelected) null else branch }
-                        )
-                    }
-                }
-            }
-        }
+        // (Old branch pills superseded by the 3-mode Vamshvruksh View Filter pills above)
 
         // 6. Active Tree Content (Empty State OR Mode 0 / Mode 1 / Mode 2)
         if (filteredMembers.isEmpty()) {
@@ -950,6 +1114,29 @@ fun FamilyTreeScreen(
             }
         }
 
+        // 6B. Dedicated "🔍 વડવા કડી શોધમાં (અન્ય ગામ શાખાઓ)" Discovery Section
+        item(key = "unlinked_village_branches_discovery") {
+            Spacer(Modifier.height(4.dp))
+            UnlinkedVillageBranchesSection(
+                unlinkedBranches = unlinkedBranches,
+                allMembers = members,
+                language = language,
+                isAdmin = isAdmin,
+                onLinkToAncestor = { branch -> linkingBranchProfile = branch },
+                onViewBranchInTree = { branch ->
+                    if (branch.mainVillage.isNotBlank()) {
+                        activeFilterMode = VamshvrukshFilterMode.VILLAGE
+                        selectedVillage = branch.mainVillage
+                        selectedBranchOption = null
+                        coroutineScope.launch { listState.animateScrollToItem(0) }
+                    }
+                },
+                onAddUnlinkedBranch = if (onSaveFamilyProfile != null) {
+                    { showAddUnlinkedBranchDialog = true }
+                } else null
+            )
+        }
+
         // 7. Rich Gujarati Relationship Finder Section cleanly below the tree
         item(key = "relationship_finder_section") {
             Spacer(Modifier.height(6.dp))
@@ -965,7 +1152,9 @@ fun FamilyTreeScreen(
                     localPathHighlightLabel = label
                     highlightMyLineage = false
                     treeSearchQuery = ""
-                    selectedBranch = null
+                    activeFilterMode = VamshvrukshFilterMode.MASTER
+                    selectedVillage = null
+                    selectedBranchOption = null
                     treeViewMode = 2
                     coroutineScope.launch {
                         listState.animateScrollToItem(0)
@@ -1081,6 +1270,96 @@ fun FamilyTreeScreen(
                     addChildDraft = null
                     onSaveMember(savedChild) {}
                 }
+            )
+        }
+    }
+
+    // Admin "🔗 વડવા સાથે જોડો" Dialog for Unlinked Village Branches
+    linkingBranchProfile?.let { targetBranch ->
+        LinkBranchToAncestorDialog(
+            branchProfile = targetBranch,
+            allMembers = members,
+            language = language,
+            onDismiss = { linkingBranchProfile = null },
+            onConfirmLink = { profile, ancestor, targetBranchName, rootId ->
+                if (onLinkBranchToAncestor != null) {
+                    onLinkBranchToAncestor(profile, ancestor, targetBranchName, rootId) {
+                        linkingBranchProfile = null
+                    }
+                } else if (onSaveFamilyProfile != null) {
+                    val linked = profile.copy(
+                        linkStatus = FamilyProfile.LINK_STATUS_LINKED,
+                        parentAncestorMemberId = ancestor.id,
+                        parentAncestorName = ancestor.respectfulDisplayName(AppLanguage.GUJARATI),
+                        mainBranchName = targetBranchName.ifBlank { ancestor.branchName }
+                    )
+                    onSaveFamilyProfile(linked) { linkingBranchProfile = null }
+                } else {
+                    linkingBranchProfile = null
+                }
+            }
+        )
+    }
+
+    // Quick "🌿 અન્ય ગામની સ્વતંત્ર શાખા ઉમેરો" Dialog from Vamshvruksh
+    if (showAddUnlinkedBranchDialog && onSaveFamilyProfile != null) {
+        FamilyProfileEditorDialog(
+            initial = null,
+            allProfiles = familyProfiles,
+            allMembers = members,
+            language = language,
+            presetUnlinked = true,
+            onDismiss = { showAddUnlinkedBranchDialog = false },
+            onSave = { newBranch ->
+                onSaveFamilyProfile(newBranch) { showAddUnlinkedBranchDialog = false }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PrimaryViewFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(99.dp),
+        color = when {
+            selected -> BotanicalSageGreen
+            isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> BotanicalCardSurface
+        },
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = when {
+                selected -> BotanicalSageGreen
+                isDark -> MaterialTheme.colorScheme.outlineVariant
+                else -> BotanicalSageBorder
+            }
+        ),
+        shadowElevation = if (selected) 2.dp else 0.dp,
+        modifier = modifier.height(40.dp)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = when {
+                    selected -> Color.White
+                    isDark -> MaterialTheme.colorScheme.onSurface
+                    else -> BotanicalDeepText
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

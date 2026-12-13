@@ -1,13 +1,9 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,28 +13,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -46,8 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,25 +57,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.domain.FamilyHierarchyHelper
+import com.example.ui.components.BotanicalCardSurface
+import com.example.ui.components.BotanicalDeepText
+import com.example.ui.components.BotanicalMossMuted
+import com.example.ui.components.BotanicalParchmentBg
+import com.example.ui.components.BotanicalSageBorder
+import com.example.ui.components.BotanicalSageGreen
+import com.example.ui.components.BotanicalSageTint
+import com.example.ui.components.BotanicalWarmBorder
+import com.example.ui.components.FamilyProfileEditorDialog
+import com.example.ui.components.LinkBranchToAncestorDialog
 import com.example.ui.components.LocationPinOnDarkAccent
 import com.example.ui.components.MapPinIcon
-import com.example.ui.components.PinCodeAutoFillField
+import com.example.ui.components.UnlinkedVillageBranchesSection
 import com.example.ui.components.formatDeduplicatedVillageLocation
+import com.example.ui.components.toGujaratiDigits
 
 /**
- * Dedicated Complete Family Profile System.
- * Allows creating, viewing, and editing Family & Branch Profiles with Logo, Cover Photo,
- * Introduction, Main Village, History, Achievements, Contact, Gallery, and linked Members.
+ * Upgraded 3-Level Hierarchical Family Profile & Heritage Screen:
+ * - Level 1 (Master Tree): બગલા પરિવાર મુખ્ય વંશવૃક્ષ (Overview banner across all villages & branches)
+ * - Level 2 (Main Branch): e.g., ગોવદાભાઈ શાખા (Main Branch Header + quick "+ ઉપ-પરિવાર ઉમેરો")
+ * - Level 3 (Independent Sub-Family Profiles): Separate cards (with own sub-IDs, member lists & events)
+ *   automatically linked under their Main Branch in the Master Vamshvruksh tree.
+ * - Unlinked Village Branches ("🔍 વડવા કડી શોધમાં (અન્ય ગામ શાખાઓ)") with oral history clues & Admin Link action.
  */
 @Composable
 fun FamilyProfileScreen(
@@ -86,26 +100,44 @@ fun FamilyProfileScreen(
     members: List<FamilyMember>,
     events: List<FamilyEvent>,
     language: AppLanguage,
+    isAdmin: Boolean = true,
     onBack: () -> Unit,
     onSaveProfile: (FamilyProfile, () -> Unit) -> Unit,
     onDeleteProfile: (String) -> Unit,
-    onOpenMember: (String) -> Unit
+    onOpenMember: (String) -> Unit,
+    onLinkBranchToAncestor: ((FamilyProfile, FamilyMember, String, String?, () -> Unit) -> Unit)? = null
 ) {
     BackHandler { onBack() }
 
     val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val screenBg = if (isDark) MaterialTheme.colorScheme.background else BotanicalParchmentBg
+    val accentSage = if (isDark) Color(0xFF7AD3A4) else BotanicalSageGreen
+
     var editingProfile by remember { mutableStateOf<FamilyProfile?>(null) }
+    var presetMainBranchName by remember { mutableStateOf("") }
+    var presetParentProfileId by remember { mutableStateOf("") }
+    var presetUnlinked by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var linkingBranchProfile by remember { mutableStateOf<FamilyProfile?>(null) }
+
+    val hierarchyOverview = remember(profiles, members) {
+        FamilyHierarchyHelper.buildHierarchyOverview(profiles, members)
+    }
 
     Scaffold(
+        containerColor = screenBg,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
                     editingProfile = null
+                    presetMainBranchName = ""
+                    presetParentProfileId = ""
+                    presetUnlinked = false
                     showCreateDialog = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = BotanicalSageGreen,
+                contentColor = Color.White,
                 modifier = Modifier.testTag("add_family_profile_fab")
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "Add Family Profile")
@@ -116,137 +148,497 @@ fun FamilyProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
-                .background(MaterialTheme.colorScheme.background),
+                .background(screenBg),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            // Top Header
+            item(key = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("family_profile_back_button")) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = if (isDark) MaterialTheme.colorScheme.onSurface else BotanicalDeepText
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGu) "પરિવાર પ્રોફાઇલ અને વારસો" else "Family Profiles & Heritage",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDark) Color(0xFFA7E3C1) else BotanicalDeepText
                         )
                         Text(
-                            text = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = if (isGu) "એક પરિવાર – બહુ-ગામ શાખાઓ – એક ડિજિટલ વારસો"
+                            else "One Family • Multi-Village Branches • Digital Heritage",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else BotanicalMossMuted
                         )
                     }
                 }
             }
 
+            // LEVEL 1: Master Tree Summary Card ("બગલા પરિવાર મુખ્ય વંશવૃક્ષ")
+            item(key = "level_1_master_card") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = BotanicalSageGreen,
+                    border = BorderStroke(1.2.dp, Color(0xFFD4AF37).copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("master_tree_hierarchy_banner")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AccountTree,
+                                        contentDescription = null,
+                                        tint = Color(0xFFF6DE96),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "સ્તર ૧ • મુખ્ય વંશવૃક્ષ" else "LEVEL 1 • MASTER TREE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFF6DE96)
+                                )
+                                Text(
+                                    text = if (isGu) "🌳 બગલા પરિવાર મુખ્ય વંશવૃક્ષ" else "🌳 Bagla Parivar Master Tree",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HierarchyStatBadge(
+                                value = if (isGu) toGujaratiDigits(hierarchyOverview.totalVillages) else "${hierarchyOverview.totalVillages}",
+                                label = if (isGu) "ગામ" else "Villages",
+                                modifier = Modifier.weight(1f)
+                            )
+                            HierarchyStatBadge(
+                                value = if (isGu) toGujaratiDigits(hierarchyOverview.mainBranchGroups.size) else "${hierarchyOverview.mainBranchGroups.size}",
+                                label = if (isGu) "મુખ્ય શાખા" else "Branches",
+                                modifier = Modifier.weight(1f)
+                            )
+                            HierarchyStatBadge(
+                                value = if (isGu) toGujaratiDigits(hierarchyOverview.totalSubFamilies) else "${hierarchyOverview.totalSubFamilies}",
+                                label = if (isGu) "ઉપ-પરિવાર" else "Sub-Families",
+                                modifier = Modifier.weight(1f)
+                            )
+                            HierarchyStatBadge(
+                                value = if (isGu) toGujaratiDigits(members.size) else "${members.size}",
+                                label = if (isGu) "કુલ સભ્યો" else "Members",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Empty state if no profiles exist yet
             if (profiles.isEmpty()) {
-                item {
+                item(key = "empty_profiles") {
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDark) MaterialTheme.colorScheme.surface else BotanicalCardSurface
+                        ),
+                        border = BorderStroke(1.dp, BotanicalWarmBorder)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(22.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Groups,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = accentSage,
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = if (isGu) "હજી કોઈ પરિવાર પ્રોફાઇલ બનાવેલ નથી" else "No Family Profiles Yet",
+                                text = if (isGu) "તમારી શાખા કે ઉપ-પરિવાર પ્રોફાઇલ બનાવો" else "Create Your Branch or Sub-Family Profile",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isDark) MaterialTheme.colorScheme.onSurface else BotanicalDeepText
                             )
                             Text(
                                 text = if (isGu) {
-                                    "તમારા પરિવાર કે શાખાનો ઇતિહાસ, મૂળ ગામ, સિદ્ધિઓ, કવર ફોટો અને ફોટો ગેલેરી ઉમેરવા '+' બટન દબાવો."
+                                    "એક જ મુખ્ય શાખા (દા.ત. ગોવદાભાઈ શાખા) હેઠળ દરેક કુટુંબ (જેમ કે જગશીભાઈ પરિવાર, ભીખાભાઈ પરિવાર) પોતાની અલગ પ્રોફાઇલ બનાવી શકે છે, અને અન્ય ગામની સ્વતંત્ર શાખાઓ પણ ઉમેરી શકાય છે."
                                 } else {
-                                    "Tap '+' to create a dedicated profile with family history, village, achievements, cover photo, and gallery."
+                                    "Create Level 2 Main Branch profiles, independent Level 3 Sub-Family profiles, or Unlinked Village Branches."
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                                color = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else BotanicalMossMuted
                             )
-                            Button(
-                                onClick = {
-                                    editingProfile = null
-                                    showCreateDialog = true
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(if (isGu) "પ્રથમ પરિવાર પ્રોફાઇલ બનાવો" else "Create First Family Profile")
+                                Button(
+                                    onClick = {
+                                        editingProfile = null
+                                        presetMainBranchName = ""
+                                        presetParentProfileId = ""
+                                        presetUnlinked = false
+                                        showCreateDialog = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BotanicalSageGreen,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text(if (isGu) "+ શાખા / પરિવાર" else "+ New Profile", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        editingProfile = null
+                                        presetMainBranchName = ""
+                                        presetParentProfileId = ""
+                                        presetUnlinked = true
+                                        showCreateDialog = true
+                                    },
+                                    border = BorderStroke(1.2.dp, accentSage),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        if (isGu) "🌿 અન્ય ગામ શાખા" else "🌿 Village Branch",
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentSage
+                                    )
+                                }
                             }
                         }
                     }
                 }
             } else {
-                items(profiles, key = { it.id }) { profile ->
-                    FamilyProfileCard(
-                        profile = profile,
-                        members = members,
-                        eventsCount = events.size,
-                        language = language,
-                        onEdit = {
-                            editingProfile = profile
-                            showCreateDialog = true
-                        },
-                        onDelete = { onDeleteProfile(profile.id) },
-                        onOpenMember = onOpenMember
-                    )
+                // LEVEL 2 (Main Branch Groups) -> LEVEL 3 (Nested Independent Sub-Family Profiles)
+                hierarchyOverview.mainBranchGroups.forEach { group ->
+                    item(key = "branch_group_header_${group.branchName}") {
+                        MainBranchSectionHeader(
+                            branchName = group.branchName,
+                            memberCount = group.totalMembersInBranch,
+                            subFamilyCount = group.subFamilyProfiles.size,
+                            language = language,
+                            onAddSubFamily = {
+                                editingProfile = null
+                                presetMainBranchName = group.branchName
+                                presetParentProfileId = group.mainBranchProfile?.id.orEmpty()
+                                presetUnlinked = false
+                                showCreateDialog = true
+                            }
+                        )
+                    }
+
+                    // Optional Level 2 Main Branch Profile Card
+                    group.mainBranchProfile?.let { mainProfile ->
+                        item(key = "main_profile_${mainProfile.id}") {
+                            FamilyProfileCard(
+                                profile = mainProfile,
+                                allMembers = members,
+                                allEvents = events,
+                                language = language,
+                                isNestedSubFamily = false,
+                                onEdit = {
+                                    editingProfile = mainProfile
+                                    presetMainBranchName = ""
+                                    presetParentProfileId = ""
+                                    presetUnlinked = false
+                                    showCreateDialog = true
+                                },
+                                onDelete = { onDeleteProfile(mainProfile.id) },
+                                onOpenMember = onOpenMember
+                            )
+                        }
+                    }
+
+                    // Level 3 Independent Sub-Family Profile Cards under this Main Branch
+                    items(group.subFamilyProfiles, key = { "sub_profile_${it.id}" }) { subProfile ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            // Subtle vertical organic hierarchy connector bar
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 8.dp, top = 12.dp, end = 10.dp)
+                                    .width(3.dp)
+                                    .height(92.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(BotanicalSageBorder)
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                FamilyProfileCard(
+                                    profile = subProfile,
+                                    allMembers = members,
+                                    allEvents = events,
+                                    language = language,
+                                    isNestedSubFamily = true,
+                                    onEdit = {
+                                        editingProfile = subProfile
+                                        presetMainBranchName = ""
+                                        presetParentProfileId = ""
+                                        presetUnlinked = false
+                                        showCreateDialog = true
+                                    },
+                                    onDelete = { onDeleteProfile(subProfile.id) },
+                                    onOpenMember = onOpenMember
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            item { Spacer(Modifier.height(72.dp)) }
+            // Unlinked Village Branches Discovery Section ("🔍 વડવા કડી શોધમાં (અન્ય ગામ શાખાઓ)")
+            item(key = "unlinked_branches_section") {
+                UnlinkedVillageBranchesSection(
+                    unlinkedBranches = hierarchyOverview.unlinkedBranches,
+                    allMembers = members,
+                    language = language,
+                    isAdmin = isAdmin,
+                    onLinkToAncestor = { branch -> linkingBranchProfile = branch },
+                    onAddUnlinkedBranch = {
+                        editingProfile = null
+                        presetMainBranchName = ""
+                        presetParentProfileId = ""
+                        presetUnlinked = true
+                        showCreateDialog = true
+                    }
+                )
+            }
+
+            item { Spacer(Modifier.height(76.dp)) }
         }
     }
 
     if (showCreateDialog) {
         FamilyProfileEditorDialog(
             initial = editingProfile,
+            allProfiles = profiles,
+            allMembers = members,
             language = language,
+            presetMainBranchName = presetMainBranchName,
+            presetParentProfileId = presetParentProfileId,
+            presetUnlinked = presetUnlinked,
             onDismiss = { showCreateDialog = false },
             onSave = { updated ->
                 onSaveProfile(updated) { showCreateDialog = false }
             }
         )
     }
+
+    linkingBranchProfile?.let { targetBranch ->
+        LinkBranchToAncestorDialog(
+            branchProfile = targetBranch,
+            allMembers = members,
+            language = language,
+            onDismiss = { linkingBranchProfile = null },
+            onConfirmLink = { profile, ancestor, targetBranchName, rootId ->
+                if (onLinkBranchToAncestor != null) {
+                    onLinkBranchToAncestor(profile, ancestor, targetBranchName, rootId) {
+                        linkingBranchProfile = null
+                    }
+                } else {
+                    val linked = profile.copy(
+                        linkStatus = FamilyProfile.LINK_STATUS_LINKED,
+                        parentAncestorMemberId = ancestor.id,
+                        parentAncestorName = ancestor.respectfulDisplayName(AppLanguage.GUJARATI),
+                        mainBranchName = targetBranchName.ifBlank { ancestor.branchName }
+                    )
+                    onSaveProfile(linked) { linkingBranchProfile = null }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HierarchyStatBadge(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.13f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFF6DE96)
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MainBranchSectionHeader(
+    branchName: String,
+    memberCount: Int,
+    subFamilyCount: Int,
+    language: AppLanguage,
+    onAddSubFamily: () -> Unit
+) {
+    val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isDark) Color(0xFF1A2D24) else BotanicalSageTint,
+        border = BorderStroke(1.dp, if (isDark) Color(0xFF335946) else BotanicalSageBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isGu) "સ્તર ૨ • મુખ્ય શાખા" else "LEVEL 2 • MAIN BRANCH",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFF8CD9AE) else BotanicalMossMuted
+                )
+                Text(
+                    text = "🌿 $branchName",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isDark) Color.White else BotanicalDeepText
+                )
+                Text(
+                    text = if (isGu) {
+                        "${toGujaratiDigits(memberCount)} સભ્યો • ${toGujaratiDigits(subFamilyCount)} ઉપ-પરિવાર"
+                    } else {
+                        "$memberCount Members • $subFamilyCount Sub-Families"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDark) Color(0xFFB7DEC8) else BotanicalMossMuted
+                )
+            }
+            Surface(
+                onClick = onAddSubFamily,
+                shape = RoundedCornerShape(99.dp),
+                color = BotanicalSageGreen,
+                modifier = Modifier
+                    .heightIn(min = 38.dp)
+                    .testTag("add_sub_family_under_$branchName")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = if (isGu) "ઉપ-પરિવાર" else "Sub-Family",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun FamilyProfileCard(
     profile: FamilyProfile,
-    members: List<FamilyMember>,
-    eventsCount: Int,
+    allMembers: List<FamilyMember>,
+    allEvents: List<FamilyEvent>,
     language: AppLanguage,
+    isNestedSubFamily: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onOpenMember: (String) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var confirmDelete by remember { mutableStateOf(false) }
 
+    val profileMembers = remember(profile, allMembers) {
+        FamilyHierarchyHelper.resolveMembersForProfile(profile, allMembers)
+    }
+    val profileEvents = remember(profile, allEvents) {
+        FamilyHierarchyHelper.resolveEventsForProfile(profile, allEvents)
+    }
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("family_profile_card_${profile.id}"),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDark) MaterialTheme.colorScheme.surface else BotanicalCardSurface
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isDark) MaterialTheme.colorScheme.outlineVariant else BotanicalWarmBorder
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Cover Banner + Logo
+            // Cover Banner + Logo + Permanent Family ID / Sub-ID
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .height(132.dp)
                     .background(
                         Brush.linearGradient(
-                            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                            if (isNestedSubFamily) {
+                                listOf(BotanicalSageGreen, Color(0xFF2D664D))
+                            } else {
+                                listOf(Color(0xFF153628), BotanicalSageGreen)
+                            }
                         )
                     )
             ) {
@@ -260,31 +652,59 @@ private fun FamilyProfileCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f))
+                            .background(Color.Black.copy(alpha = 0.42f))
                     )
                 }
 
-                if (profile.familyCode.isNotBlank()) {
-                    androidx.compose.material3.Surface(
-                        color = Color(0xFF4A0E17).copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(999.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8C868)),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
+                // Top-left ID badge (Family ID + Sub-Family ID)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val displayId = profile.effectiveSubId()
+                    if (displayId.isNotBlank()) {
+                        Surface(
+                            color = Color(0xFF143326).copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE8C868))
+                        ) {
+                            Text(
+                                text = if (isNestedSubFamily && profile.subFamilyCode.isNotBlank()) {
+                                    "Sub-ID: $displayId"
+                                } else {
+                                    "ID: $displayId"
+                                },
+                                color = Color(0xFFF6DE96),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
-                            text = "Family ID: ${profile.familyCode}",
-                            color = Color(0xFFF6DE96),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = if (isNestedSubFamily) {
+                                if (isGu) "🏠 ઉપ-પરિવાર" else "🏠 Sub-Family"
+                            } else {
+                                if (isGu) "🌿 મુખ્ય શાખા" else "🌿 Main Branch"
+                            },
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
 
                 Row(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
                 ) {
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Outlined.Edit, contentDescription = "Edit Family Profile", tint = Color.White)
@@ -302,30 +722,32 @@ private fun FamilyProfileCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(52.dp)
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(2.dp, MaterialTheme.colorScheme.secondary, CircleShape),
+                            .border(2.dp, Color(0xFFE8C868), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         if (profile.logoUri.isNotBlank()) {
                             AsyncImage(
                                 model = profile.logoUri,
                                 contentDescription = "Family Logo",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Outlined.Groups, contentDescription = null, tint = BotanicalSageGreen)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
                             text = profile.displayTitle(language),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp),
                             color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                         val cleanLocation = formatDeduplicatedVillageLocation(
                             mainVillage = profile.mainVillage,
@@ -337,10 +759,7 @@ private fun FamilyProfileCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                MapPinIcon(
-                                    size = 15.dp,
-                                    tint = LocationPinOnDarkAccent
-                                )
+                                MapPinIcon(size = 14.dp, tint = LocationPinOnDarkAccent)
                                 Text(
                                     text = cleanLocation,
                                     style = MaterialTheme.typography.labelSmall,
@@ -352,11 +771,52 @@ private fun FamilyProfileCard(
                 }
             }
 
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Linked Ancestor & Main Branch Badge Strip
+                if (profile.resolvedMainBranchName().isNotBlank() || profile.parentAncestorName.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isDark) Color(0xFF1C2E25) else BotanicalSageTint,
+                        border = BorderStroke(1.dp, if (isDark) Color(0xFF2E5442) else BotanicalSageBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Link,
+                                contentDescription = null,
+                                tint = if (isDark) Color(0xFF8CD9AE) else BotanicalSageGreen,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = buildString {
+                                    if (profile.resolvedMainBranchName().isNotBlank()) {
+                                        append(if (isGu) "મુખ્ય શાખા: ${profile.resolvedMainBranchName()}" else "Branch: ${profile.resolvedMainBranchName()}")
+                                    }
+                                    if (profile.parentAncestorName.isNotBlank()) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append(if (isGu) "વડવા: ${profile.parentAncestorName}" else "Ancestor: ${profile.parentAncestorName}")
+                                    }
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color(0xFFC4EED6) else BotanicalDeepText
+                            )
+                        }
+                    }
+                }
+
                 if (profile.introduction.isNotBlank()) {
                     Text(
                         text = profile.introduction,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = if (isDark) MaterialTheme.colorScheme.onSurface else BotanicalDeepText
                     )
                 }
                 if (profile.history.isNotBlank()) {
@@ -364,28 +824,27 @@ private fun FamilyProfileCard(
                         text = if (isGu) "પરિવારનો ઇતિહાસ:" else "Family History:",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (isDark) Color(0xFF8CD9AE) else BotanicalSageGreen
                     )
                     Text(profile.history, style = MaterialTheme.typography.bodySmall)
                 }
                 if (profile.achievements.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.StarOutline, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.Outlined.StarOutline,
+                            contentDescription = null,
+                            tint = Color(0xFFB57B12),
+                            modifier = Modifier.size(16.dp)
+                        )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (isGu) "સિદ્ધિઓ:" else "Achievements:",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (isDark) Color(0xFF8CD9AE) else BotanicalSageGreen
                         )
                     }
                     Text(profile.achievements, style = MaterialTheme.typography.bodySmall)
-                }
-                if (profile.branchDetails.isNotBlank()) {
-                    Text(
-                        text = "${if (isGu) "શાખા વિગત" else "Branch Details"}: ${profile.branchDetails}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
                 if (profile.contactInfo.isNotBlank()) {
                     Text(
@@ -395,23 +854,30 @@ private fun FamilyProfileCard(
                     )
                 }
 
-                // Quick Stats + Linked Members
+                // Sub-family scoped Member Count & Event Count
                 Text(
                     text = if (isGu) {
-                        "નોંધાયેલ સભ્યો: ${members.size} • પરિવાર પ્રસંગો: $eventsCount"
+                        "આ પરિવારના સભ્યો: ${toGujaratiDigits(profileMembers.size)} • પ્રસંગો: ${toGujaratiDigits(profileEvents.size)}"
                     } else {
-                        "Registered Members: ${members.size} • Family Events: $eventsCount"
+                        "Profile Members: ${profileMembers.size} • Events: ${profileEvents.size}"
                     },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color(0xFF8CD9AE) else BotanicalSageGreen
                 )
 
-                if (members.isNotEmpty()) {
+                if (profileMembers.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(members.take(12), key = { it.id }) { m ->
+                        items(profileMembers.take(14), key = { it.id }) { m ->
                             AssistChip(
                                 onClick = { onOpenMember(m.id) },
-                                label = { Text(m.displayName(language)) }
+                                label = {
+                                    Text(
+                                        text = m.respectfulDisplayName(language),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                }
                             )
                         }
                     }
@@ -419,7 +885,8 @@ private fun FamilyProfileCard(
 
                 if (profile.galleryUris.isNotEmpty()) {
                     Text(
-                        text = if (isGu) "પરિવાર ફોટો ગેલેરી (${profile.galleryUris.size})" else "Family Gallery (${profile.galleryUris.size})",
+                        text = if (isGu) "પરિવાર ફોટો ગેલેરી (${toGujaratiDigits(profile.galleryUris.size)})"
+                        else "Family Gallery (${profile.galleryUris.size})",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -428,7 +895,9 @@ private fun FamilyProfileCard(
                             AsyncImage(
                                 model = uriStr,
                                 contentDescription = "Family Photo",
-                                modifier = Modifier.size(92.dp).clip(RoundedCornerShape(12.dp)),
+                                modifier = Modifier
+                                    .size(88.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
                                 contentScale = ContentScale.Crop
                             )
                         }
@@ -455,218 +924,4 @@ private fun FamilyProfileCard(
             }
         )
     }
-}
-
-@Composable
-private fun FamilyProfileEditorDialog(
-    initial: FamilyProfile?,
-    language: AppLanguage,
-    onDismiss: () -> Unit,
-    onSave: (FamilyProfile) -> Unit
-) {
-    val isGu = language == AppLanguage.GUJARATI
-    val context = LocalContext.current
-
-    var gujaratiFamilyName by remember { mutableStateOf(initial?.gujaratiFamilyName.orEmpty()) }
-    var familyName by remember { mutableStateOf(initial?.familyName.orEmpty()) }
-    var profilePinCode by remember { mutableStateOf("") }
-    var mainVillage by remember { mutableStateOf(initial?.mainVillage.orEmpty()) }
-    var currentLocation by remember { mutableStateOf(initial?.currentLocation.orEmpty()) }
-    var introduction by remember { mutableStateOf(initial?.introduction.orEmpty()) }
-    var history by remember { mutableStateOf(initial?.history.orEmpty()) }
-    var achievements by remember { mutableStateOf(initial?.achievements.orEmpty()) }
-    var contactInfo by remember { mutableStateOf(initial?.contactInfo.orEmpty()) }
-    var branchDetails by remember { mutableStateOf(initial?.branchDetails.orEmpty()) }
-    var logoUri by remember { mutableStateOf(initial?.logoUri.orEmpty()) }
-    var coverPhotoUri by remember { mutableStateOf(initial?.coverPhotoUri.orEmpty()) }
-    var galleryUris by remember { mutableStateOf(initial?.galleryUris.orEmpty()) }
-
-    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            logoUri = uri.toString()
-        }
-    }
-    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            coverPhotoUri = uri.toString()
-        }
-    }
-    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            galleryUris = (galleryUris + uri.toString()).distinct().take(30)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                if (initial == null) {
-                    if (isGu) "નવી પરિવાર પ્રોફાઇલ" else "New Family Profile"
-                } else {
-                    if (isGu) "પરિવાર પ્રોફાઇલ સુધારો" else "Edit Family Profile"
-                },
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                androidx.compose.material3.Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (!initial?.familyCode.isNullOrBlank()) {
-                            if (isGu) "🪪 Family ID: ${initial?.familyCode} (કાયમી • ક્યારેય બદલાશે નહીં)"
-                            else "🪪 Family ID: ${initial?.familyCode} (Permanent • Immutable)"
-                        } else {
-                            if (isGu) "🪪 નવો કાયમી Family ID (BF-XXXX) સેવ કરતી વખતે આપમેળે ફાળવાશે."
-                            else "🪪 Permanent Family ID (BF-XXXX) will be assigned automatically on save."
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (isGu) "લોગો પસંદ કરો" else "Pick Logo")
-                    }
-                    OutlinedButton(
-                        onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (isGu) "કવર ફોટો" else "Cover Photo")
-                    }
-                }
-                OutlinedTextField(
-                    value = gujaratiFamilyName,
-                    onValueChange = { gujaratiFamilyName = it },
-                    label = { Text(if (isGu) "પરિવારનું ગુજરાતી નામ *" else "Gujarati Family Name") },
-                    placeholder = { Text("બગલા પરિવાર – મુખ્ય શાખા") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = familyName,
-                    onValueChange = { familyName = it },
-                    label = { Text(if (isGu) "અંગ્રેજી નામ *" else "English Family Name *") },
-                    placeholder = { Text("Bagla Parivar - Main Heritage") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                PinCodeAutoFillField(
-                    pinCode = profilePinCode,
-                    onPinCodeChange = { profilePinCode = it },
-                    language = language,
-                    showNativeVsCurrentToggle = false,
-                    testTagPrefix = "family_profile_pincode",
-                    onAddressAutoFilled = { },
-                    onPostOfficeSelected = { _, _ -> }
-                )
-                OutlinedTextField(
-                    value = mainVillage,
-                    onValueChange = { mainVillage = it },
-                    label = { Text(if (isGu) "મૂળ ગામ" else "Main Village") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = currentLocation,
-                    onValueChange = { currentLocation = it },
-                    label = { Text(if (isGu) "હાલનું મુખ્ય સ્થળ" else "Current Location") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = introduction,
-                    onValueChange = { introduction = it },
-                    label = { Text(if (isGu) "પરિવાર પરિચય" else "Family Introduction") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = history,
-                    onValueChange = { history = it },
-                    label = { Text(if (isGu) "પરિવારનો ઇતિહાસ" else "Family History") },
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = achievements,
-                    onValueChange = { achievements = it },
-                    label = { Text(if (isGu) "પરિવારની સિદ્ધિઓ" else "Family Achievements") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = branchDetails,
-                    onValueChange = { branchDetails = it },
-                    label = { Text(if (isGu) "શાખાની વિગતો" else "Branch Details") },
-                    maxLines = 2,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = contactInfo,
-                    onValueChange = { contactInfo = it },
-                    label = { Text(if (isGu) "સંપર્ક માહિતી" else "Contact Info") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = { galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isGu) "ગેલેરી ફોટો ઉમેરો (${galleryUris.size})" else "Add Gallery Photo (${galleryUris.size})")
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val safeName = familyName.trim().ifBlank { gujaratiFamilyName.trim() }
-                    if (safeName.isNotEmpty()) {
-                        onSave(
-                            FamilyProfile(
-                                id = initial?.id.orEmpty(),
-                                familyName = safeName,
-                                gujaratiFamilyName = gujaratiFamilyName.trim(),
-                                logoUri = logoUri,
-                                coverPhotoUri = coverPhotoUri,
-                                introduction = introduction.trim(),
-                                mainVillage = mainVillage.trim(),
-                                currentLocation = currentLocation.trim(),
-                                history = history.trim(),
-                                achievements = achievements.trim(),
-                                contactInfo = contactInfo.trim(),
-                                branchDetails = branchDetails.trim(),
-                                galleryUris = galleryUris,
-                                familyCode = initial?.familyCode.orEmpty()
-                            )
-                        )
-                    }
-                }
-            ) {
-                Text(if (isGu) "સેવ કરો" else "Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
-            }
-        }
-    )
 }

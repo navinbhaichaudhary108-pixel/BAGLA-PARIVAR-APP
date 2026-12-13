@@ -20,6 +20,17 @@ data class GeminiChatTurn(
     val text: String
 )
 
+data class GeminiInlineAttachment(
+    val mimeType: String,
+    val base64Data: String
+)
+
+data class GeminiImageResult(
+    val text: String,
+    val imageBase64: String?,
+    val imageMimeType: String?
+)
+
 enum class GeminiApiKeySource {
     IN_APP_SETTINGS,
     BUILD_CONFIG_SECRET,
@@ -77,8 +88,8 @@ object GeminiApiKeyResolver {
 
 /**
  * Direct Google Gemini API client using OkHttp + Server-Sent Events (SSE) streaming.
- * Connects directly to generativelanguage.googleapis.com (gemini-3.5-flash-lite)
- * with ZERO Firebase AI Logic and ZERO Firebase App Check dependency.
+ * Supports multimodal inputs (Text + Photo + PDF/Documents) as well as native Gemini
+ * Text-to-Image generation and Image-to-Image photo editing.
  */
 class GeminiDirectClient(
     private val httpClient: OkHttpClient = defaultHttpClient
@@ -89,13 +100,15 @@ class GeminiDirectClient(
         systemInstruction: String,
         history: List<GeminiChatTurn>,
         userPrompt: String,
+        attachments: List<GeminiInlineAttachment> = emptyList(),
         onChunk: (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/models/$modelName:streamGenerateContent?alt=sse"
         val bodyJson = buildRequestBody(
             systemInstruction = systemInstruction,
             history = history,
-            userPrompt = userPrompt
+            userPrompt = userPrompt,
+            attachments = attachments
         )
         val request = Request.Builder()
             .url(url)
@@ -136,13 +149,15 @@ class GeminiDirectClient(
         apiKey: String,
         modelName: String,
         systemInstruction: String,
-        prompt: String
+        prompt: String,
+        attachments: List<GeminiInlineAttachment> = emptyList()
     ): String = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/models/$modelName:generateContent"
         val bodyJson = buildRequestBody(
             systemInstruction = systemInstruction,
             history = emptyList(),
-            userPrompt = prompt
+            userPrompt = prompt,
+            attachments = attachments
         )
         val request = Request.Builder()
             .url(url)
@@ -160,10 +175,71 @@ class GeminiDirectClient(
         }
     }
 
+    /**
+     * Generates a brand-new AI image (Text-to-Image) OR edits an uploaded/captured photo
+     * (Image-to-Image) via Gemini's multimodal IMAGE output endpoint.
+     */
+    suspend fun generateOrEditImage(
+        apiKey: String,
+        modelName: String,
+        prompt: String,
+        inputImage: GeminiInlineAttachment? = null
+    ): GeminiImageResult = withContext(Dispatchers.IO) {
+        val url = "$BASE_URL/models/$modelName:generateContent"
+        val parts = JSONArray()
+        if (inputImage != null) {
+            parts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject().apply {
+                        put("mime_type", inputImage.mimeType)
+                        put("data", inputImage.base64Data)
+                    }
+                )
+            )
+        }
+        parts.put(JSONObject().put("text", prompt))
+
+        val bodyJson = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", parts)
+                    }
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject().put(
+                    "responseModalities",
+                    JSONArray().put("TEXT").put("IMAGE")
+                )
+            )
+        }
+
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        val call = httpClient.newCall(request)
+        call.execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw parseApiError(response.code, rawBody)
+            }
+            extractImageAndTextResult(rawBody)
+        }
+    }
+
     private fun buildRequestBody(
         systemInstruction: String,
         history: List<GeminiChatTurn>,
-        userPrompt: String
+        userPrompt: String,
+        attachments: List<GeminiInlineAttachment> = emptyList()
     ): JSONObject {
         val contentsArray = JSONArray()
         history.forEach { turn ->
@@ -177,13 +253,24 @@ class GeminiDirectClient(
                 }
             )
         }
+        val currentParts = JSONArray()
+        attachments.forEach { att ->
+            currentParts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject().apply {
+                        put("mime_type", att.mimeType)
+                        put("data", att.base64Data)
+                    }
+                )
+            )
+        }
+        currentParts.put(JSONObject().put("text", userPrompt))
+
         contentsArray.put(
             JSONObject().apply {
                 put("role", "user")
-                put(
-                    "parts",
-                    JSONArray().put(JSONObject().put("text", userPrompt))
-                )
+                put("parts", currentParts)
             }
         )
 
@@ -217,6 +304,47 @@ class GeminiDirectClient(
         return sb.toString()
     }
 
+    private fun extractImageAndTextResult(jsonText: String): GeminiImageResult {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull()
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+        val candidates = root.optJSONArray("candidates")
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+        if (candidates.length() == 0) {
+            return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+        }
+        val first = candidates.optJSONObject(0)
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+        val content = first.optJSONObject("content")
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+        val parts = content.optJSONArray("parts")
+            ?: return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null)
+
+        val textSb = StringBuilder()
+        var imageBase64: String? = null
+        var imageMimeType: String? = null
+
+        for (i in 0 until parts.length()) {
+            val part = parts.optJSONObject(i) ?: continue
+            val text = part.optString("text", "")
+            if (text.isNotEmpty()) textSb.append(text)
+
+            val inlineObj = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data")
+            if (inlineObj != null && imageBase64 == null) {
+                val data = inlineObj.optString("data", "")
+                val mime = inlineObj.optString("mimeType", inlineObj.optString("mime_type", "image/png"))
+                if (data.isNotBlank()) {
+                    imageBase64 = data
+                    imageMimeType = mime.ifBlank { "image/png" }
+                }
+            }
+        }
+        return GeminiImageResult(
+            text = textSb.toString().trim(),
+            imageBase64 = imageBase64,
+            imageMimeType = imageMimeType
+        )
+    }
+
     private fun parseApiError(httpCode: Int, rawBody: String): GeminiApiException {
         val parsed = runCatching {
             val errObj = JSONObject(rawBody).optJSONObject("error")
@@ -234,16 +362,22 @@ class GeminiDirectClient(
 
     companion object {
         const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-        const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+        const val FALLBACK_MODEL = "gemini-2.5-flash"
+
+        val IMAGE_MODELS = listOf(
+            "gemini-2.5-flash-image",
+            "gemini-2.0-flash-exp-image-generation",
+            "gemini-nano-banana-2.1"
+        )
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         private val defaultHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
+                .connectTimeout(25, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)
                 .build()
         }
     }

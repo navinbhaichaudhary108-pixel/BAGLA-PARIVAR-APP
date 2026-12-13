@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,11 +47,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Refresh
@@ -71,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +100,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
@@ -101,12 +109,24 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.NavinAiAssistMode
+import com.example.domain.NavinAiMediaHelpers
+import com.example.domain.NavinAiPdfExporter
+import com.example.domain.PendingAiAttachment
 import com.example.domain.SarthiTextSanitizer
+import com.example.ui.components.NavinAiAttachmentSheet
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiBotanicalWatermarkCanvas
+import com.example.ui.components.NavinAiDeepSage
 import com.example.ui.components.NavinAiEditorialDocument
 import com.example.ui.components.NavinAiEmerald
 import com.example.ui.components.NavinAiEmeraldLight
+import com.example.ui.components.NavinAiGeneratedImageCard
+import com.example.ui.components.NavinAiPdfExportBanner
+import com.example.ui.components.NavinAiPendingAttachmentStrip
+import com.example.ui.components.NavinAiUserAttachmentPreview
+import com.example.ui.components.NavinAiWarmGold
+import com.example.ui.components.NavinAiWarmGoldSoft
 import com.example.ui.components.NavinDarkCanvasTop
 import com.example.ui.components.NavinDarkChipBorder
 import com.example.ui.components.NavinEditorialBodyInk
@@ -130,18 +150,48 @@ import com.example.ui.theme.navinEditorialUiFontFamily
 import com.example.viewmodel.AiChatMessage
 import com.example.viewmodel.AiChatSession
 import com.example.viewmodel.SarthiAiViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private enum class SarthiQuickChipAction {
+    SEND_PROMPT,
+    START_IMAGE_GEN,
+    PICK_PHOTO_FOR_EDIT,
+    START_PDF_DOC
+}
 
 private data class SarthiQuickChip(
     val labelGu: String,
     val promptGu: String,
     val labelEn: String,
-    val promptEn: String
+    val promptEn: String,
+    val action: SarthiQuickChipAction = SarthiQuickChipAction.SEND_PROMPT
 )
 
 private val SARTHI_QUICK_ASK_CHIPS = listOf(
+    SarthiQuickChip(
+        labelGu = "🎨 AI ફોટો બનાવો",
+        promptGu = "દિવાળી શુભેચ્છા કાર્ડનો સુંદર ફોટો બનાવો",
+        labelEn = "🎨 Create AI Photo",
+        promptEn = "Create a festive greeting card image",
+        action = SarthiQuickChipAction.START_IMAGE_GEN
+    ),
+    SarthiQuickChip(
+        labelGu = "🪄 ફોટો એડિટ કરો",
+        promptGu = "ફોટો એડિટ કરો",
+        labelEn = "🪄 Edit Photo",
+        promptEn = "Edit my photo",
+        action = SarthiQuickChipAction.PICK_PHOTO_FOR_EDIT
+    ),
+    SarthiQuickChip(
+        labelGu = "📄 PDF / લેટર બનાવો",
+        promptGu = "લેટર અને PDF બનાવો",
+        labelEn = "📄 Create PDF / Letter",
+        promptEn = "Create a formatted letter PDF",
+        action = SarthiQuickChipAction.START_PDF_DOC
+    ),
     SarthiQuickChip(
         labelGu = "🎙️ અમદાવાદમાં કોણ રહે છે?",
         promptGu = "અમદાવાદમાં કોણ રહે છે?",
@@ -203,11 +253,17 @@ fun SarthiAiScreen(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val uiState by aiViewModel.uiState.collectAsStateWithLifecycle()
 
+    val coroutineScope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     var speakingMsgId by remember { mutableStateOf<String?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var pendingAttachment by remember { mutableStateOf<PendingAiAttachment?>(null) }
+    var activeMode by remember { mutableStateOf(NavinAiAssistMode.AUTO) }
+    var preparingAttachment by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     val isImeVisible = WindowInsets.isImeVisible
     val listState = rememberLazyListState()
 
@@ -278,11 +334,17 @@ fun SarthiAiScreen(
         speakingMsgId = null
     }
 
-    fun sendQuery(queryText: String) {
+    fun sendQuery(
+        queryText: String,
+        attachmentOverride: PendingAiAttachment? = pendingAttachment,
+        modeOverride: NavinAiAssistMode = activeMode
+    ) {
         val trimmed = queryText.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() && attachmentOverride == null) return
         voiceNotice = null
         stopSpeaking()
+        pendingAttachment = null
+        activeMode = NavinAiAssistMode.AUTO
         aiViewModel.sendMessage(
             userText = trimmed,
             members = members,
@@ -290,8 +352,115 @@ fun SarthiAiScreen(
             language = language,
             familyProfiles = familyProfiles,
             businesses = businesses,
-            communityRecords = communityRecords
+            communityRecords = communityRecords,
+            attachment = attachmentOverride,
+            mode = modeOverride
         )
+    }
+
+    // 1. Zero-Permission Photo Picker Launcher (Google Play Policy compliant)
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            preparingAttachment = true
+            voiceNotice = null
+            coroutineScope.launch {
+                val res = NavinAiMediaHelpers.prepareImageAttachment(context, uri)
+                preparingAttachment = false
+                res.fold(
+                    onSuccess = { prepared ->
+                        pendingAttachment = prepared
+                    },
+                    onFailure = { err ->
+                        voiceNotice = err.message ?: if (isGu) "ફોટો લોડ થઈ શક્યો નહીં." else "Could not load photo."
+                    }
+                )
+            }
+        }
+    }
+
+    // 2. Camera Capture Launcher + Runtime CAMERA Permission
+    val cameraCaptureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && capturedUri != null) {
+            preparingAttachment = true
+            voiceNotice = null
+            coroutineScope.launch {
+                val res = NavinAiMediaHelpers.prepareImageAttachment(context, capturedUri)
+                preparingAttachment = false
+                res.fold(
+                    onSuccess = { prepared ->
+                        pendingAttachment = prepared
+                    },
+                    onFailure = { err ->
+                        voiceNotice = err.message ?: if (isGu) "કેમેરાનો ફોટો લોડ થઈ શક્યો નહીં." else "Could not read camera photo."
+                    }
+                )
+            }
+        }
+    }
+
+    fun launchCameraNow() {
+        runCatching {
+            val uri = NavinAiMediaHelpers.createCameraTempUri(context)
+            pendingCameraUri = uri
+            cameraCaptureLauncher.launch(uri)
+        }.onFailure {
+            voiceNotice = if (isGu) "આ ફોનમાં કેમેરા ચાલુ થઈ શક્યો નહીં." else "Camera could not be launched on this device."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraNow()
+        } else {
+            voiceNotice = if (isGu) {
+                "કેમેરાથી ફોટો પાડવા માટે કેમેરાની પરવાનગી જરૂરી છે."
+            } else {
+                "Camera permission is required to capture a photo."
+            }
+        }
+    }
+
+    fun requestCameraCapture() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraNow()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // 3. Zero-Permission PDF / Document Picker (SAF OpenDocument)
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            preparingAttachment = true
+            voiceNotice = null
+            coroutineScope.launch {
+                val res = NavinAiMediaHelpers.prepareDocumentAttachment(context, uri)
+                preparingAttachment = false
+                res.fold(
+                    onSuccess = { prepared ->
+                        pendingAttachment = prepared
+                        activeMode = NavinAiAssistMode.AUTO
+                    },
+                    onFailure = { err ->
+                        voiceNotice = err.message ?: if (isGu) "PDF / ફાઈલ વાંચી શકાઈ નહીં." else "Could not load document."
+                    }
+                )
+            }
+        }
     }
 
     // Gujarati Voice Recognition Launcher (zero runtime permission needed)
@@ -417,6 +586,8 @@ fun SarthiAiScreen(
                             stopSpeaking()
                             voiceNotice = null
                             input = ""
+                            pendingAttachment = null
+                            activeMode = NavinAiAssistMode.AUTO
                             aiViewModel.clearChat()
                         },
                         shape = RoundedCornerShape(99.dp),
@@ -588,9 +759,9 @@ fun SarthiAiScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = if (isGu) {
-                                "પરિવારના દરેક સભ્ય માટે, દરેક ક્ષેત્રમાં મદદરૂપ..."
+                                "પરિવાર માહિતી, AI ફોટો બનાવો/એડિટ કરો, PDF વાંચો અને રોજિંદા દરેક કામમાં મદદરૂપ..."
                             } else {
-                                "Helpful for every family member, in every walk of life..."
+                                "Family directory, AI image creation & editing, PDF reader, and everyday assistance..."
                             },
                             style = TextStyle(
                                 fontFamily = uiFont,
@@ -618,7 +789,7 @@ fun SarthiAiScreen(
                     items(uiState.messages, key = { it.id }) { msg ->
                         if (msg.fromUser) {
                             EditorialUserPromptBlock(
-                                text = msg.text,
+                                msg = msg,
                                 isGu = isGu,
                                 isDark = isDark
                             )
@@ -636,6 +807,22 @@ fun SarthiAiScreen(
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     cm?.setPrimaryClip(ClipData.newPlainText("Navin AI", clean))
                                 },
+                                onExportPdf = {
+                                    coroutineScope.launch {
+                                        val res = NavinAiPdfExporter.exportAiResponseToPdf(
+                                            context = context,
+                                            documentTitle = if (isGu) "Navin AI • બગલા પરિવાર દસ્તાવેજ" else "Navin AI Document",
+                                            markdownText = msg.text,
+                                            language = language,
+                                            shareImmediately = true
+                                        )
+                                        val toast = res.fold(
+                                            onSuccess = { if (isGu) "📄 PDF તૈયાર થઈ અને ડાઉનલોડ્સમાં સેવ થઈ!" else "📄 PDF saved to Downloads!" },
+                                            onFailure = { if (isGu) "PDF બનાવી શકાઈ નહીં." else "Could not export PDF." }
+                                        )
+                                        Toast.makeText(context, toast, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
                                 onShare = {
                                     val clean = SarthiTextSanitizer.sanitizeForDisplay(msg.text)
                                     ContactAndExportHelpers.shareText(context, "Navin AI", clean)
@@ -647,7 +834,7 @@ fun SarthiAiScreen(
                                     if (isTreeChip && msg.matchedMembers.isNotEmpty()) {
                                         onOpenInTree(msg.matchedMembers.first())
                                     } else {
-                                        sendQuery(chipText)
+                                        sendQuery(chipText, attachmentOverride = null, modeOverride = NavinAiAssistMode.AUTO)
                                     }
                                 }
                             )
@@ -677,7 +864,8 @@ fun SarthiAiScreen(
                                         color = forestGreen
                                     )
                                     Text(
-                                        text = if (isGu) "Navin AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is writing...",
+                                        text = uiState.busyLabel
+                                            ?: if (isGu) "Navin AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is writing...",
                                         style = TextStyle(
                                             fontFamily = uiFont,
                                             fontSize = 13.sp,
@@ -770,21 +958,44 @@ fun SarthiAiScreen(
                 }
             }
 
-            // 3. Clean Horizontal Suggestion Chips directly above the floating input pill
+            // 3. Clean Horizontal Suggestion Chips directly above the attachment strip & floating input pill
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 8.dp)
+                    .padding(top = 4.dp, bottom = 6.dp)
                     .testTag("sarthi_quick_ask_row"),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(SARTHI_QUICK_ASK_CHIPS, key = { it.promptGu }) { chip ->
+                items(SARTHI_QUICK_ASK_CHIPS, key = { it.labelGu }) { chip ->
                     Surface(
                         onClick = {
-                            if (!uiState.busy) {
-                                sendQuery(if (isGu) chip.promptGu else chip.promptEn)
+                            if (uiState.busy) return@Surface
+                            when (chip.action) {
+                                SarthiQuickChipAction.START_IMAGE_GEN -> {
+                                    pendingAttachment = null
+                                    activeMode = NavinAiAssistMode.IMAGE_GEN
+                                    voiceNotice = null
+                                }
+                                SarthiQuickChipAction.PICK_PHOTO_FOR_EDIT -> {
+                                    activeMode = NavinAiAssistMode.IMAGE_EDIT
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                SarthiQuickChipAction.START_PDF_DOC -> {
+                                    pendingAttachment = null
+                                    activeMode = NavinAiAssistMode.PDF_DOC
+                                    voiceNotice = null
+                                }
+                                SarthiQuickChipAction.SEND_PROMPT -> {
+                                    sendQuery(
+                                        queryText = if (isGu) chip.promptGu else chip.promptEn,
+                                        attachmentOverride = null,
+                                        modeOverride = NavinAiAssistMode.AUTO
+                                    )
+                                }
                             }
                         },
                         shape = RoundedCornerShape(99.dp),
@@ -815,7 +1026,44 @@ fun SarthiAiScreen(
                 }
             }
 
-            // 4. Floating Pill Input Bar ('ગુજરાતીમાં બોલો અથવા પૂછો...') with Voice Mic & Forest Green Send
+            // 3b. Removable Attachment / Mode Preview Strip above Input Capsule
+            if (preparingAttachment) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = forestGreen
+                    )
+                    Text(
+                        text = if (isGu) "ફાઈલ તૈયાર થઈ રહી છે..." else "Preparing attachment...",
+                        style = TextStyle(fontFamily = uiFont, fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                        color = mutedInk
+                    )
+                }
+            } else {
+                NavinAiPendingAttachmentStrip(
+                    attachment = pendingAttachment,
+                    activeMode = activeMode,
+                    isGu = isGu,
+                    isDark = isDark,
+                    onToggleImageMode = { nextMode -> activeMode = nextMode },
+                    onClearAttachment = {
+                        pendingAttachment = null
+                        if (activeMode == NavinAiAssistMode.IMAGE_EDIT) {
+                            activeMode = NavinAiAssistMode.AUTO
+                        }
+                    },
+                    onClearMode = { activeMode = NavinAiAssistMode.AUTO }
+                )
+            }
+
+            // 4. Multimodal Floating Pill Input Bar ('+') + Text Field + Warm Gold Mic + Deep Sage Send
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -829,8 +1077,8 @@ fun SarthiAiScreen(
                     color = elevatedPillBg,
                     border = BorderStroke(
                         width = 1.dp,
-                        color = if (isInputFocused) {
-                            NavinAiEmerald.copy(alpha = 0.70f)
+                        color = if (isInputFocused || pendingAttachment != null || activeMode != NavinAiAssistMode.AUTO) {
+                            NavinAiEmerald.copy(alpha = 0.72f)
                         } else {
                             if (isDark) NavinDarkChipBorder else borderColor
                         }
@@ -840,17 +1088,34 @@ fun SarthiAiScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        NavinAiBanyanEmblem(
-                            size = 24.dp,
-                            showGoldenLeafAccents = false,
-                            contentDescriptionText = "Navin AI",
-                            modifier = Modifier.testTag("navin_ai_input_banyan_icon")
-                        )
+                        // Left '+' Attachment Button (Photo Upload, Camera, PDF/Doc, AI Modes)
+                        IconButton(
+                            onClick = { showAttachmentSheet = true },
+                            enabled = !uiState.busy && !preparingAttachment,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (pendingAttachment != null || activeMode != NavinAiAssistMode.AUTO) {
+                                        NavinAiEmerald.copy(alpha = 0.18f)
+                                    } else {
+                                        if (isDark) NavinEditorialTableHeaderBgDark else NavinEditorialTableHeaderBg
+                                    }
+                                )
+                                .testTag("navin_ai_attach_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = if (isGu) "ફોટો, કેમેરા અથવા PDF જોડો" else "Attach photo, camera, or PDF",
+                                tint = forestGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
 
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
 
                         Box(
                             modifier = Modifier
@@ -859,8 +1124,25 @@ fun SarthiAiScreen(
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (input.isEmpty()) {
+                                val placeholderText = when {
+                                    pendingAttachment != null && activeMode == NavinAiAssistMode.IMAGE_EDIT -> {
+                                        if (isGu) "ફોટામાં શું બદલાવ કરવો છે તે લખો..." else "Describe how to edit this photo..."
+                                    }
+                                    pendingAttachment != null -> {
+                                        if (isGu) "આ ફાઈલ વિશે કંઈપણ પૂછો..." else "Ask anything about this file..."
+                                    }
+                                    activeMode == NavinAiAssistMode.IMAGE_GEN -> {
+                                        if (isGu) "કેવો AI ફોટો બનાવવો છે તે લખો..." else "Describe the AI image to create..."
+                                    }
+                                    activeMode == NavinAiAssistMode.PDF_DOC -> {
+                                        if (isGu) "કયો લેટર / PDF બનાવવો છે તે લખો..." else "Describe the letter or PDF to create..."
+                                    }
+                                    else -> {
+                                        if (isGu) "ગુજરાતીમાં બોલો અથવા પૂછો..." else "Speak or ask in Gujarati..."
+                                    }
+                                }
                                 Text(
-                                    text = if (isGu) "ગુજરાતીમાં બોલો અથવા પૂછો..." else "Speak or ask in Gujarati...",
+                                    text = placeholderText,
                                     style = TextStyle(
                                         fontFamily = uiFont,
                                         fontSize = 14.5.sp,
@@ -891,7 +1173,7 @@ fun SarthiAiScreen(
                                 keyboardActions = KeyboardActions(
                                     onSend = {
                                         val toSend = input.trim()
-                                        if (!uiState.busy && toSend.isNotEmpty()) {
+                                        if (!uiState.busy && !preparingAttachment && (toSend.isNotEmpty() || pendingAttachment != null)) {
                                             input = ""
                                             sendQuery(toSend)
                                         }
@@ -907,41 +1189,41 @@ fun SarthiAiScreen(
                             )
                         }
 
-                        // Voice Microphone Button
+                        // Warm Gold Voice Microphone Button (Gujarati / Hindi / English voice input)
                         IconButton(
                             onClick = { launchVoiceInput() },
                             enabled = !uiState.busy,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isDark) NavinEditorialTableHeaderBgDark else NavinEditorialTableHeaderBg
+                                    if (isDark) Color(0xFF2D2512) else NavinAiWarmGoldSoft
                                 )
                                 .testTag("sarthi_ai_mic_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = if (isGu) "ગુજરાતી વોઇસ સર્ચ" else "Gujarati Voice Search",
-                                tint = forestGreen,
+                                tint = NavinAiWarmGold,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
 
                         Spacer(Modifier.width(6.dp))
 
-                        // Forest Green (#1E7E3E) Send Button
-                        val canSend = !uiState.busy && input.isNotBlank()
+                        // Deep Sage / Forest Green Send Button
+                        val canSend = !uiState.busy && !preparingAttachment && (input.isNotBlank() || pendingAttachment != null)
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (canSend) NavinAiEmerald
-                                    else NavinAiEmerald.copy(alpha = if (isDark) 0.40f else 0.30f)
+                                    if (canSend) NavinAiDeepSage
+                                    else NavinAiDeepSage.copy(alpha = if (isDark) 0.42f else 0.30f)
                                 )
                                 .clickable(enabled = canSend) {
                                     val toSend = input.trim()
-                                    if (toSend.isNotEmpty()) {
+                                    if (toSend.isNotEmpty() || pendingAttachment != null) {
                                         input = ""
                                         sendQuery(toSend)
                                     }
@@ -960,6 +1242,42 @@ fun SarthiAiScreen(
                 }
             }
         }
+    }
+
+    if (showAttachmentSheet) {
+        NavinAiAttachmentSheet(
+            isGu = isGu,
+            isDark = isDark,
+            onPickPhoto = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onCapturePhoto = {
+                requestCameraCapture()
+            },
+            onPickDocument = {
+                documentPickerLauncher.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "text/plain",
+                        "text/markdown",
+                        "text/csv",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    )
+                )
+            },
+            onSelectImageGenMode = {
+                pendingAttachment = null
+                activeMode = NavinAiAssistMode.IMAGE_GEN
+            },
+            onSelectPdfMode = {
+                pendingAttachment = null
+                activeMode = NavinAiAssistMode.PDF_DOC
+            },
+            onDismiss = { showAttachmentSheet = false }
+        )
     }
 
     if (showHistoryDialog) {
@@ -987,7 +1305,7 @@ fun SarthiAiScreen(
  */
 @Composable
 private fun EditorialUserPromptBlock(
-    text: String,
+    msg: AiChatMessage,
     isGu: Boolean,
     isDark: Boolean
 ) {
@@ -1005,31 +1323,38 @@ private fun EditorialUserPromptBlock(
                 bottomStart = 18.dp,
                 bottomEnd = 4.dp
             ),
-            color = if (isDark) Color(0xFF195E30) else NavinAiEmerald,
+            color = if (isDark) Color(0xFF195E30) else NavinAiDeepSage,
             modifier = Modifier.fillMaxWidth(0.86f)
         ) {
-            Text(
-                text = text,
-                style = TextStyle(
-                    fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
-                    fontSize = 15.sp,
-                    lineHeight = 24.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.2.sp,
-                    platformStyle = gujaratiSafePlatformStyle
-                ),
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp)
-            )
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
+                NavinAiUserAttachmentPreview(
+                    attachedImageUri = msg.attachedImageUri,
+                    attachedFileName = msg.attachedFileName,
+                    isGu = isGu
+                )
+                Text(
+                    text = msg.text,
+                    style = TextStyle(
+                        fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
+                        fontSize = 15.sp,
+                        lineHeight = 24.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.2.sp,
+                        platformStyle = gujaratiSafePlatformStyle
+                    ),
+                    color = Color.White
+                )
+            }
         }
     }
 }
 
 /**
  * Full-width editorial/Notion-style AI response canvas (ZERO cramped chat bubble).
- * Renders structured headings (H2 charcoal, H3 terracotta), nested solid/hollow bullets,
- * horizontally scrollable warm-beige Markdown tables, and crisp 1.dp dividers directly on
- * the warm cream paper canvas.
+ * Renders AI-generated/edited images, structured headings (H2 charcoal, H3 terracotta),
+ * nested bullets, scrollable Markdown tables, one-tap PDF export, and compact action pills.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1042,6 +1367,7 @@ private fun EditorialAiDocumentBlock(
     onSpeak: () -> Unit,
     onStopSpeak: () -> Unit,
     onCopy: () -> Unit,
+    onExportPdf: () -> Unit,
     onShare: () -> Unit,
     onOpenMember: (FamilyMember) -> Unit,
     onOpenInTree: (FamilyMember) -> Unit,
@@ -1090,6 +1416,17 @@ private fun EditorialAiDocumentBlock(
             )
         }
 
+        // AI-Generated or AI-Edited Photo Card with One-Tap Download & WhatsApp Share
+        if (!msg.generatedImageBase64.isNullOrBlank()) {
+            NavinAiGeneratedImageCard(
+                imageBase64 = msg.generatedImageBase64,
+                mimeType = msg.generatedImageMimeType ?: "image/png",
+                caption = plainShareText,
+                isGu = isGu,
+                isDark = isDark
+            )
+        }
+
         // Full-width structured editorial Markdown document directly on the warm cream canvas
         NavinAiEditorialDocument(
             markdown = markdownContent,
@@ -1097,6 +1434,16 @@ private fun EditorialAiDocumentBlock(
             matchedMembers = msg.matchedMembers,
             matchedBusinesses = msg.matchedBusinesses
         )
+
+        // Prominent One-Tap PDF Export Banner for letters, notes, invitations, biodata & summaries
+        if (msg.isPdfDocument) {
+            NavinAiPdfExportBanner(
+                documentTitle = if (isGu) "Navin AI • બગલા પરિવાર દસ્તાવેજ" else "Navin AI Document",
+                markdownText = markdownContent,
+                language = language,
+                isDark = isDark
+            )
+        }
 
         // Draft WhatsApp / Copy Action Bar when AI drafts an invitation, wish, or shradhanjali
         if (msg.isDraftMessage) {
@@ -1106,7 +1453,7 @@ private fun EditorialAiDocumentBlock(
             )
         }
 
-        // Clean Editorial Utility Row: Listen, Replay, Copy, Share
+        // Clean Editorial Utility Row: Listen, Copy, PDF, Share
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1138,27 +1485,6 @@ private fun EditorialAiDocumentBlock(
                 )
             }
             TextButton(
-                onClick = onSpeak,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    Icons.Filled.Replay,
-                    contentDescription = "Replay",
-                    modifier = Modifier.size(15.dp),
-                    tint = mutedInk
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = if (isGu) "ફરી" else "Replay",
-                    style = TextStyle(
-                        fontFamily = uiFont,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = mutedInk
-                )
-            }
-            TextButton(
                 onClick = {
                     onCopy()
                     copied = true
@@ -1187,6 +1513,28 @@ private fun EditorialAiDocumentBlock(
                 )
             }
             TextButton(
+                onClick = onExportPdf,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("navin_ai_msg_pdf_button_${msg.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PictureAsPdf,
+                    contentDescription = "Export PDF",
+                    modifier = Modifier.size(15.dp),
+                    tint = Color(0xFFB84A27)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "PDF",
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = Color(0xFFB84A27)
+                )
+            }
+            TextButton(
                 onClick = onShare,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -1198,7 +1546,7 @@ private fun EditorialAiDocumentBlock(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    text = if (isGu) "શેર" else "Share",
+                    text = if (isGu) "શેર કરો" else "Share",
                     style = TextStyle(
                         fontFamily = uiFont,
                         fontSize = 12.sp,

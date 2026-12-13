@@ -430,6 +430,9 @@ private fun LocalBaglaApp(
         onDeleteMember = { id -> localViewModel.deleteMember(id) },
         onSaveFamilyProfile = { fp, done -> localViewModel.saveFamilyProfile(fp, done) },
         onDeleteFamilyProfile = { id -> localViewModel.deleteFamilyProfile(id) },
+        onLinkBranchToAncestor = { fp, anc, brName, rootId, done ->
+            localViewModel.linkUnlinkedBranchToAncestor(fp, anc, brName, rootId, done)
+        },
         onSaveEvent = { ev, done -> localViewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> localViewModel.deleteEvent(id) },
         onUpdateEventRsvp = { ev, choice, count -> localViewModel.updateEventRsvp(ev, choice, count) },
@@ -644,6 +647,9 @@ private fun AuthenticatedBaglaApp(
         onDeleteMember = { id -> viewModel.deleteMember(id) },
         onSaveFamilyProfile = { fp, done -> viewModel.saveFamilyProfile(fp, done) },
         onDeleteFamilyProfile = { id -> viewModel.deleteFamilyProfile(id) },
+        onLinkBranchToAncestor = { fp, anc, brName, rootId, done ->
+            viewModel.linkUnlinkedBranchToAncestor(fp, anc, brName, rootId, done)
+        },
         onSaveEvent = { ev, done -> viewModel.saveEvent(ev, done) },
         onDeleteEvent = { id -> viewModel.deleteEvent(id) },
         onUpdateEventRsvp = { ev, choice, count -> viewModel.updateEventRsvp(ev, choice, count) },
@@ -736,6 +742,7 @@ private fun BaglaAppScaffold(
     onDeleteMember: (String) -> Unit,
     onSaveFamilyProfile: (FamilyProfile, () -> Unit) -> Unit,
     onDeleteFamilyProfile: (String) -> Unit,
+    onLinkBranchToAncestor: (FamilyProfile, FamilyMember, String, String?, () -> Unit) -> Unit = { _, _, _, _, done -> done() },
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
     onDeleteEvent: (String) -> Unit,
     onUpdateEventRsvp: (FamilyEvent, String, Int) -> Unit,
@@ -1032,10 +1039,12 @@ private fun BaglaAppScaffold(
                     members = members,
                     events = events,
                     language = language,
+                    isAdmin = isAdmin,
                     onBack = { showFamilyProfilesOverlay = false },
                     onSaveProfile = onSaveFamilyProfile,
                     onDeleteProfile = onDeleteFamilyProfile,
-                    onOpenMember = { memberId -> activeMemberProfileId = memberId }
+                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
+                    onLinkBranchToAncestor = onLinkBranchToAncestor
                 )
             }
         }
@@ -1361,7 +1370,11 @@ private fun BaglaAppScaffold(
                     onClearExternalHighlight = {
                         treeHighlightedPathIds = emptySet()
                         treeHighlightLabel = null
-                    }
+                    },
+                    familyProfiles = familyProfiles,
+                    isAdmin = isAdmin,
+                    onSaveFamilyProfile = onSaveFamilyProfile,
+                    onLinkBranchToAncestor = onLinkBranchToAncestor
                 )
 
                 MainTab.SARTHI_AI -> SarthiAiScreen(

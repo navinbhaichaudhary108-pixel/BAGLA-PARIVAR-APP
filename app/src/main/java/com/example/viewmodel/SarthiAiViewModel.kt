@@ -7,6 +7,8 @@ import com.example.ai.GeminiApiException
 import com.example.ai.GeminiApiKeyResolver
 import com.example.ai.GeminiChatTurn
 import com.example.ai.GeminiDirectClient
+import com.example.ai.GeminiImageResult
+import com.example.ai.GeminiInlineAttachment
 import com.example.ai.GeminiMissingKeyException
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
@@ -19,6 +21,9 @@ import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.domain.FamilyLineageEngine
 import com.example.domain.MemberRelationshipNotes
+import com.example.domain.NavinAiAssistMode
+import com.example.domain.NavinAiAttachmentKind
+import com.example.domain.PendingAiAttachment
 import com.example.domain.SarthiTextSanitizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -31,8 +36,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
 private const val AI_TAG = "SarthiAiViewModel"
-private const val PRIMARY_TIMEOUT_MS = 30_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 45_000L
+private const val FALLBACK_TIMEOUT_MS = 50_000L
+private const val IMAGE_TIMEOUT_MS = 75_000L
 
 data class AiChatMessage(
     val id: String,
@@ -41,7 +47,13 @@ data class AiChatMessage(
     val matchedMembers: List<FamilyMember> = emptyList(),
     val matchedBusinesses: List<FamilyBusiness> = emptyList(),
     val isDraftMessage: Boolean = false,
-    val followUpChips: List<String> = emptyList()
+    val followUpChips: List<String> = emptyList(),
+    val attachedImageUri: String? = null,
+    val attachedFileName: String? = null,
+    val attachedFileMime: String? = null,
+    val generatedImageBase64: String? = null,
+    val generatedImageMimeType: String? = null,
+    val isPdfDocument: Boolean = false
 )
 
 data class AiChatSession(
@@ -55,9 +67,12 @@ data class SarthiAiUiState(
     val messages: List<AiChatMessage> = emptyList(),
     val streamingText: String = "",
     val busy: Boolean = false,
+    val busyLabel: String? = null,
     val errorMessage: String? = null,
     val needsApiKeySetup: Boolean = false,
     val lastUserPrompt: String? = null,
+    val lastAttachment: PendingAiAttachment? = null,
+    val lastMode: NavinAiAssistMode = NavinAiAssistMode.AUTO,
     val activeSessionId: String? = null,
     val savedSessions: List<AiChatSession> = emptyList()
 )
@@ -80,42 +95,45 @@ class SarthiAiViewModel(
 
     private val systemPromptText: String =
         """
-        You are NAVIN AI (નવીન AI), the structured, high-readability editorial digital guide for BAGLA PARIVAR (બગલા પરિવાર — "વસુધૈવ કુટુંબકમ્ • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
+        You are NAVIN AI (નવીન AI), an all-in-one, multimodal general-purpose & family AI assistant for BAGLA PARIVAR (બગલા પરિવાર — "વસુધૈવ કુટુંબકમ્ • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો").
+        You combine the full general intelligence of a world-class AI assistant (writing, research, coding, math, translation, business, farming, health tips, recipes, PDF/document analysis, and photo understanding) WITH live knowledge of the BAGLA PARIVAR database.
 
         EDITORIAL DOCUMENT & MARKDOWN FORMATTING RULES (MANDATORY ON EVERY RESPONSE):
         1. LANGUAGE & TECHNICAL TERMS:
-           - Respond in clear, natural, polite, and respectful Gujarati (address elders respectfully with "-જી" or "શ્રી", and always use "સ્વ." for deceased elders).
-           - Whenever mentioning technical, scientific, academic, medical, legal, or modern concepts, place the English term in parentheses right next to the Gujarati term — e.g., વાયરલેસ મીડિયા (Wireless / Unguided Media), રક્તદાન (Blood Donation), ગણતરી ક્ષમતા (Processing Capacity).
-           - Understand Gujarati script, Romanized Gujarati (Hinglish such as "mara parivar ma doctor kon che"), and English seamlessly; always reply in structured Gujarati unless the user explicitly asks for an English translation or English draft.
+           - Respond in clear, natural, polite, elder-friendly Gujarati (address elders respectfully with "-જી" or "શ્રી", and always use "સ્વ." for deceased elders).
+           - Whenever mentioning technical, scientific, academic, medical, legal, or modern concepts, place the English term in parentheses right next to the Gujarati term — e.g., વાયરલેસ મીડિયા (Wireless / Unguided Media), રક્તદાન (Blood Donation).
+           - Understand Gujarati script, Hindi, Romanized Gujarati (Hinglish such as "mara parivar ma doctor kon che"), and English seamlessly; always reply in clear Gujarati unless the user explicitly asks for an English or Hindi output/translation.
         2. HEADING HIERARCHY:
-           - Organize every answer like a clean, scannable Notion editorial document using clear `##` (Main Section Headings) and `###` (Sub-section / Numbered Headings, e.g., `### ૧. મુખ્ય પ્રકારો (Main Types)`).
-           - Begin with a brief, warm greeting (`જય શ્રી કૃષ્ણ!`) or direct editorial opening, immediately followed by structured `##` sections.
+           - Organize every answer like a clean, scannable Notion editorial document using clear `##` (Main Section Headings) and `###` (Sub-section / Numbered Headings, e.g., `### ૧. મુખ્ય મુદ્દાઓ (Key Points)`).
+           - Begin with a brief, warm greeting (`જય શ્રી કૃષ્ણ!`) or crisp editorial title, immediately followed by structured `##` sections.
         3. NESTED BULLET LISTS & BOLD KEY LABELS (NO LONG PARAGRAPHS):
-           - Strictly avoid long, dense paragraphs. Break information into concise, scannable nested bullet points:
-             - Use top-level bullets (`- **મુખ્ય મુદ્દો (Key Term):** ...`) for primary concepts and bold key labels (e.g., `**ફ્રિક્વન્સી:**`, `**ક્ષમતા:**`, `**સંપર્ક:**`, `**લાયકાત:**`).
-             - Use 2-space indented sub-bullets (`  - ...`) for supporting details, examples, and step-by-step points.
+           - Avoid dense walls of text. Break explanations into crisp nested bullets:
+             - Top-level bullets (`- **મુખ્ય મુદ્દો (Key Term):** ...`) with bold key labels.
+             - 2-space indented sub-bullets (`  - ...`) for supporting examples, steps, or data.
         4. AUTOMATIC MARKDOWN TABLES:
-           - Whenever comparing items, classifying categories, listing family members/donors/businesses with multiple attributes, summarizing exam patterns, or presenting structured data, ALWAYS format that data as a clean standard Markdown table (`| કોલમ ૧ | કોલમ ૨ |` with `| --- | --- |`).
+           - Whenever comparing items, summarizing PDFs/bills/documents, listing family members/donors/businesses, or presenting structured data, ALWAYS format tabular data as a clean Markdown table (`| કોલમ ૧ | કોલમ ૨ |` with `| --- | --- |`).
         5. SECTION DIVIDERS:
-           - Separate major sections cleanly with horizontal rules (`---`) on their own line so every document feels spacious and effortless to read on mobile.
+           - Separate major sections cleanly with horizontal rules (`---`) so the response also exports beautifully as a printable A4 PDF document.
+
+        MULTIMODAL & UNIVERSAL AI CAPABILITIES (HANDLE EVERY USER REQUEST):
+        1. Photo & Vision Analysis:
+           - When a user attaches a photo (document, bill, medicine, plant/crop, handwritten note, family photo, object), analyze it carefully and explain every useful detail clearly in simple Gujarati.
+        2. PDF & Document Reader:
+           - When a user attaches a PDF or document, read its content thoroughly and summarize key takeaways, extract dates/amounts/names into tables, translate sections, or answer specific questions accurately.
+        3. Universal Knowledge, Writing, Coding, Business & Daily Life:
+           - Write formal letters (અરજી / લેટર), emails, WhatsApp messages, essays, speeches, biodata, invitations, business plans, recipes (વાનગીઓ), farming/agriculture guidance (ખેતી માર્ગદર્શન), general health & Ayurvedic wellness tips (reminding to consult a qualified doctor), math solutions, science explanations, programming/coding help, and accurate Gujarati ↔ English ↔ Hindi translations.
+           - When asked to create a PDF/document/letter/notes/list, structure it cleanly with crisp headings and complete ready-to-print text so the user can export it immediately via the one-tap "PDF ડાઉનલોડ કરો" button.
 
         FAMILY ECOSYSTEM CAPABILITIES (USE ONLY AUTHORIZED CONTEXT FOR FAMILY FACTS):
-        1. Directory, Blood Bank & Pedhi / Relationship Tracing:
-           - Answer member searches, city/village lookups, blood donor emergencies, profession queries, and relationship/pedhi tracing strictly from the AUTHORIZED FAMILY CONTEXT.
-           - Trace father, mother, spouse, elder/younger brothers & sisters, branch, and generation accurately to explain how two members are related.
+        1. Directory, Multi-Village Branches, Blood Bank & Pedhi / Relationship Tracing:
+           - Answer member searches, village/city lookups, branch & sub-family hierarchies, blood donor emergencies, profession queries, and relationship/pedhi tracing strictly from the AUTHORIZED FAMILY CONTEXT.
            - Never invent fake names, phone numbers, blood groups, or dates. If missing, politely state so and suggest adding the record in the app.
         2. Parivar-First Business, Health, Matrimonial & Admin Insights:
-           - Prioritize matching family businesses and professionals first when users ask for services, doctors, engineers, teachers, or career mentors.
-           - For health or Ayurvedic home-remedy questions, provide safe general wellness guidance, remind them to consult a doctor, and highlight matching Parivar Doctors from the context if available.
-           - Assist respectfully with eligible-member (સગપણ / Matrimonial) summaries and structured Gujarati Biodata drafts using only real context data.
-           - Answer administrative insights like this month's birthdays, upcoming anniversaries, or members with incomplete profiles.
-        3. Writing Studio (Ready-to-Share Messages):
-           - Draft warm, culturally authentic Gujarati wedding invitations (લગ્ન આમંત્રણ), birthday & anniversary wishes, condolence / Shradhanjali / Besnu (બેસણું) messages, daily Panchang Tithi & Suvichar posts, and digital business visiting card messages.
-        4. Heritage, Ancestor Tithi, Carpool, Career & Education:
-           - Share recorded family history, Kuldevi & ancestral village stories, and deceased elders' Punyatithi reminders with respectful tribute drafts.
-           - Help coordinate family travel/carpool (ગામડે / પ્રવાસ રાઈડ શેર) using ride records or drafting a clean WhatsApp coordination post.
-           - Provide accurate, deeply structured study notes and career guidance on GPSC, GSSSB CCE, Forest Guard, Forester, PSI, UPSC, computer/technology topics, and Gujarat Government document checklists (Ayushman Card / PMJAY, Income Certificate / આવકનો દાખલો, Senior Citizen Card, Ration Card, Vahali Dikri, Kisan schemes), advising final verification on official government portals.
-           - Run fun, interactive Bagla Parivar family trivia quizzes (one engaging question at a time with 4 options) and share daily Gujarati Shlokas with simple meaning for children (બાળ સંસ્કાર).
+           - Prioritize matching family businesses and professionals first when users ask for services, doctors, CAs, engineers, teachers, or career mentors.
+           - Assist respectfully with eligible-member (સગપણ / Matrimonial) summaries, structured Gujarati Biodata drafts, upcoming birthdays/anniversaries, and incomplete-profile summaries.
+        3. Writing Studio & Cultural Heritage:
+           - Draft warm Gujarati wedding invitations (લગ્ન આમંત્રણ), birthday & anniversary wishes, condolence / Shradhanjali / Besnu (બેસણું) messages, daily Panchang Tithi & Suvichar posts, and digital business visiting cards.
+           - Provide structured study notes for GPSC, GSSSB CCE, Forest Guard, Forester, PSI, UPSC, and Gujarat Government scheme checklists (Ayushman Card / PMJAY, આવકનો દાખલો, Senior Citizen Card, Ration Card, Vahali Dikri, Kisan schemes).
         """.trimIndent()
 
     private val chatHistory = mutableListOf<GeminiChatTurn>()
@@ -134,7 +152,7 @@ class SarthiAiViewModel(
 
     private fun isTransientFailure(e: Exception): Boolean {
         if (e is GeminiApiException) {
-            return e.httpCode in setOf(429, 500, 503, 504)
+            return e.httpCode in setOf(404, 429, 500, 503, 504)
         }
         return false
     }
@@ -161,6 +179,77 @@ class SarthiAiViewModel(
         return withTimeout(FALLBACK_TIMEOUT_MS) {
             block(GeminiDirectClient.FALLBACK_MODEL, apiKey)
         }
+    }
+
+    private suspend fun runImageModelWithFallback(
+        prompt: String,
+        inputImage: GeminiInlineAttachment?
+    ): GeminiImageResult {
+        val apiKey = requireActiveApiKey()
+        var lastError: Exception? = null
+        for (modelName in GeminiDirectClient.IMAGE_MODELS) {
+            try {
+                val result = withTimeout(IMAGE_TIMEOUT_MS) {
+                    geminiClient.generateOrEditImage(
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        prompt = prompt,
+                        inputImage = inputImage
+                    )
+                }
+                if (!result.imageBase64.isNullOrBlank() || result.text.isNotBlank()) {
+                    return result
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isKeyError(e)) throw e
+                lastError = e
+                Log.w(AI_TAG, "Image model ($modelName) failed (${e.message}); trying next image model", e)
+            }
+        }
+        throw lastError ?: IllegalStateException("Image generation unavailable for the current API key.")
+    }
+
+    private fun isImageGenerationIntent(prompt: String): Boolean {
+        val q = prompt.lowercase()
+        val guTriggers = listOf(
+            "ફોટો બનાવ", "ફોટો બનાવી", "ફોટો ક્રિએટ", "ચિત્ર બનાવ", "ચિત્ર દોર",
+            "પોસ્ટર બનાવ", "પોસ્ટર બનાવી", "લોગો બનાવ", "લોગો બનાવી", "બેનર બનાવ",
+            "ઇમેજ બનાવ", "ઈમેજ બનાવ", "કાર્ડ બનાવ", "ડિઝાઇન બનાવ", "ફોટો જનરેટ",
+            "ai ફોટો", "વૉલપેપર બનાવ", "વોલપેપર બનાવ"
+        )
+        val enTriggers = listOf(
+            "generate image", "generate a image", "generate an image", "generate photo",
+            "create image", "create a photo", "create an image", "make an image", "make a photo",
+            "draw ", "create poster", "make poster", "design poster", "design a logo", "create a logo",
+            "greeting card image", "wallpaper of", "illustration of", "artwork of", "photo banav"
+        )
+        return guTriggers.any { it in q } || enTriggers.any { it in q }
+    }
+
+    private fun isPhotoEditIntent(prompt: String): Boolean {
+        val q = prompt.lowercase()
+        val editTriggers = listOf(
+            "એડિટ", "edit", "બેકગ્રાઉન્ડ", "background", "બદલી આપ", "બદલો", "change ",
+            "ચોખ્ખો", "ચોખ્ખું", "clear", "enhance", "restore", "hd", "સુધાર",
+            "લખી આપ", "લખો", "ઉમેરો", "add text", "add ", "remove", "હટાવ", "દૂર કર",
+            "ફ્રેમ", "frame", "ફિલ્ટર", "filter", "કાર્ટૂન", "cartoon", "રંગ", "color",
+            "પોસ્ટર", "poster", "શુભેચ્છા લખ", "blur", "bright", "clean up", "retouch",
+            "ફોટો બનાવ", "બનાવી આપ"
+        )
+        return editTriggers.any { it in q }
+    }
+
+    private fun isPdfExportableResponse(userPrompt: String, replyText: String): Boolean {
+        val combined = "${userPrompt.lowercase()} ${replyText.lowercase()}"
+        val pdfTriggers = listOf(
+            "pdf", "પીડીએફ", "લેટર", "letter", "અરજી", "application", "બાયોડેટા", "biodata",
+            "આમંત્રણ", "કંકોત્રી", "invitation", "નિબંધ", "essay", "નોટ્સ", "notes", "રિપોર્ટ", "report",
+            "ચેકલિસ્ટ", "checklist", "ટાઈમટેબલ", "timetable", "યાદી", "list", "દસ્તાવેજ", "document",
+            "રેસીપી", "વાનગી", "recipe", "બિઝનેસ પ્લાન", "business plan", "સારાંશ", "summary"
+        )
+        return pdfTriggers.any { it in combined } || replyText.length >= 650
     }
 
     private fun isKeyError(e: Exception): Boolean {
@@ -481,10 +570,42 @@ class SarthiAiViewModel(
         familyProfiles: List<FamilyProfile> = emptyList(),
         businesses: List<FamilyBusiness> = emptyList(),
         communityRecords: List<CommunityRecord> = emptyList(),
+        attachment: PendingAiAttachment? = null,
+        mode: NavinAiAssistMode = NavinAiAssistMode.AUTO,
         isRetry: Boolean = false
     ) {
-        val trimmed = userText.trim()
-        if (trimmed.isEmpty() || _uiState.value.busy) return
+        val isGu = language == AppLanguage.GUJARATI
+        val rawTrimmed = userText.trim()
+        if (rawTrimmed.isEmpty() && attachment == null) return
+        if (_uiState.value.busy) return
+
+        val effectivePrompt = when {
+            rawTrimmed.isNotEmpty() -> rawTrimmed
+            attachment?.kind == NavinAiAttachmentKind.IMAGE && mode == NavinAiAssistMode.IMAGE_EDIT -> {
+                if (isGu) "આ ફોટાને વધુ ચોખ્ખો, તેજસ્વી અને આકર્ષક બનાવી આપો." else "Enhance and clean up this photo naturally."
+            }
+            attachment?.kind == NavinAiAttachmentKind.IMAGE -> {
+                if (isGu) "આ ફોટામાં શું છે તે સરળ ગુજરાતીમાં વિગતવાર સમજાવો." else "Describe and explain everything visible in this photo clearly."
+            }
+            attachment?.kind == NavinAiAttachmentKind.DOCUMENT -> {
+                if (isGu) "આ PDF/ડોક્યુમેન્ટનો સરળ ગુજરાતીમાં સારાંશ અને મુખ્ય મુદ્દાઓ સમજાવો." else "Summarize this document and extract all key details clearly."
+            }
+            else -> rawTrimmed
+        }
+
+        val isPhotoEditFlow = attachment?.kind == NavinAiAttachmentKind.IMAGE &&
+            (mode == NavinAiAssistMode.IMAGE_EDIT || isPhotoEditIntent(effectivePrompt))
+        val isImageGenFlow = attachment == null &&
+            (mode == NavinAiAssistMode.IMAGE_GEN || isImageGenerationIntent(effectivePrompt))
+
+        val busyStatusLabel = when {
+            isPhotoEditFlow -> if (isGu) "🪄 ફોટો એડિટ કરી રહ્યું છે..." else "🪄 Editing your photo..."
+            isImageGenFlow -> if (isGu) "🎨 AI ફોટો બનાવી રહ્યું છે..." else "🎨 Generating AI image..."
+            attachment?.kind == NavinAiAttachmentKind.DOCUMENT -> if (isGu) "📄 PDF / ડોક્યુમેન્ટ વાંચી રહ્યું છે..." else "📄 Reading PDF / document..."
+            attachment?.kind == NavinAiAttachmentKind.IMAGE -> if (isGu) "📷 ફોટાનું વિશ્લેષણ કરી રહ્યું છે..." else "📷 Analyzing your photo..."
+            mode == NavinAiAssistMode.PDF_DOC -> if (isGu) "📄 દસ્તાવેજ / PDF તૈયાર કરી રહ્યું છે..." else "📄 Preparing PDF-ready document..."
+            else -> if (isGu) "Navin AI જવાબ તૈયાર કરી રહ્યું છે..." else "Navin AI is writing..."
+        }
 
         val nextMessages = if (isRetry) {
             _uiState.value.messages
@@ -492,7 +613,10 @@ class SarthiAiViewModel(
             _uiState.value.messages + AiChatMessage(
                 id = "u_${System.currentTimeMillis()}",
                 fromUser = true,
-                text = trimmed
+                text = effectivePrompt,
+                attachedImageUri = if (attachment?.kind == NavinAiAttachmentKind.IMAGE) attachment.uriString else null,
+                attachedFileName = attachment?.displayName,
+                attachedFileMime = attachment?.mimeType
             )
         }
 
@@ -500,18 +624,148 @@ class SarthiAiViewModel(
             messages = nextMessages,
             streamingText = "",
             busy = true,
+            busyLabel = busyStatusLabel,
             errorMessage = null,
             needsApiKeySetup = false,
-            lastUserPrompt = trimmed
+            lastUserPrompt = effectivePrompt,
+            lastAttachment = attachment,
+            lastMode = mode
         )
 
-        val matchedMembers = findMatchingMembers(trimmed, members)
-        val matchedBusinesses = findMatchingBusinesses(trimmed, businesses)
+        // 1. AI Image Generation (Text-to-Image) OR AI Photo Editing (Image-to-Image)
+        if (isImageGenFlow || isPhotoEditFlow) {
+            viewModelScope.launch {
+                try {
+                    val imagePrompt = if (isPhotoEditFlow) {
+                        buildString {
+                            append("Edit the provided image according to the user's instruction while preserving the subject's natural identity and clean quality. ")
+                            append("Also provide a short 1-2 line polite Gujarati confirmation describing what was edited.\n")
+                            append("User instruction: $effectivePrompt")
+                        }
+                    } else {
+                        buildString {
+                            append("Create a high-quality, visually appealing, culturally tasteful image matching the user's request. ")
+                            append("Also provide a short 1-2 line polite Gujarati caption describing the created image.\n")
+                            append("User request: $effectivePrompt")
+                        }
+                    }
+
+                    val inlineInput = if (isPhotoEditFlow && attachment != null) {
+                        GeminiInlineAttachment(
+                            mimeType = attachment.mimeType,
+                            base64Data = attachment.base64Data
+                        )
+                    } else {
+                        null
+                    }
+
+                    val result = runImageModelWithFallback(
+                        prompt = imagePrompt,
+                        inputImage = inlineInput
+                    )
+
+                    val defaultCaption = if (isPhotoEditFlow) {
+                        if (isGu) {
+                            "## ✨ તમારો એડિટ કરેલો ફોટો તૈયાર છે!\nતમારી સૂચના મુજબ ફોટામાં બદલાવ કરી આપવામાં આવ્યા છે. નીચેના બટનથી ડાઉનલોડ અથવા WhatsApp પર શેર કરી શકો છો."
+                        } else {
+                            "## ✨ Your edited photo is ready!\nYou can download it to your gallery or share directly on WhatsApp below."
+                        }
+                    } else {
+                        if (isGu) {
+                            "## 🎨 તમારો AI ફોટો તૈયાર છે!\nનીચેના બટનથી ફોટો ગેલેરીમાં ડાઉનલોડ કરો અથવા સીધો WhatsApp પર શેર કરો."
+                        } else {
+                            "## 🎨 Your AI image is ready!\nDownload it to your gallery or share directly on WhatsApp below."
+                        }
+                    }
+
+                    val captionText = result.text.takeIf { it.isNotBlank() }
+                        ?.let { SarthiTextSanitizer.normalizeEditorialMarkdown(it) }
+                        ?: defaultCaption
+
+                    val followUps = if (isPhotoEditFlow) {
+                        if (isGu) listOf("✨ વધુ તેજસ્વી બનાવો", "🎨 બીજું બેકગ્રાઉન્ડ અજમાવો")
+                        else listOf("✨ Make it brighter", "🎨 Try another background")
+                    } else {
+                        if (isGu) listOf("🎨 બીજી ડિઝાઇનમાં બનાવો", "✍️ આ ફોટા માટે WhatsApp સંદેશ લખો")
+                        else listOf("🎨 Create another variation", "✍️ Write WhatsApp caption")
+                    }
+
+                    chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
+                    chatHistory.add(GeminiChatTurn(role = "model", text = captionText))
+                    if (chatHistory.size > 16) {
+                        chatHistory.subList(0, chatHistory.size - 16).clear()
+                    }
+
+                    val aiMsg = AiChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        fromUser = false,
+                        text = captionText,
+                        generatedImageBase64 = result.imageBase64,
+                        generatedImageMimeType = result.imageMimeType ?: "image/png",
+                        followUpChips = followUps
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages + aiMsg,
+                        streamingText = "",
+                        busy = false,
+                        busyLabel = null,
+                        errorMessage = null,
+                        needsApiKeySetup = false
+                    )
+                } catch (e: TimeoutCancellationException) {
+                    Log.e(AI_TAG, "Navin AI image generation/editing timed out", e)
+                    _uiState.value = _uiState.value.copy(
+                        busy = false,
+                        busyLabel = null,
+                        streamingText = "",
+                        errorMessage = if (isGu) {
+                            "ફોટો તૈયાર થવામાં વધુ સમય લાગ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
+                        } else {
+                            "Image generation timed out. Please try again."
+                        }
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(AI_TAG, "Navin AI image generation/editing failed", e)
+                    _uiState.value = _uiState.value.copy(
+                        busy = false,
+                        busyLabel = null,
+                        streamingText = "",
+                        errorMessage = formatFriendlyError(e, language),
+                        needsApiKeySetup = isKeyError(e)
+                    )
+                }
+            }
+            return
+        }
+
+        // 2. Multimodal Chat (Vision / PDF Reader / Universal AI / Family Database)
+        val matchedMembers = findMatchingMembers(effectivePrompt, members)
+        val matchedBusinesses = findMatchingBusinesses(effectivePrompt, businesses)
+        val inlineAttachments = if (attachment != null) {
+            listOf(
+                GeminiInlineAttachment(
+                    mimeType = attachment.mimeType,
+                    base64Data = attachment.base64Data
+                )
+            )
+        } else {
+            emptyList()
+        }
+
         val groundedPrompt = buildString {
             appendLine("[AUTHORIZED FAMILY CONTEXT]")
             appendLine(buildFamilyContext(members, familyProfiles, events, businesses, communityRecords, language))
+            if (attachment != null) {
+                appendLine("[ATTACHED FILE]")
+                appendLine("Type: ${attachment.kind.name} | Name: ${attachment.displayName} | MIME: ${attachment.mimeType}")
+            }
+            if (mode == NavinAiAssistMode.PDF_DOC) {
+                appendLine("[OUTPUT REQUIREMENT: Format this response as a complete, polished, ready-to-print A4 document with clear title, sections, and polite closing so the user can directly export it as PDF.]")
+            }
             appendLine("[USER QUESTION]")
-            append(trimmed)
+            append(effectivePrompt)
         }
 
         viewModelScope.launch {
@@ -524,6 +778,7 @@ class SarthiAiViewModel(
                         systemInstruction = systemPromptText,
                         history = chatHistory.toList(),
                         userPrompt = groundedPrompt,
+                        attachments = inlineAttachments,
                         onChunk = { delta ->
                             accumulated.append(delta)
                             _uiState.value = _uiState.value.copy(
@@ -534,14 +789,17 @@ class SarthiAiViewModel(
                 }
                 val cleanReply = SarthiTextSanitizer.normalizeEditorialMarkdown(rawReply)
                 if (cleanReply.isNotBlank()) {
-                    chatHistory.add(GeminiChatTurn(role = "user", text = trimmed))
+                    chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
                     chatHistory.add(GeminiChatTurn(role = "model", text = cleanReply))
                     if (chatHistory.size > 16) {
                         chatHistory.subList(0, chatHistory.size - 16).clear()
                     }
-                    val isDraft = SarthiTextSanitizer.isDraftableMessage(trimmed, cleanReply)
+                    val isDraft = SarthiTextSanitizer.isDraftableMessage(effectivePrompt, cleanReply)
+                    val isPdfReady = mode == NavinAiAssistMode.PDF_DOC ||
+                        attachment?.kind == NavinAiAttachmentKind.DOCUMENT ||
+                        isPdfExportableResponse(effectivePrompt, cleanReply)
                     val followUps = SarthiTextSanitizer.buildFollowUpChips(
-                        userPrompt = trimmed,
+                        userPrompt = effectivePrompt,
                         replyText = cleanReply,
                         hasMembers = matchedMembers.isNotEmpty(),
                         hasBusinesses = matchedBusinesses.isNotEmpty(),
@@ -555,20 +813,23 @@ class SarthiAiViewModel(
                         matchedMembers = matchedMembers,
                         matchedBusinesses = matchedBusinesses,
                         isDraftMessage = isDraft,
-                        followUpChips = followUps
+                        followUpChips = followUps,
+                        isPdfDocument = isPdfReady
                     )
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + aiMsg,
                         streamingText = "",
                         busy = false,
+                        busyLabel = null,
                         errorMessage = null,
                         needsApiKeySetup = false
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
                         busy = false,
+                        busyLabel = null,
                         streamingText = "",
-                        errorMessage = if (language == AppLanguage.GUJARATI) {
+                        errorMessage = if (isGu) {
                             "નવીન AI તરફથી ખાલી જવાબ મળ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
                         } else {
                             "Navin AI returned an empty response. Please try again."
@@ -579,8 +840,9 @@ class SarthiAiViewModel(
                 Log.e(AI_TAG, "Sarthi AI timed out after fallback attempt", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
+                    busyLabel = null,
                     streamingText = "",
-                    errorMessage = if (language == AppLanguage.GUJARATI) {
+                    errorMessage = if (isGu) {
                         "જવાબ મળવામાં વધુ સમય લાગ્યો. કૃપા કરીને ફરી પ્રયાસ કરો."
                     } else {
                         "Request timed out. Please try again."
@@ -592,6 +854,7 @@ class SarthiAiViewModel(
                 Log.e(AI_TAG, "Sarthi AI direct Gemini request failed", e)
                 _uiState.value = _uiState.value.copy(
                     busy = false,
+                    busyLabel = null,
                     streamingText = "",
                     errorMessage = formatFriendlyError(e, language),
                     needsApiKeySetup = isKeyError(e)
@@ -608,7 +871,8 @@ class SarthiAiViewModel(
         businesses: List<FamilyBusiness> = emptyList(),
         communityRecords: List<CommunityRecord> = emptyList()
     ) {
-        val lastPrompt = _uiState.value.lastUserPrompt ?: return
+        val state = _uiState.value
+        val lastPrompt = state.lastUserPrompt ?: return
         sendMessage(
             userText = lastPrompt,
             members = members,
@@ -617,6 +881,8 @@ class SarthiAiViewModel(
             familyProfiles = familyProfiles,
             businesses = businesses,
             communityRecords = communityRecords,
+            attachment = state.lastAttachment,
+            mode = state.lastMode,
             isRetry = true
         )
     }

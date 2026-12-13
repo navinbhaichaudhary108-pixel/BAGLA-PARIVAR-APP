@@ -127,6 +127,9 @@ service cloud.firestore {
         'familyCode', 'familyName', 'gujaratiFamilyName', 'logoUri', 'coverPhotoUri',
         'introduction', 'mainVillage', 'currentLocation', 'history',
         'achievements', 'contactInfo', 'branchDetails', 'galleryUris',
+        'profileLevel', 'mainBranchName', 'parentProfileId', 'subFamilyCode',
+        'linkStatus', 'parentAncestorMemberId', 'parentAncestorName',
+        'headMemberId', 'headMemberName', 'ancestorClues',
         'createdAt', 'updatedAt'
       ];
     }
@@ -286,6 +289,16 @@ service cloud.firestore {
     function isValidFamilyProfile(data) {
       return data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 140 &&
              (!('galleryUris' in data) || (data.galleryUris is list && data.galleryUris.size() <= 30)) &&
+             (!('profileLevel' in data) || data.profileLevel in ['MAIN_BRANCH', 'SUB_FAMILY']) &&
+             (!('mainBranchName' in data) || (data.mainBranchName is string && data.mainBranchName.size() <= 120)) &&
+             (!('parentProfileId' in data) || (data.parentProfileId is string && data.parentProfileId.size() <= 128)) &&
+             (!('subFamilyCode' in data) || (data.subFamilyCode is string && data.subFamilyCode.size() <= 40)) &&
+             (!('linkStatus' in data) || data.linkStatus in ['LINKED', 'UNLINKED_UNKNOWN_ANCESTOR']) &&
+             (!('parentAncestorMemberId' in data) || (data.parentAncestorMemberId is string && data.parentAncestorMemberId.size() <= 128)) &&
+             (!('parentAncestorName' in data) || (data.parentAncestorName is string && data.parentAncestorName.size() <= 140)) &&
+             (!('headMemberId' in data) || (data.headMemberId is string && data.headMemberId.size() <= 128)) &&
+             (!('headMemberName' in data) || (data.headMemberName is string && data.headMemberName.size() <= 140)) &&
+             (!('ancestorClues' in data) || (data.ancestorClues is string && data.ancestorClues.size() <= 1200)) &&
              isValidFamilyCodeField(data) &&
              hasValidTimestamps(data);
     }

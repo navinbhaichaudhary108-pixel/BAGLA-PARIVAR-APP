@@ -236,17 +236,85 @@ class LocalBaglaViewModel(
                 actorName = "લોકલ વપરાશકર્તા"
             ).also { persistIdRegistryState() }
         }
-        val safeProfile = profile.copy(
+        val baseProfile = profile.copy(
             id = safeId,
             familyName = safeName,
             familyCode = permanentFamilyCode
         )
+        val computedSubCode = com.example.domain.FamilyHierarchyHelper.computeSubFamilyCode(
+            profile = baseProfile,
+            allProfiles = _familyProfiles.value
+        )
+        val safeProfile = baseProfile.copy(subFamilyCode = computedSubCode)
         val updated = (_familyProfiles.value.filterNot { it.id == safeProfile.id } + safeProfile)
             .sortedBy { it.familyName.lowercase() }
         _familyProfiles.value = updated
         store.saveFamilyProfiles(updated)
         logLocalActivity("FAMILY_PROFILE_SAVED", "${safeProfile.displayTitle(_language.value)} [${safeProfile.familyCode}]")
         _statusBanner.value = if (isGu) "પરિવાર પ્રોફાઇલ સાચવાઈ • Family ID: ${safeProfile.familyCode}" else "Family profile saved • Family ID: ${safeProfile.familyCode}"
+        onComplete()
+    }
+
+    fun linkUnlinkedBranchToAncestor(
+        profile: FamilyProfile,
+        ancestor: FamilyMember,
+        targetMainBranchName: String,
+        branchRootMemberId: String?,
+        onComplete: () -> Unit = {}
+    ) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val resolvedBranchName = targetMainBranchName.trim().ifBlank { ancestor.branchName.trim() }
+        val updatedBase = profile.copy(
+            linkStatus = FamilyProfile.LINK_STATUS_LINKED,
+            parentAncestorMemberId = ancestor.id,
+            parentAncestorName = ancestor.respectfulDisplayName(AppLanguage.GUJARATI),
+            mainBranchName = resolvedBranchName
+        )
+        val linkedProfile = updatedBase.copy(
+            subFamilyCode = com.example.domain.FamilyHierarchyHelper.computeSubFamilyCode(
+                profile = updatedBase,
+                allProfiles = _familyProfiles.value
+            )
+        )
+        val updatedProfiles = (_familyProfiles.value.filterNot { it.id == linkedProfile.id } + linkedProfile)
+            .sortedBy { it.familyName.lowercase() }
+        _familyProfiles.value = updatedProfiles
+        store.saveFamilyProfiles(updatedProfiles)
+
+        val rootMember = branchRootMemberId?.takeIf { it.isNotBlank() && it != ancestor.id }?.let { rid ->
+            _members.value.firstOrNull { it.id == rid }
+        }
+        if (rootMember != null) {
+            val isAncestorMale = ancestor.gender.equals("MALE", ignoreCase = true)
+            val updatedRoot = if (isAncestorMale) {
+                rootMember.copy(
+                    fatherId = ancestor.id,
+                    fatherName = ancestor.displayName(AppLanguage.GUJARATI),
+                    branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                )
+            } else {
+                rootMember.copy(
+                    motherId = ancestor.id,
+                    motherName = ancestor.displayName(AppLanguage.GUJARATI),
+                    branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                )
+            }
+            val recalculated = FamilyLineageEngine.recalculateAll(
+                _members.value.filterNot { it.id == updatedRoot.id } + updatedRoot
+            )
+            _members.value = recalculated
+            store.saveMembers(recalculated)
+        }
+
+        logLocalActivity(
+            "BRANCH_LINKED_TO_ANCESTOR",
+            "${linkedProfile.displayTitle(_language.value)} → ${ancestor.respectfulDisplayName(_language.value)}"
+        )
+        _statusBanner.value = if (isGu) {
+            "🔗 '${linkedProfile.displayTitle(AppLanguage.GUJARATI)}' સફળતાપૂર્વક '${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}' સાથે જોડાઈ ગઈ!"
+        } else {
+            "🔗 Linked '${linkedProfile.displayTitle(AppLanguage.ENGLISH)}' under '${ancestor.respectfulDisplayName(AppLanguage.ENGLISH)}'!"
+        }
         onComplete()
     }
 

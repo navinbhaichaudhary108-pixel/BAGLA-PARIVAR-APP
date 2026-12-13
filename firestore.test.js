@@ -1303,5 +1303,110 @@ test("FamilyBusiness: editable subtitle, experienceYears, category tag & dynamic
   );
 });
 
+test("3-Level FamilyProfile Hierarchy & Unlinked Village Branch Discovery: valid writes succeed, invalid enum rejected", async () => {
+  const globalId = "bagla_parivar_global";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const admin = ctx.firestore();
+    await admin.collection("families").doc(globalId).collection("access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "ADMIN",
+      status: "APPROVED",
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastTime(8000);
+  const profilesCol = aliceDb.collection("families").doc(globalId).collection("family_profiles");
+
+  // Level 2 Main Branch Profile (ગોવદાભાઈ શાખા)
+  await assertSucceeds(
+    profilesCol.doc("fp_main_govda").set({
+      familyCode: "BF-0010",
+      familyName: "Govdabhai Branch",
+      gujaratiFamilyName: "ગોવદાભાઈ શાખા",
+      mainVillage: "રાણેસરી",
+      profileLevel: "MAIN_BRANCH",
+      mainBranchName: "ગોવદાભાઈ શાખા",
+      linkStatus: "LINKED",
+      parentAncestorMemberId: "mem_govda",
+      parentAncestorName: "સ્વ. ગોવદાભાઈ",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Level 3 Independent Sub-Family Profile under Main Branch (જગશીભાઈ ગોવદાભાઈ પરિવાર)
+  await assertSucceeds(
+    profilesCol.doc("fp_sub_jagshi").set({
+      familyCode: "BF-0011",
+      subFamilyCode: "BF-0010-01",
+      familyName: "Jagshibhai Govdabhai Family",
+      gujaratiFamilyName: "જગશીભાઈ ગોવદાભાઈ પરિવાર",
+      mainVillage: "રાણેસરી",
+      profileLevel: "SUB_FAMILY",
+      mainBranchName: "ગોવદાભાઈ શાખા",
+      parentProfileId: "fp_main_govda",
+      linkStatus: "LINKED",
+      parentAncestorMemberId: "mem_govda",
+      parentAncestorName: "સ્વ. ગોવદાભાઈ",
+      headMemberId: "mem_jagshi",
+      headMemberName: "જગશીભાઈ",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Unlinked Village Branch (દૈયપ) with oral history clues
+  await assertSucceeds(
+    profilesCol.doc("fp_unlinked_daiyap").set({
+      familyCode: "BF-0012",
+      familyName: "Daiyap Bagla Branch",
+      gujaratiFamilyName: "દૈયપ બગલા શાખા",
+      mainVillage: "દૈયપ",
+      profileLevel: "MAIN_BRANCH",
+      mainBranchName: "દૈયપ બગલા શાખા",
+      linkStatus: "UNLINKED_UNKNOWN_ANCESTOR",
+      ancestorClues: "વડીલો મુજબ ૩ પેઢી પહેલા રાણેસરીથી દૈયપ સ્થળાંતર થયેલ.",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Admin links the Unlinked Village Branch to an existing ancestor later without changing familyCode
+  await assertSucceeds(
+    profilesCol.doc("fp_unlinked_daiyap").update({
+      linkStatus: "LINKED",
+      parentAncestorMemberId: "mem_govda",
+      parentAncestorName: "સ્વ. ગોવદાભાઈ",
+      mainBranchName: "ગોવદાભાઈ શાખા",
+      subFamilyCode: "BF-0010-02",
+      updatedAt: pastTime(2000),
+    })
+  );
+
+  // Reject invalid linkStatus enum
+  await assertFails(
+    profilesCol.doc("fp_invalid_status").set({
+      familyName: "Bad Status Branch",
+      linkStatus: "RANDOM_STATUS",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject invalid profileLevel enum
+  await assertFails(
+    profilesCol.doc("fp_invalid_level").set({
+      familyName: "Bad Level Branch",
+      profileLevel: "UNKNOWN_LEVEL",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
 
 

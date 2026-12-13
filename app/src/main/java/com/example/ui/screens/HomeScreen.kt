@@ -118,6 +118,7 @@ import com.example.ui.theme.HomeCreamBackground
 import com.example.ui.theme.HomeHeroGoldTitle
 import com.example.ui.theme.HomeMutedGray
 import com.example.ui.theme.HomePrideAmberBg
+import com.example.ui.theme.NotoSerifDevanagariFamily
 import com.example.ui.theme.HomePrideAmberBorder
 import com.example.ui.theme.HomePrideAmberText
 import com.example.ui.theme.NotoSansGujaratiFamily
@@ -395,47 +396,49 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 90.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Royal Heritage Hero Banner Card with Crisp Live Typography & Dark Bottom Scrim
+        // 1. Royal Heritage Hero Banner Card — Clean Edge-to-Edge Photo & Refined Cultural Typography
         item {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_hero_banner_card"),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.2.dp, Color(0xFFD4AF37).copy(alpha = 0.65f)),
+                border = null,
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 10.2f)
+                        .clip(RoundedCornerShape(20.dp))
                 ) {
-                    // Clean banyan-tree courtyard artwork (slightly scaled to crop baked photo frame)
+                    // Clean banyan-tree courtyard artwork (scaled cleanly to crop baked outer frame completely)
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_heritage),
                         contentDescription = if (isGu) "બગલા પરિવાર હોમ બેનર" else "Bagla Parivar Home Banner",
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer(scaleX = 1.09f, scaleY = 1.13f),
+                            .graphicsLayer(scaleX = 1.16f, scaleY = 1.16f),
                         contentScale = ContentScale.Crop
                     )
 
-                    // Subtle top scrim for crystal-clear header title & subtitle contrast
+                    // Gentle top scrim keeping warm daylight ambiance bright across the banyan canopy
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
-                                        0.0f to Color.Black.copy(alpha = 0.62f),
-                                        0.34f to Color.Black.copy(alpha = 0.16f),
-                                        0.52f to Color.Transparent
+                                        0.0f to Color(15, 12, 8).copy(alpha = 0.46f),
+                                        0.26f to Color(15, 12, 8).copy(alpha = 0.14f),
+                                        0.40f to Color.Transparent
                                     )
                                 )
                             )
                     )
 
-                    // Smooth bottom dark gradient overlay: linear-gradient(to top, rgba(0,0,0,0.80) 0%, rgba(0,0,0,0.2) 60%, transparent 100%)
+                    // Smooth, natural vignette gradient ONLY across the bottom 32% of the photo
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -443,8 +446,9 @@ fun HomeScreen(
                                 Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0.0f to Color.Transparent,
-                                        0.40f to Color.Black.copy(alpha = 0.20f),
-                                        1.0f to Color.Black.copy(alpha = 0.80f)
+                                        0.68f to Color.Transparent,
+                                        0.824f to Color(15, 12, 8).copy(alpha = 0.45f),
+                                        1.0f to Color(15, 12, 8).copy(alpha = 0.88f)
                                     )
                                 )
                             )
@@ -598,61 +602,108 @@ fun HomeScreen(
                         }
                     }
 
-                    // Bottom Cultural Footer: Sanskrit Motto (Tiro Devanagari Sanskrit) + Live Date & Panchang + Tagline
+                    // Bottom Cultural Footer: [36dp Gold Line] + ✦ + वसुधैव कुटुम्बकम् + ✦ + [36dp Gold Line], Date & Tagline
+                    val mottoDropShadow = remember {
+                        Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = Offset(0f, 2f),
+                            blurRadius = 6f
+                        )
+                    }
+                    val secondaryDropShadow = remember {
+                        Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = Offset(0f, 1f),
+                            blurRadius = 4f
+                        )
+                    }
+
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = "❧  वसुधैव कुटुम्बकम्  ☙",
-                            style = TextStyle(
-                                fontFamily = TiroDevanagariSanskritFamily,
-                                fontSize = 16.5.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = HomeHeroGoldTitle,
-                                letterSpacing = 0.5.sp,
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.72f),
-                                    offset = Offset(0f, 1.5f),
-                                    blurRadius = 5f
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(1.dp)
+                                    .background(Color(0xFFE5C168))
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "✦",
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFF6E2A6),
+                                    shadow = mottoDropShadow
                                 )
-                            ),
-                            maxLines = 1,
-                            textAlign = TextAlign.Center
-                        )
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "वसुधैव कुटुम्बकम्",
+                                style = TextStyle(
+                                    fontFamily = NotoSerifDevanagariFamily,
+                                    fontSize = 18.sp,
+                                    lineHeight = 21.6.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.4.sp,
+                                    color = Color(0xFFF6E2A6),
+                                    shadow = mottoDropShadow
+                                ),
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "✦",
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFF6E2A6),
+                                    shadow = mottoDropShadow
+                                )
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(1.dp)
+                                    .background(Color(0xFFE5C168))
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = if (isGu) todayPanchangPair.first else todayPanchangPair.second,
                             style = TextStyle(
                                 fontFamily = homeFont,
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
-                                fontWeight = FontWeight.Normal,
-                                letterSpacing = 0.45.sp,
-                                color = Color.White.copy(alpha = 0.96f),
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = 0.70f),
-                                    offset = Offset(0f, 1f),
-                                    blurRadius = 3f
-                                )
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.25.sp,
+                                color = Color(0xFFEAE4D3),
+                                shadow = secondaryDropShadow
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(3.dp))
                         Text(
-                            text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો." else "One Family – One Identity – One Digital Heritage.",
+                            text = if (isGu) "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો" else "One Family – One Identity – One Digital Heritage",
                             style = TextStyle(
                                 fontFamily = homeFont,
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp,
-                                fontWeight = FontWeight.Normal,
-                                letterSpacing = 0.25.sp,
-                                color = Color.White.copy(alpha = 0.88f)
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.2.sp,
+                                color = Color(0xFFFFFFFF),
+                                shadow = secondaryDropShadow
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1622,18 +1673,19 @@ private fun StatTile(
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = value,
                     style = TextStyle(
                         fontFamily = PlusJakartaSansFamily,
-                        fontSize = 24.sp,
-                        lineHeight = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.Bold,
                         color = valueColor
                     ),
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = label,
