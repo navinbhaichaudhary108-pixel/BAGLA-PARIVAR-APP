@@ -579,7 +579,7 @@ fun DigitalIdCardScreen(
                                 )
                                 Text(
                                     text = familyCode,
-                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontFamily = com.example.ui.theme.InterFontFamily,
                                     fontSize = 11.sp,
                                     lineHeight = 14.sp,
                                     fontWeight = FontWeight.Bold,
@@ -641,7 +641,7 @@ fun DigitalIdCardScreen(
                                 )
                                 Text(
                                     text = memberCode,
-                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontFamily = com.example.ui.theme.InterFontFamily,
                                     fontSize = 11.sp,
                                     lineHeight = 14.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1142,7 +1142,7 @@ private fun LuxurySmartCardShell(
                             ) {
                                 Text(
                                     text = "Family ID: $familyCode",
-                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontFamily = com.example.ui.theme.InterFontFamily,
                                     fontSize = 6.5.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
@@ -1154,7 +1154,7 @@ private fun LuxurySmartCardShell(
                                 )
                                 Text(
                                     text = "Member ID: $memberCode",
-                                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                                    fontFamily = com.example.ui.theme.InterFontFamily,
                                     fontSize = 6.5.sp,
                                     lineHeight = 8.5.sp,
                                     color = Color(theme.pillTextArgb),
@@ -1583,7 +1583,7 @@ private fun LuxuryDigitalIdBackCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Family: $familyCode",
-                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontFamily = com.example.ui.theme.InterFontFamily,
                     fontSize = 7.2.sp,
                     lineHeight = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -1595,7 +1595,7 @@ private fun LuxuryDigitalIdBackCard(
                 )
                 Text(
                     text = memberCode,
-                    fontFamily = com.example.ui.theme.JetBrainsMonoFamily,
+                    fontFamily = com.example.ui.theme.InterFontFamily,
                     fontSize = 7.2.sp,
                     lineHeight = 9.sp,
                     fontWeight = FontWeight.Bold,

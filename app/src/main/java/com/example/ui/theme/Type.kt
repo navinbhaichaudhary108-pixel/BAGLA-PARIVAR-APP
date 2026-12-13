@@ -104,18 +104,25 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900)))
 )
 
-// Semantic aliases used throughout the BAGLA PARIVAR app
-val HeritageDisplayFamily: FontFamily = LoraSerifFamily
+// Semantic aliases used throughout the BAGLA PARIVAR app (Notion-style clean Sans-Serif UI)
+val HeritageDisplayFamily: FontFamily = InterFontFamily
 val GujaratiSansFamily: FontFamily = NotoSansGujaratiFamily
 val CleanSansFamily: FontFamily = InterFontFamily
 
-// Editorial typography pairs (Notion-inspired)
-val NavinEditorialHeadingFamily: FontFamily = NavinAiGujaratiSerifFamily
+// Editorial typography pairs (Notion Sans-Serif: Noto Sans Gujarati + Inter)
+val NavinEditorialHeadingFamily: FontFamily = NotoSansGujaratiFamily
 val NavinEditorialGujaratiBodyFamily: FontFamily = NotoSansGujaratiFamily
 val NavinEditorialLatinBodyFamily: FontFamily = InterFontFamily
 
-fun notionHeadingFontFamily(isGu: Boolean): FontFamily =
+/**
+ * Strictly reserved for the Home Screen Hero Banner photo overlay
+ * ("બગલા પરિવાર" title and bottom heritage tagline) so Hero Banner typography stays untouched.
+ */
+fun heroBannerSerifFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NavinAiGujaratiSerifFamily else LoraSerifFamily
+
+fun notionHeadingFontFamily(isGu: Boolean): FontFamily =
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun notionBodyFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
@@ -124,7 +131,7 @@ fun navinEditorialUiFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun botanicalHeadingFontFamily(isGu: Boolean): FontFamily =
-    if (isGu) NavinAiGujaratiSerifFamily else LoraSerifFamily
+    if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 fun botanicalUiFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
@@ -133,101 +140,101 @@ fun homeHeritageFontFamily(isGu: Boolean): FontFamily =
     if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
 val Typography = Typography(
-    // Display & Headline styles: Classic Notion Editorial Serif (Noto Serif Gujarati / Lora)
+    // Display & Headline styles: Clean Notion Sans-Serif (Noto Sans Gujarati / Inter, 1.35x LH, 0.15sp tracking)
     displayLarge = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 34.sp,
-        lineHeight = 45.sp,
-        letterSpacing = (-0.2).sp
+        lineHeight = 45.9.sp,
+        letterSpacing = 0.15.sp
     ),
     displayMedium = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.1).sp
+        lineHeight = 37.8.sp,
+        letterSpacing = 0.15.sp
     ),
     displaySmall = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
-        lineHeight = 32.5.sp,
-        letterSpacing = 0.sp
+        lineHeight = 32.4.sp,
+        letterSpacing = 0.15.sp
     ),
     headlineLarge = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
-        lineHeight = 30.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 29.7.sp,
+        letterSpacing = 0.15.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 27.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.15.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
+        fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
-        lineHeight = 24.5.sp,
+        lineHeight = 24.3.sp,
         letterSpacing = 0.15.sp
     ),
-    // Modal titles & section headers: Serif editorial presence
+    // Section headers & modal titles: Notion Sans-Serif SemiBold (600), 1.35x LH, 0.15sp tracking
     titleLarge = TextStyle(
-        fontFamily = NavinAiGujaratiSerifFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = NotoSansGujaratiFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
-        lineHeight = 24.5.sp,
+        lineHeight = 24.3.sp,
         letterSpacing = 0.15.sp
     ),
-    // UI Cards & interactive headings: Noto Sans Gujarati paired with Inter (SemiBold 600, 1.35x LH, 0.2sp tracking)
+    // UI Cards & interactive headings: Noto Sans Gujarati / Inter SemiBold (600), 1.35x LH, 0.15sp tracking
     titleMedium = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.5.sp,
         lineHeight = 21.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     titleSmall = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 19.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
-    // Body & Descriptions: Noto Sans Gujarati (Regular 400 / Medium 500, 1.35x line-height, 0.2sp tracking)
+    // Body, descriptions, lists & subtitles: Regular 400 / Medium 500 with generous 1.45x Notion reading-view LH
     bodyLarge = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.5.sp,
-        lineHeight = 21.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 22.5.sp,
+        letterSpacing = 0.15.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 19.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 20.3.sp,
+        letterSpacing = 0.15.sp
     ),
     bodySmall = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.5.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.2.sp
+        lineHeight = 18.1.sp,
+        letterSpacing = 0.15.sp
     ),
-    // Buttons, badges & tabular labels
+    // Buttons, badges & tabular numbers
     labelLarge = TextStyle(
         fontFamily = NotoSansGujaratiFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 19.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
         fontFeatureSettings = "tnum"
     ),
     labelMedium = TextStyle(
@@ -235,7 +242,7 @@ val Typography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.2.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
         fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
@@ -243,7 +250,7 @@ val Typography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
         fontFeatureSettings = "tnum"
     )
 )

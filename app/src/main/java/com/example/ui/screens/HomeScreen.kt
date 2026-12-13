@@ -132,6 +132,7 @@ import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.TiroDevanagariSanskritFamily
+import com.example.ui.theme.heroBannerSerifFontFamily
 import com.example.ui.theme.homeHeritageFontFamily
 import com.example.ui.theme.notionHeadingFontFamily
 import com.example.viewmodel.WishUiState
@@ -619,7 +620,7 @@ fun HomeScreen(
                         }
 
                         val heroTitleText = if (isGu) "બગલા પરિવાર" else "Bagla Parivar"
-                        val heroTitleFont = notionHeadingFontFamily(isGu)
+                        val heroTitleFont = heroBannerSerifFontFamily(isGu)
                         val heroTitleGoldBrush = remember {
                             Brush.verticalGradient(
                                 colors = listOf(Color(0xFFFCE196), Color(0xFFE5B84B))
@@ -806,7 +807,7 @@ fun HomeScreen(
                                 "✦ One Family – One Identity – One Digital Heritage ✦"
                             },
                             style = TextStyle(
-                                fontFamily = notionHeadingFontFamily(isGu),
+                                fontFamily = heroBannerSerifFontFamily(isGu),
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1360,8 +1361,8 @@ fun HomeScreen(
                             style = TextStyle(
                                 fontFamily = notionHeadingFontFamily(isGu),
                                 fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.Bold,
+                                lineHeight = 20.25.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 0.15.sp,
                                 color = prideTitleInk
                             ),
@@ -1378,9 +1379,9 @@ fun HomeScreen(
                             style = TextStyle(
                                 fontFamily = homeFont,
                                 fontSize = 12.sp,
-                                lineHeight = 16.2.sp,
+                                lineHeight = 17.4.sp,
                                 fontWeight = FontWeight.Normal,
-                                letterSpacing = 0.2.sp,
+                                letterSpacing = 0.15.sp,
                                 color = prideSubInk
                             ),
                             maxLines = 2,
@@ -1398,8 +1399,8 @@ fun HomeScreen(
                 style = TextStyle(
                     fontFamily = notionHeadingFontFamily(isGu),
                     fontSize = 16.5.sp,
-                    lineHeight = 22.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    lineHeight = 22.3.sp,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.15.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
