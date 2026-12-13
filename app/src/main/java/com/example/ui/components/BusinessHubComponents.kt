@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -240,6 +241,7 @@ fun ExecutiveBusinessCard(
     onMap: () -> Unit,
     onOpenVisitingCard: () -> Unit,
     onRecommend: () -> Unit,
+    onChangePhoto: (() -> Unit)? = null,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -333,8 +335,20 @@ fun ExecutiveBusinessCard(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                // Circular Owner Portrait with Green Circular Verified Badge (✔) on bottom-right
-                Box(modifier = Modifier.size(66.dp)) {
+                // Circular Owner Portrait with Green Circular Verified Badge (✔) + 1-tap DP Photo Setter for owner/admin
+                Box(
+                    modifier = Modifier
+                        .size(66.dp)
+                        .let { base ->
+                            if (canManage && onChangePhoto != null) {
+                                base
+                                    .clickable(onClick = onChangePhoto)
+                                    .testTag("business_dp_picker_${business.id}")
+                            } else {
+                                base
+                            }
+                        }
+                ) {
                     Box(
                         modifier = Modifier
                             .size(64.dp)
@@ -360,6 +374,28 @@ fun ExecutiveBusinessCard(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
+                            )
+                        }
+                    }
+                    // Subtle camera badge on top-right when owner/admin can change DP directly
+                    if (canManage && onChangePhoto != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .padding(1.8.dp)
+                                .clip(CircleShape)
+                                .background(RoyalMaroon)
+                                .testTag("business_dp_camera_badge_${business.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PhotoCamera,
+                                contentDescription = if (isGu) "DP ફોટો બદલો" else "Change DP Photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }

@@ -13,9 +13,11 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.AppLanguage
@@ -94,15 +96,16 @@ object BusinessVisitingCardExporter {
         canvas.drawLine(16f, 176f, width - 16f, 176f, goldPaint)
         canvas.drawRoundRect(cardRect, 34f, 34f, goldPaint)
 
-        // 3. Circular Owner Portrait on Left of Header
+        // 3. Circular Owner / Business DP Portrait on Left of Header
         val avatarCx = 114f
         val avatarCy = 96f
         val avatarRadius = 56f
         runCatching {
-            val rawBmp = BitmapFactory.decodeResource(
-                context.resources,
-                R.drawable.img_business_owner_avatar_1797129174499
-            )
+            val rawBmp = decodeBusinessAvatarBitmap(context, business.logoUri)
+                ?: BitmapFactory.decodeResource(
+                    context.resources,
+                    R.drawable.img_business_owner_avatar_1797129174499
+                )
             if (rawBmp != null) {
                 canvas.save()
                 val clipPath = Path().apply {
@@ -300,5 +303,26 @@ object BusinessVisitingCardExporter {
         } else {
             if (language == AppLanguage.GUJARATI) "વિઝિટિંગ કાર્ડ તૈયાર છે!" else "Visiting card ready!"
         }
+    }
+
+    private fun decodeBusinessAvatarBitmap(context: Context, rawUri: String): Bitmap? {
+        val trimmed = rawUri.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            when {
+                trimmed.startsWith("data:image/", ignoreCase = true) && trimmed.contains(";base64,") -> {
+                    val payload = trimmed.substringAfter(";base64,")
+                    val bytes = Base64.decode(payload, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+                trimmed.startsWith("content://", ignoreCase = true) ||
+                    trimmed.startsWith("file://", ignoreCase = true) -> {
+                    context.contentResolver.openInputStream(Uri.parse(trimmed))?.use { input ->
+                        BitmapFactory.decodeStream(input)
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
     }
 }

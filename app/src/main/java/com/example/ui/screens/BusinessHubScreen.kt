@@ -3,9 +3,13 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,14 +68,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CUSTOM_BUSINESS_CATEGORY_OPTION
 import com.example.data.DEFAULT_SELECTABLE_BUSINESS_CATEGORIES
@@ -77,6 +88,7 @@ import com.example.data.FamilyBusiness
 import com.example.data.FamilyMember
 import com.example.data.UserRole
 import com.example.domain.BusinessLocationHelper
+import com.example.domain.CloudPhotoEncoder
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.CurrentLocationHelper
 import com.example.domain.CurrentLocationResult
@@ -94,7 +106,9 @@ import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.SaffronGold
 import com.example.ui.theme.WarmGoldContainer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -122,6 +136,7 @@ fun BusinessHubScreen(
     likedBusinessIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isGu = language == AppLanguage.GUJARATI
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
@@ -133,6 +148,25 @@ fun BusinessHubScreen(
     var visitingCardBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
     var ratingBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
     var pendingDeleteBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
+    var dpPickerTargetBusiness by remember { mutableStateOf<FamilyBusiness?>(null) }
+
+    // Direct 1-tap DP photo picker on Business Card (zero-permission Android Photo Picker)
+    val cardDpPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = dpPickerTargetBusiness
+        dpPickerTargetBusiness = null
+        if (uri != null && target != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    CloudPhotoEncoder.encodeForCloudSync(uri.toString(), maxDimension = 360)
+                }
+                if (encoded.isNotBlank()) {
+                    onSaveBusiness(target.copy(logoUri = encoded)) {}
+                }
+            }
+        }
+    }
 
     // Custom categories synced from Firestore businesses
     val firestoreCustomCategories = remember(businesses) {
@@ -543,6 +577,16 @@ fun BusinessHubScreen(
                     },
                     onOpenVisitingCard = { visitingCardBusiness = biz },
                     onRecommend = { ratingBusiness = biz },
+                    onChangePhoto = if (canManage) {
+                        {
+                            dpPickerTargetBusiness = biz
+                            cardDpPhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     onEdit = { editingBusiness = biz },
                     onDelete = { pendingDeleteBusiness = biz }
                 )
@@ -635,6 +679,7 @@ fun BusinessHubScreen(
     if (showAddDialog) {
         AddEditBusinessDialog(
             initial = null,
+            ownerPhotoFallbackUri = findOwnerPhotoUri(currentUserName),
             isGu = isGu,
             currentUserId = currentUserId,
             defaultOwnerName = currentUserName,
@@ -651,6 +696,7 @@ fun BusinessHubScreen(
     editingBusiness?.let { currentBiz ->
         AddEditBusinessDialog(
             initial = currentBiz,
+            ownerPhotoFallbackUri = findOwnerPhotoUri(currentBiz.ownerName),
             isGu = isGu,
             currentUserId = currentUserId,
             defaultOwnerName = currentUserName,
@@ -667,6 +713,7 @@ fun BusinessHubScreen(
 @Composable
 private fun AddEditBusinessDialog(
     initial: FamilyBusiness?,
+    ownerPhotoFallbackUri: String = "",
     isGu: Boolean,
     currentUserId: String,
     defaultOwnerName: String,
@@ -677,6 +724,25 @@ private fun AddEditBusinessDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEditing = !initial?.id.isNullOrBlank()
+
+    var logoUri by remember { mutableStateOf(initial?.logoUri.orEmpty()) }
+    var isEncodingLogo by remember { mutableStateOf(false) }
+    val dpPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isEncodingLogo = true
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    CloudPhotoEncoder.encodeForCloudSync(uri.toString(), maxDimension = 360)
+                }
+                if (encoded.isNotBlank()) {
+                    logoUri = encoded
+                }
+                isEncodingLogo = false
+            }
+        }
+    }
 
     var name by remember { mutableStateOf(initial?.businessName.orEmpty()) }
     var subtitle by remember { mutableStateOf(initial?.subtitle.orEmpty()) }
@@ -811,6 +877,129 @@ private fun AddEditBusinessDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // DP / Business Profile Photo Selector
+                val previewPhotoUri = logoUri.ifBlank { ownerPhotoFallbackUri }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = WarmGoldContainer.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(WarmGoldContainer.copy(alpha = 0.6f))
+                                .border(2.dp, SaffronGold, CircleShape)
+                                .clickable(enabled = !isEncodingLogo) {
+                                    dpPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .testTag("business_edit_dp_preview"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (previewPhotoUri.isNotBlank()) {
+                                AsyncImage(
+                                    model = previewPhotoUri,
+                                    contentDescription = if (isGu) "બિઝનેસ DP ફોટો" else "Business DP Photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_business_owner_avatar_1797129174499),
+                                    contentDescription = if (isGu) "બિઝનેસ DP ફોટો" else "Business DP Photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            }
+                            if (isEncodingLogo) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = if (isGu) "બિઝનેસ DP / લોગો ફોટો" else "Business DP / Logo Photo",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = DeepMaroon
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        dpPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    enabled = !isEncodingLogo,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, RoyalMaroon),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("business_edit_pick_photo_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = RoyalMaroon,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isGu) "ફોટો સેટ કરો" else "Set Photo",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = RoyalMaroon
+                                    )
+                                }
+                                if (logoUri.isNotBlank()) {
+                                    TextButton(
+                                        onClick = { logoUri = "" },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("business_edit_remove_photo_btn")
+                                    ) {
+                                        Text(
+                                            text = if (isGu) "હટાવો" else "Remove",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(160) },
@@ -1191,7 +1380,7 @@ private fun AddEditBusinessDialog(
                                     existingWebsite = initial?.website.orEmpty(),
                                     ownerUid = ownerUid
                                 ),
-                                logoUri = initial?.logoUri.orEmpty(),
+                                logoUri = logoUri.trim(),
                                 familyDiscount = discount.trim(),
                                 openingHours = hours.trim(),
                                 description = desc.trim(),
