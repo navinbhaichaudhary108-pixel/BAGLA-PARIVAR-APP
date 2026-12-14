@@ -61,6 +61,8 @@ class BaglaViewModel(
     private val familySpaceRepository = syncService.familySpaceRepository
 
     val isAdmin: StateFlow<Boolean> = syncService.isAdmin
+    val isCurrentUserApproved: StateFlow<Boolean> = syncService.isCurrentUserApproved
+    val isPendingApproval: StateFlow<Boolean> = syncService.isCurrentUserPending
     val currentUserRole: StateFlow<UserRole> = syncService.currentUserRole
     val syncDiagnostics: StateFlow<SyncDiagnosticsState> = syncService.syncDiagnostics
     val activeScope: StateFlow<FamilyDataScope> = syncService.activeScope
@@ -91,8 +93,26 @@ class BaglaViewModel(
     }
 
     private fun handleWriteFailure(err: Throwable, operationLabel: String) {
+        val formatted = formatFirestoreError(err)
+        val isPermissionDenied = formatted.contains("PERMISSION_DENIED", ignoreCase = true)
+        if (isPermissionDenied && operationLabel.startsWith("Delete", ignoreCase = true)) {
+            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                "ડિલીટ કરવાની પરવાનગી નથી — ફક્ત એડમિન અથવા આ રેકોર્ડ બનાવનાર જ ડિલીટ કરી શકે છે."
+            } else {
+                "Delete restricted — only a verified Admin or the original creator can delete this record."
+            }
+            return
+        }
+        if (isPermissionDenied && isPendingApproval.value) {
+            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                "તમારું એકાઉન્ટ હજુ એડમિન મંજૂરીની રાહ જોઈ રહ્યું છે. મંજૂરી બાદ આ સુવિધા ખુલશે."
+            } else {
+                "Your account is awaiting Admin approval before accessing this feature."
+            }
+            return
+        }
         syncService.reportWriteError(err, operationLabel)
-        _statusBanner.value = formatFirestoreError(err)
+        _statusBanner.value = formatted
     }
 
     private val idRegistryEngine = BaglaIdRegistryEngine().apply {
@@ -105,6 +125,14 @@ class BaglaViewModel(
     private val _idGenerationHistory = MutableStateFlow(idRegistryEngine.getHistory())
     val idGenerationHistory: StateFlow<List<IdGenerationHistoryEntry>> = _idGenerationHistory.asStateFlow()
 
+    private val _currentYearMemberCounter = MutableStateFlow(
+        idRegistryEngine.getYearlyMemberCounter(BaglaIdSystem.currentYear())
+    )
+    val currentYearMemberCounter: StateFlow<Int> = _currentYearMemberCounter.asStateFlow()
+
+    private val _isResettingMemberIdCounter = MutableStateFlow(false)
+    val isResettingMemberIdCounter: StateFlow<Boolean> = _isResettingMemberIdCounter.asStateFlow()
+
     private fun refreshMergedIdHistory() {
         val merged = (_remoteIdHistory.value + idRegistryEngine.getHistory())
             .distinctBy { "${it.type.name}_${it.allocatedId}" }
@@ -115,17 +143,90 @@ class BaglaViewModel(
 
     private fun persistIdRegistryState() {
         localFamilyStore.saveIdRegistryStateJson(idRegistryEngine.exportStateJson())
+        _currentYearMemberCounter.value = idRegistryEngine.getYearlyMemberCounter(BaglaIdSystem.currentYear())
         refreshMergedIdHistory()
+    }
+
+    private suspend fun syncRemoteIdAuditInternal() {
+        idFirestoreService.fetchIdHistoryAndAuditDirect(scopePath = currentScope().rootPath()).onSuccess { audit ->
+            idRegistryEngine.syncRemoteMemberCounter(
+                year = audit.currentYear,
+                lastSerial = audit.currentYearLastSerial,
+                resetEpoch = audit.currentYearResetEpoch
+            )
+            persistIdRegistryState()
+            if (audit.history.isNotEmpty()) {
+                _remoteIdHistory.value = audit.history
+                refreshMergedIdHistory()
+            }
+        }
     }
 
     fun refreshRemoteIdAuditIfAdmin() {
         if (!isAdmin.value) return
         viewModelScope.launch {
-            idFirestoreService.fetchIdHistoryAndAuditDirect(scopePath = currentScope().rootPath()).onSuccess { audit ->
-                if (audit.history.isNotEmpty()) {
-                    _remoteIdHistory.value = audit.history
-                    refreshMergedIdHistory()
+            syncRemoteIdAuditInternal()
+        }
+    }
+
+    /**
+     * Admin-only Spark-Plan reset of the yearly Member ID sequence counter (`members_YYYY`) to `0`
+     * so the very next newly added member (via "નવો સભ્ય" or "AI Agent") receives `0001`,
+     * while all existing members and their IDs remain completely untouched.
+     */
+    fun resetMemberIdCounter(
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        if (!isAdmin.value) {
+            val msg = if (isGu) {
+                "Member ID નંબરિંગ રીસેટ કરવાની પરવાનગી માત્ર એડમિન માટે છે."
+            } else {
+                "Only family admins can reset the Member ID numbering counter."
+            }
+            _statusBanner.value = msg
+            onComplete(false, msg)
+            return
+        }
+        if (_isResettingMemberIdCounter.value) return
+
+        viewModelScope.launch {
+            _isResettingMemberIdCounter.value = true
+            try {
+                val scope = currentScope()
+                val year = BaglaIdSystem.currentYear()
+                val result = idFirestoreService.resetMemberIdCounterAtomic(
+                    registrationYear = year,
+                    scopePath = scope.rootPath()
+                )
+                result.onSuccess { resetResult ->
+                    idRegistryEngine.resetMemberCounter(
+                        year = year,
+                        newEpoch = resetResult.resetEpoch
+                    )
+                    persistIdRegistryState()
+                    syncService.clearWriteError()
+                    familyRepository.recordActivityLog(
+                        scope = scope,
+                        action = "MEMBER_ID_COUNTER_RESET",
+                        summary = "Member ID counter for $year reset from #${String.format(java.util.Locale.US, "%04d", resetResult.previousSerial)} to 0000 (Next: 0001)",
+                        actorName = currentUserName,
+                        actorRole = currentUserRole.value.name
+                    )
+                    val successMsg = if (isGu) {
+                        "✅ Member ID નંબરિંગ રીસેટ થઈ ગયું! હવે નવો સભ્ય 0001 થી શરૂ થશે."
+                    } else {
+                        "✅ Member ID counter reset! The next new member will start from 0001."
+                    }
+                    _statusBanner.value = successMsg
+                    onComplete(true, successMsg)
+                }.onFailure { err ->
+                    handleWriteFailure(err, "Reset Member ID Counter")
+                    val errMsg = formatFirestoreError(err)
+                    onComplete(false, errMsg)
                 }
+            } finally {
+                _isResettingMemberIdCounter.value = false
             }
         }
     }
@@ -218,15 +319,13 @@ class BaglaViewModel(
             val prevFamilyId = membershipResult.getOrDefault("")
 
             val adminStatus = isBootAdmin || releaseRepository.checkIsAdmin(currentUserId)
-            if (adminStatus) {
-                viewModelScope.launch {
-                    idFirestoreService.fetchIdHistoryAndAuditDirect(scopePath = currentScope().rootPath()).onSuccess { audit ->
-                        if (audit.history.isNotEmpty()) {
-                            _remoteIdHistory.value = audit.history
-                            refreshMergedIdHistory()
-                        }
-                    }
-                }
+            val isApprovedNow = adminStatus || isCurrentUserApproved.value
+            if (!isApprovedNow) {
+                // Pending new user: wait until an Admin approves their members_access doc before migrating or polling
+                return@launch
+            }
+            viewModelScope.launch {
+                syncRemoteIdAuditInternal()
             }
             _isMigrationRunning.value = true
             familySpaceRepository.autoMigrateAllDataToGlobal(
@@ -509,7 +608,7 @@ class BaglaViewModel(
                         ?: baseCandidate.fatherName.takeIf { it.any { c -> c in 'A'..'Z' || c in 'a'..'z' } }.orEmpty()
                     val fatherGu = linkedFather?.gujaratiName?.takeIf { it.isNotBlank() }
                         ?: baseCandidate.fatherName
-                    val remoteCode = idFirestoreService.allocateMemberIdAtomic(
+                    val remoteAllocation = idFirestoreService.allocateMemberIdAtomic(
                         requestId = requestId,
                         memberDocId = baseCandidate.id,
                         fullName = baseCandidate.fullName,
@@ -521,7 +620,11 @@ class BaglaViewModel(
                         existingMembers = currentList,
                         registrationYear = BaglaIdSystem.currentYear(),
                         scopePath = scope.rootPath()
-                    ).getOrNull()
+                    )
+                    remoteAllocation.onFailure { err ->
+                        android.util.Log.w("BaglaViewModel", "Firestore atomic Member ID allocation fallback to local: ${err.message}")
+                    }
+                    val remoteCode = remoteAllocation.getOrNull()
 
                     if (!remoteCode.isNullOrBlank() && BaglaIdSystem.isValidMemberId(remoteCode)) {
                         idRegistryEngine.recordExternalMemberAllocation(
@@ -571,23 +674,40 @@ class BaglaViewModel(
                     } else null
                 }
 
+                val isPendingRegistration = !isCurrentUserApproved.value && member.id.isBlank()
+                val memberToSave = if (isPendingRegistration) {
+                    normalizedMember.copy(
+                        approvalStatus = "PENDING",
+                        memberRole = "FAMILY_MEMBER"
+                    )
+                } else normalizedMember
+
                 val result = familyRepository.saveMemberWithLineageBatch(
                     scope = scope,
-                    member = normalizedMember,
-                    lineageUpdates = lineageUpdates,
-                    canModifyPrivilegedFields = isAdmin.value || !scope.isSharedFamily,
+                    member = memberToSave,
+                    lineageUpdates = if (isPendingRegistration) emptyList() else lineageUpdates,
+                    canModifyPrivilegedFields = isAdmin.value || !scope.isSharedFamily || isPendingRegistration,
                     activityAction = if (member.id.isBlank()) "MEMBER_ADDED" else "MEMBER_UPDATED",
-                    activitySummary = "${normalizedMember.displayName(_language.value)} [${normalizedMember.memberCode}] (${normalizedMember.branchName}, પેઢી ${normalizedMember.generation})",
+                    activitySummary = "${memberToSave.displayName(_language.value)} [${memberToSave.memberCode}] (${memberToSave.branchName}, પેઢી ${memberToSave.generation})",
                     actorName = currentUserName,
-                    actorRole = currentUserRole.value.name
+                    actorRole = currentUserRole.value.name,
+                    isPendingInitialRegistration = isPendingRegistration
                 )
                 result.onSuccess {
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
-                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "સભ્ય લાઇવ સેવ થયા • Member ID: ${normalizedMember.memberCode}"
+                    _statusBanner.value = if (isPendingRegistration) {
+                        if (_language.value == AppLanguage.GUJARATI) {
+                            "✅ તમારી પ્રાથમિક નોંધણી એડમિન મંજૂરી માટે મોકલાઈ ગઈ છે • Member ID: ${memberToSave.memberCode}"
+                        } else {
+                            "✅ Your initial registration profile has been submitted for Admin approval • Member ID: ${memberToSave.memberCode}"
+                        }
                     } else {
-                        "Member synced live • Member ID: ${normalizedMember.memberCode}"
+                        if (_language.value == AppLanguage.GUJARATI) {
+                            "સભ્ય લાઇવ સેવ થયા • Member ID: ${memberToSave.memberCode}"
+                        } else {
+                            "Member synced live • Member ID: ${memberToSave.memberCode}"
+                        }
                     }
                     onSuccess()
                 }.onFailure { err ->

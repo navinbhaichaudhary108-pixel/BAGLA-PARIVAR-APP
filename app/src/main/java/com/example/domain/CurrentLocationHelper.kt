@@ -14,9 +14,28 @@ import java.util.Locale
 import kotlin.coroutines.resume
 
 sealed class CurrentLocationResult {
-    data class Success(val displayAddress: String, val latitude: Double, val longitude: Double) : CurrentLocationResult()
+    data class Success(
+        val displayAddress: String,
+        val latitude: Double,
+        val longitude: Double,
+        val taluka: String = "",
+        val district: String = "",
+        val state: String = "",
+        val country: String = "",
+        val pinCode: String = ""
+    ) : CurrentLocationResult()
+
     data class Error(val gujaratiMessage: String, val englishMessage: String) : CurrentLocationResult()
 }
+
+private data class ReverseGeocodedAddress(
+    val displayAddress: String,
+    val taluka: String = "",
+    val district: String = "",
+    val state: String = "",
+    val country: String = "",
+    val pinCode: String = ""
+)
 
 /**
  * Real Android LocationManager + Geocoder helper to fetch the user's current GPS/Network
@@ -81,18 +100,24 @@ object CurrentLocationHelper {
                 englishMessage = "Could not acquire GPS fix yet. Please try again outdoors or type/pick from Map."
             )
 
-        val addressLabel = reverseGeocode(context, resolved.latitude, resolved.longitude)
+        val geocoded = reverseGeocode(context, resolved.latitude, resolved.longitude)
+        val addressLabel = geocoded?.displayAddress
             ?: String.format(Locale.US, "%.5f, %.5f", resolved.latitude, resolved.longitude)
 
         CurrentLocationResult.Success(
             displayAddress = addressLabel,
             latitude = resolved.latitude,
-            longitude = resolved.longitude
+            longitude = resolved.longitude,
+            taluka = geocoded?.taluka.orEmpty(),
+            district = geocoded?.district.orEmpty(),
+            state = geocoded?.state.orEmpty(),
+            country = geocoded?.country.orEmpty(),
+            pinCode = geocoded?.pinCode.orEmpty()
         )
     }
 
     @Suppress("DEPRECATION")
-    private fun reverseGeocode(context: Context, lat: Double, lng: Double): String? {
+    private fun reverseGeocode(context: Context, lat: Double, lng: Double): ReverseGeocodedAddress? {
         if (!Geocoder.isPresent()) return null
         return runCatching {
             val geocoder = Geocoder(context, Locale.getDefault())
@@ -104,7 +129,16 @@ object CurrentLocationHelper {
                 addr.subAdminArea?.takeIf { it.isNotBlank() && it != addr.locality },
                 addr.adminArea?.takeIf { it.isNotBlank() }
             ).distinct()
-            if (parts.isNotEmpty()) parts.joinToString(", ") else addr.getAddressLine(0)
+            val label = if (parts.isNotEmpty()) parts.joinToString(", ") else addr.getAddressLine(0).orEmpty()
+            if (label.isBlank()) return null
+            ReverseGeocodedAddress(
+                displayAddress = label,
+                taluka = addr.locality?.trim().orEmpty().ifBlank { addr.subLocality?.trim().orEmpty() },
+                district = addr.subAdminArea?.trim().orEmpty(),
+                state = addr.adminArea?.trim().orEmpty(),
+                country = addr.countryName?.trim().orEmpty(),
+                pinCode = addr.postalCode?.filter { it.isDigit() }?.take(6).orEmpty()
+            )
         }.getOrNull()
     }
 }

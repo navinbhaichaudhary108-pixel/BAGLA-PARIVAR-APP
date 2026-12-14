@@ -99,13 +99,16 @@ class EcosystemRepository(
                             } else {
                                 BusinessLocationHelper.parseCoordinatesFromInput(raw.mapsUrl)
                             }
-                            val parsedOwnerUid = raw.createdByUserId.ifBlank {
-                                BusinessLocationHelper.extractOwnerUidFromWebsite(raw.website)
+                            val parsedOwnerUid = raw.createdBy.ifBlank {
+                                raw.createdByUserId.ifBlank {
+                                    BusinessLocationHelper.extractOwnerUidFromWebsite(raw.website)
+                                }
                             }
                             raw.copy(
                                 lat = parsedCoords?.first ?: raw.lat,
                                 lng = parsedCoords?.second ?: raw.lng,
-                                createdByUserId = parsedOwnerUid
+                                createdByUserId = parsedOwnerUid,
+                                createdBy = raw.createdBy.ifBlank { parsedOwnerUid }
                             )
                         }
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
@@ -165,10 +168,16 @@ class EcosystemRepository(
         val col = scope.rootDoc(db).collection("businesses")
         val doc = if (isEdit) col.document(business.id) else col.document()
         return try {
-            requireAuthorizedForScope(scope)
+            val uid = requireAuthorizedForScope(scope)
             runCatching { db.enableNetwork() }
-            val fields = buildBusinessFields(business, includeRatingInit = !isEdit)
-            val createPayload = fields + ("createdAt" to FieldValue.serverTimestamp())
+            val effectiveBusiness = if (!isEdit && business.createdByUserId.isBlank()) {
+                business.copy(createdByUserId = uid)
+            } else business
+            val fields = buildBusinessFields(effectiveBusiness, includeRatingInit = !isEdit)
+            val createPayload = fields + mapOf(
+                "createdBy" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
             try {
                 if (isEdit) {
                     doc.update(fields).await()
@@ -341,10 +350,13 @@ class EcosystemRepository(
         val col = scope.rootDoc(db).collection("bulletins")
         val doc = if (isEdit) col.document(record.id) else col.document()
         return try {
-            requireAuthorizedForScope(scope)
+            val uid = requireAuthorizedForScope(scope)
             runCatching { db.enableNetwork() }
             val fields = buildCommunityRecordFields(record)
-            val createPayload = fields + ("createdAt" to FieldValue.serverTimestamp())
+            val createPayload = fields + mapOf(
+                "createdBy" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
             try {
                 if (isEdit) {
                     doc.update(fields).await()

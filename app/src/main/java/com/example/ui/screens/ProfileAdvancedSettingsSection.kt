@@ -258,7 +258,10 @@ fun ProfileAdvancedSettingsContent(
     onTriggerGlobalSyncCheck: () -> Unit,
     forceSyncResult: ForceSyncResult?,
     onDismissForceSyncResult: () -> Unit,
-    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList(),
+    currentYearMemberCounter: Int = 0,
+    isResettingMemberIdCounter: Boolean = false,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -345,6 +348,34 @@ fun ProfileAdvancedSettingsContent(
             }
         }
 
+        // 2b. Local Device Mode Member ID Counter Reset Card (Admins in Cloud mode see it in Admin ID System card below)
+        if (isLocalMode && !isAdmin) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (isGu) "Member ID નંબરિંગ કંટ્રોલ" else "Member ID Numbering Control",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    MemberIdCounterResetSection(
+                        currentYearMemberCounter = currentYearMemberCounter,
+                        isResetting = isResettingMemberIdCounter,
+                        language = language,
+                        onResetMemberIdCounter = onResetMemberIdCounter
+                    )
+                }
+            }
+        }
+
         // 3. Official Published Release (if present in Firestore)
         updateResult.latestRelease?.let { latestPublished ->
             OfficialPublishedReleaseCard(
@@ -390,7 +421,10 @@ fun ProfileAdvancedSettingsContent(
                 onOpenFamilyProfiles = onOpenFamilyProfiles,
                 onApproveMember = onApproveMember,
                 onExportJsonBackup = onExportJsonBackup,
-                idGenerationHistory = idGenerationHistory
+                idGenerationHistory = idGenerationHistory,
+                currentYearMemberCounter = currentYearMemberCounter,
+                isResettingMemberIdCounter = isResettingMemberIdCounter,
+                onResetMemberIdCounter = onResetMemberIdCounter
             )
 
             // Admin APK Release Manager
@@ -733,7 +767,7 @@ internal fun GeminiApiKeySettingsCard(
         GeminiApiKeySource.NOT_CONFIGURED -> MaterialTheme.colorScheme.error
     }
     val statusText = when (activeSource) {
-        GeminiApiKeySource.IN_APP_SETTINGS -> if (isGu) "એક્ટિવ • એપ સેટિંગ્સ કી" else "Active • Saved in App Settings"
+        GeminiApiKeySource.IN_APP_SETTINGS -> if (isGu) "એક્ટિવ • એનક્રિપ્ટેડ Keystore સ્ટોરેજ" else "Active • Encrypted in Android Keystore"
         GeminiApiKeySource.BUILD_CONFIG_SECRET -> if (isGu) "એક્ટિવ • APK બિલ્ડ સિક્રેટમાંથી" else "Active • Auto-loaded from Build Secret"
         GeminiApiKeySource.NOT_CONFIGURED -> if (isGu) "API Key સેટ નથી — નીચે પેસ્ટ કરો" else "API Key Not Set — Paste below"
     }
@@ -822,7 +856,7 @@ internal fun GeminiApiKeySettingsCard(
                             store.saveGeminiApiKey(cleaned)
                             savedKey = cleaned
                             inputKey = cleaned
-                            feedbackMessage = if (isGu) "API Key સુરક્ષિત સેવ થઈ ગઈ." else "API Key saved locally."
+                            feedbackMessage = if (isGu) "API Key સુરક્ષિત રીતે એનક્રિપ્ટ થઈને સેવ થઈ ગઈ." else "API Key encrypted & saved securely."
                         }
                     },
                     modifier = Modifier.weight(1f).testTag("save_gemini_api_key_btn"),

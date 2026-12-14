@@ -141,6 +141,50 @@ class FamilySpaceRepository(
         )
     }
 
+    fun observeMyFamilyAccess(
+        familyId: String = GLOBAL_FAMILY_ID,
+        userId: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<FamilyAccessMember?> = flow {
+        val path = "families/$familyId/members_access/$userId"
+        emitAll(
+            db.collection("families").document(familyId)
+                .collection("members_access").document(userId)
+                .snapshots(MetadataChanges.EXCLUDE)
+                .map { snap ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "my_family_access",
+                            isFromCache = snap.metadata.isFromCache,
+                            hasPendingWrites = snap.metadata.hasPendingWrites()
+                        )
+                    )
+                    if (snap.exists()) {
+                        snap.toObject(FamilyAccessMember::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val ex = firestoreError ?: (error as? Exception)
+                    if (ex != null && auth.currentUser?.uid == userId) {
+                        onMetadata(
+                            StreamSyncMeta(
+                                streamKey = "my_family_access",
+                                isFromCache = true,
+                                hasPendingWrites = false,
+                                errorMessage = formatFirestoreError(ex)
+                            )
+                        )
+                        handleFirestoreError(ex, OperationType.GET, path)
+                    }
+                    emit(null)
+                }
+        )
+    }
+
     /**
      * Ensures `families/bagla_parivar_global` exists, registers the signed-in Google account in
      * `members_access/{uid}` without invite codes, and returns any previous `activeFamilyId`.
@@ -184,6 +228,7 @@ class FamilySpaceRepository(
             val safeName = displayName.trim().ifBlank { "Bagla Member" }.take(100)
             val safeEmail = email?.trim()?.take(160).orEmpty()
             val desiredRole = if (isBootstrappedAdmin) "SUPER_ADMIN" else "FAMILY_MEMBER"
+            val initialStatus = if (isBootstrappedAdmin) "APPROVED" else "PENDING"
 
             if (!accessSnap.exists()) {
                 accessDocRef.set(
@@ -192,17 +237,19 @@ class FamilySpaceRepository(
                         "displayName" to safeName,
                         "email" to safeEmail,
                         "role" to desiredRole,
-                        "status" to "APPROVED",
+                        "status" to initialStatus,
+                        "isApproved" to isBootstrappedAdmin,
                         "joinCode" to "GLOBAL",
                         "joinedAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-            } else if (isBootstrappedAdmin && accessSnap.getString("role") != "SUPER_ADMIN") {
+            } else if (isBootstrappedAdmin && (accessSnap.getString("role") != "SUPER_ADMIN" || accessSnap.getString("status") != "APPROVED")) {
                 accessDocRef.update(
                     mapOf(
                         "role" to "SUPER_ADMIN",
                         "status" to "APPROVED",
+                        "isApproved" to true,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -260,6 +307,7 @@ class FamilySpaceRepository(
             val fields = mapOf(
                 "role" to newRole,
                 "status" to newStatus,
+                "isApproved" to newStatus.equals("APPROVED", ignoreCase = true),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             try {
@@ -334,7 +382,10 @@ class FamilySpaceRepository(
                     val payload = familyRepository.buildMemberMutableFields(
                         member = safeMember,
                         allowPrivilegedFields = true
-                    ) + ("createdAt" to FieldValue.serverTimestamp())
+                    ) + mapOf(
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                     globalMembersCol.document(docId).set(payload).await()
                     existingGlobalIds += docId
                     pushedMembers++
@@ -437,7 +488,10 @@ class FamilySpaceRepository(
                     val payload = familyRepository.buildMemberMutableFields(
                         member = safeMember,
                         allowPrivilegedFields = true
-                    ) + ("createdAt" to FieldValue.serverTimestamp())
+                    ) + mapOf(
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                     rest.patchDocument("$membersPath/$docId", payload, mergeFields = false)
                     existingGlobalIds += docId
                     pushedMembers++
@@ -454,8 +508,10 @@ class FamilySpaceRepository(
                     if (event.title.isBlank() || event.eventDate.length < 4) continue
                     val docId = sanitizeDocId(event.id, "evt")
                     if (docId !in existingEventIds) {
-                        val payload = familyRepository.buildFamilyEventFields(event) +
-                            ("createdAt" to FieldValue.serverTimestamp())
+                        val payload = familyRepository.buildFamilyEventFields(event) + mapOf(
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                         runCatching {
                             rest.patchDocument("families/$GLOBAL_FAMILY_ID/events/$docId", payload, mergeFields = false)
                             existingEventIds += docId
@@ -472,8 +528,10 @@ class FamilySpaceRepository(
                     if (biz.businessName.isBlank()) continue
                     val docId = sanitizeDocId(biz.id, "biz")
                     if (docId !in existingBizIds) {
-                        val payload = ecosystemRepository.buildBusinessFields(biz) +
-                            ("createdAt" to FieldValue.serverTimestamp())
+                        val payload = ecosystemRepository.buildBusinessFields(biz) + mapOf(
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                         runCatching {
                             rest.patchDocument("families/$GLOBAL_FAMILY_ID/businesses/$docId", payload, mergeFields = false)
                             existingBizIds += docId
@@ -488,8 +546,10 @@ class FamilySpaceRepository(
                     if (rec.title.isBlank() && rec.gujaratiTitle.isBlank()) continue
                     val docId = sanitizeDocId(rec.id, "bul")
                     if (docId !in existingBulIds) {
-                        val payload = ecosystemRepository.buildCommunityRecordFields(rec) +
-                            ("createdAt" to FieldValue.serverTimestamp())
+                        val payload = ecosystemRepository.buildCommunityRecordFields(rec) + mapOf(
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                         runCatching {
                             rest.patchDocument("families/$GLOBAL_FAMILY_ID/bulletins/$docId", payload, mergeFields = false)
                             existingBulIds += docId
@@ -767,8 +827,10 @@ class FamilySpaceRepository(
                 val docId = sanitizeDocId(m.id, "loc_mem")
                 if (docId !in existingMembers && (m.fullName.isNotBlank() || m.gujaratiName.isNotBlank())) {
                     val safeMember = m.copy(memberRole = "FAMILY_MEMBER")
-                    val payload = familyRepository.buildMemberMutableFields(safeMember, allowPrivilegedFields = true) +
-                        ("createdAt" to FieldValue.serverTimestamp())
+                    val payload = familyRepository.buildMemberMutableFields(safeMember, allowPrivilegedFields = true) + mapOf(
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                     operations += targetRoot.collection("members").document(docId) to payload
                     copiedMembers++
                 }
@@ -785,8 +847,10 @@ class FamilySpaceRepository(
             events.forEach { ev ->
                 val docId = sanitizeDocId(ev.id, "loc_evt")
                 if (docId !in existingEvents && ev.title.isNotBlank() && ev.eventDate.trim().length >= 4) {
-                    val payload = familyRepository.buildFamilyEventFields(ev) +
-                        ("createdAt" to FieldValue.serverTimestamp())
+                    val payload = familyRepository.buildFamilyEventFields(ev) + mapOf(
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                     operations += targetRoot.collection("events").document(docId) to payload
                     copiedEvents++
                 }
@@ -796,7 +860,7 @@ class FamilySpaceRepository(
                     val docId = sanitizeDocId(g.id, "loc_gal")
                     if (docId !in existingGallery) {
                         operations += targetRoot.collection("gallery_items").document(docId) to
-                            familyRepository.buildGalleryItemPayload(g)
+                            (familyRepository.buildGalleryItemPayload(g) + ("createdBy" to uid))
                         copiedGallery++
                     }
                 }
@@ -805,8 +869,10 @@ class FamilySpaceRepository(
                 if (b.businessName.isNotBlank()) {
                     val docId = sanitizeDocId(b.id, "loc_biz")
                     if (docId !in existingBiz) {
-                        val payload = ecosystemRepository.buildBusinessFields(b) +
-                            ("createdAt" to FieldValue.serverTimestamp())
+                        val payload = ecosystemRepository.buildBusinessFields(b) + mapOf(
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                         operations += targetRoot.collection("businesses").document(docId) to payload
                         copiedBiz++
                     }
@@ -816,8 +882,10 @@ class FamilySpaceRepository(
                 if (c.title.isNotBlank() || c.gujaratiTitle.isNotBlank()) {
                     val docId = sanitizeDocId(c.id, "loc_com")
                     if (docId !in existingCom) {
-                        val payload = ecosystemRepository.buildCommunityRecordFields(c) +
-                            ("createdAt" to FieldValue.serverTimestamp())
+                        val payload = ecosystemRepository.buildCommunityRecordFields(c) + mapOf(
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
                         operations += targetRoot.collection("bulletins").document(docId) to payload
                         copiedCom++
                     }

@@ -1435,7 +1435,85 @@ class BaglaDomainUnitTest {
         assertTrue(todayGu.contains(" સુદ ") || todayGu.contains(" વદ "))
         assertTrue(todayEn.contains("• V.S. "))
     }
+
+    @Test
+    fun memberIdCounterReset_restartsFreshFrom0001AndPreventsDuplicates() {
+        val engine = com.example.domain.BaglaIdRegistryEngine()
+
+        // 1. Allocate 3 initial members and 1 family
+        val f1 = engine.allocateFamilyId(
+            familyDocId = "fp_1",
+            familyName = "Bagla Main",
+            requestId = "fam_req_1"
+        )
+        assertEquals("BF-0001", f1)
+
+        val m1 = FamilyMember(id = "m1", fullName = "Navin Kana Patel")
+        val m2 = FamilyMember(id = "m2", fullName = "Ramesh Kana Chaudhary")
+        val m3 = FamilyMember(id = "m3", fullName = "Mahesh Bhai Solanki")
+
+        val a1 = engine.allocateMemberId(m1, emptyList(), registrationYear = 2026, requestId = "r1")
+        val a2 = engine.allocateMemberId(m2, listOf(m1.copy(memberCode = a1)), registrationYear = 2026, requestId = "r2")
+        val a3 = engine.allocateMemberId(m3, listOf(m1.copy(memberCode = a1), m2.copy(memberCode = a2)), registrationYear = 2026, requestId = "r3")
+        assertEquals("BPM-26-NKP-0001", a1)
+        assertEquals("BPM-26-RKC-0002", a2)
+        assertEquals("BPM-26-MBS-0003", a3)
+        assertEquals(3, engine.getYearlyMemberCounter(2026))
+
+        // 2. Admin resets Member ID counter to 0 (epoch 0 -> 1)
+        val newEpoch = engine.resetMemberCounter(2026)
+        assertEquals(1, newEpoch)
+        assertEquals(0, engine.getYearlyMemberCounter(2026))
+        assertEquals(1, engine.getMemberResetEpoch(2026))
+
+        // 3. Re-seeding with existing pre-reset members MUST NOT bump counter back up to 3
+        val existingAfterReset = listOf(
+            m1.copy(memberCode = a1),
+            m2.copy(memberCode = a2),
+            m3.copy(memberCode = a3)
+        )
+        engine.seedFromExisting(families = emptyList(), members = existingAfterReset)
+        assertEquals(0, engine.getYearlyMemberCounter(2026))
+
+        // 4. Newly added member with different initials starts fresh at 0001 -> 0002 -> 0003
+        val fresh1 = FamilyMember(id = "fresh_1", fullName = "Kiran Dev Chaudhary")
+        val fresh1Id = engine.allocateMemberId(fresh1, existingAfterReset, registrationYear = 2026, requestId = "fresh_r1")
+        assertEquals("BPM-26-KDC-0001", fresh1Id)
+        assertEquals(1, engine.getYearlyMemberCounter(2026))
+
+        // 5. If exact active Member ID collides (RKC-0002 already exists on active m2), skip collision automatically -> 0003!
+        val collidingMember = FamilyMember(id = "fresh_2", fullName = "Rajesh Kumar Chaudhary")
+        val allWithFresh1 = existingAfterReset + fresh1.copy(memberCode = fresh1Id)
+        val fresh2Id = engine.allocateMemberId(collidingMember, allWithFresh1, registrationYear = 2026, requestId = "fresh_r2")
+        assertEquals("BPM-26-RKC-0003", fresh2Id)
+        assertEquals(3, engine.getYearlyMemberCounter(2026))
+
+        // 6. Remote Firestore counter sync aligns another device/session to the same epoch and counter
+        val syncedEngine = com.example.domain.BaglaIdRegistryEngine()
+        syncedEngine.seedFromExisting(families = emptyList(), members = existingAfterReset)
+        assertEquals(3, syncedEngine.getYearlyMemberCounter(2026))
+        syncedEngine.syncRemoteMemberCounter(year = 2026, lastSerial = 0, resetEpoch = 1)
+        assertEquals(1, syncedEngine.getMemberResetEpoch(2026))
+        assertEquals(0, syncedEngine.getYearlyMemberCounter(2026))
+        val syncedFresh = syncedEngine.allocateMemberId(
+            FamilyMember(id = "synced_1", fullName = "Devendra Patel"),
+            existingAfterReset,
+            registrationYear = 2026,
+            requestId = "synced_r1"
+        )
+        assertTrue(syncedFresh.endsWith("-0001"))
+        assertEquals(1, syncedEngine.getYearlyMemberCounter(2026))
+
+        // 7. Family ID sequence remains strictly unaffected by Member ID counter reset
+        val f2 = engine.allocateFamilyId(
+            familyDocId = "fp_2",
+            familyName = "Bagla Sub Branch",
+            requestId = "fam_req_2"
+        )
+        assertEquals("BF-0002", f2)
+    }
 }
+
 
 
 

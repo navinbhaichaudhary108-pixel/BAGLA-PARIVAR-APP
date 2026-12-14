@@ -952,12 +952,12 @@ test("Hardened Shared Family Rules: deactivated invite code blocked, regular ADM
   );
 });
 
-test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts sync members/events/businesses/bulletins/releases live without invite codes; unauthenticated denied", async () => {
+test("Global Bagla Parivar Shared Database: Admin Approval gate, safe pending registration, Owner/Admin-only deletes, createdBy immutability & unauthenticated denial", async () => {
   const globalId = "bagla_parivar_global";
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const adminDb = testEnv.authenticatedContext("admin_navin", {
-    email: "navinbhaichaudhary108@gmail.com",
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
     email_verified: true,
   }).firestore();
   const anonDb = testEnv.unauthenticatedContext().firestore();
@@ -968,45 +968,166 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
   await assertFails(anonDb.collection("families").doc(globalId).collection("events").get());
   await assertFails(anonDb.collection("families").doc(globalId).collection("businesses").get());
   await assertFails(anonDb.collection("families").doc(globalId).collection("bulletins").get());
+  await assertFails(anonDb.collection("families").doc(globalId).collection("gallery_items").get());
   await assertFails(anonDb.collection("families").doc(globalId).collection("releases").where("releaseStatus", "==", "PUBLISHED").get());
 
-  // 2. Alice auto-creates global space doc & registers herself in members_access without an invite code
+  // 2. Global space doc creation + Bootstrapped Admin auto-approves as SUPER_ADMIN
   await assertSucceeds(
-    aliceDb.collection("families").doc(globalId).set({
+    adminDb.collection("families").doc(globalId).set({
       familyName: "Global Bagla Parivar",
       gujaratiFamilyName: "ગ્લોબલ બગલા પરિવાર",
       joinCode: "GLOBAL",
-      createdBy: ALICE_UID,
+      createdBy: ADMIN_UID,
       village: "",
       createdAt: created,
       updatedAt: created,
     })
   );
   await assertSucceeds(
+    adminDb.collection("families").doc(globalId).collection("members_access").doc(ADMIN_UID).set({
+      uid: ADMIN_UID,
+      displayName: "Navin Admin",
+      email: ADMIN_EMAIL,
+      role: "SUPER_ADMIN",
+      status: "APPROVED",
+      isApproved: true,
+      joinCode: "GLOBAL",
+      joinedAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 3. New non-admin user Alice CANNOT self-approve or self-promote to ADMIN/SUPER_ADMIN
+  await assertFails(
     aliceDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
       uid: ALICE_UID,
       displayName: "Alice Bagla",
       email: "alice@example.com",
       role: "FAMILY_MEMBER",
       status: "APPROVED",
+      isApproved: true,
       joinCode: "GLOBAL",
       joinedAt: created,
       updatedAt: created,
     })
   );
-  // Alice cannot self-promote to SUPER_ADMIN
   await assertFails(
-    aliceDb.collection("families").doc(globalId).collection("members_access").doc("fake_self").set({
-      uid: "fake_self",
-      displayName: "Fake",
+    aliceDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Bagla",
+      email: "alice@example.com",
       role: "SUPER_ADMIN",
       status: "APPROVED",
+      isApproved: true,
+      joinCode: "GLOBAL",
       joinedAt: created,
       updatedAt: created,
     })
   );
 
-  // 3. Alice adds a member, event, business, and bulletin to families/bagla_parivar_global/*
+  // Alice CAN register as PENDING (isApproved: false)
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Bagla",
+      email: "alice@example.com",
+      role: "FAMILY_MEMBER",
+      status: "PENDING",
+      isApproved: false,
+      joinCode: "GLOBAL",
+      joinedAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 4. While PENDING, Alice CANNOT list global collections or write events/businesses,
+  //    but CAN submit her initial PENDING registration profile with createdBy == ALICE_UID
+  await assertFails(aliceDb.collection("families").doc(globalId).collection("members").get());
+  await assertFails(aliceDb.collection("families").doc(globalId).collection("events").get());
+  await assertFails(aliceDb.collection("families").doc(globalId).collection("businesses").get());
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("events").doc("evt_pending").set({
+      title: "Unauthorized Event",
+      category: "GATHERING",
+      eventDate: "2026-11-15",
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Pending user cannot submit pre-APPROVED profile
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_alice_reg_bad").set({
+      fullName: "Alice Bagla",
+      branchName: "મુખ્ય શાખા",
+      generation: 3,
+      gender: "FEMALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Pending user CAN submit PENDING registration profile & read back their own doc
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_alice_reg").set({
+      fullName: "Alice Bagla",
+      branchName: "મુખ્ય શાખા",
+      generation: 3,
+      gender: "FEMALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "PENDING",
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_alice_reg").get()
+  );
+
+  // Alice cannot self-approve via members_access update
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).update({
+      status: "APPROVED",
+      isApproved: true,
+      updatedAt: pastTime(3000),
+    })
+  );
+
+  // 5. Verified Admin approves Alice and Bob -> unlocks full global access
+  await assertSucceeds(
+    adminDb.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).update({
+      status: "APPROVED",
+      isApproved: true,
+      updatedAt: pastTime(3000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob Bagla",
+      email: "bob@example.com",
+      role: "FAMILY_MEMBER",
+      status: "PENDING",
+      isApproved: false,
+      joinCode: "GLOBAL",
+      joinedAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("families").doc(globalId).collection("members_access").doc(BOB_UID).update({
+      status: "APPROVED",
+      isApproved: true,
+      updatedAt: pastTime(3000),
+    })
+  );
+
+  // 6. Approved Alice creates records stamped with createdBy: ALICE_UID
   await assertSucceeds(
     aliceDb.collection("families").doc(globalId).collection("members").doc("mem_1").set({
       fullName: "Rameshbhai Bagla",
@@ -1016,6 +1137,22 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
       bloodGroup: "O+",
       memberRole: "FAMILY_MEMBER",
       approvalStatus: "APPROVED",
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Forging another user's UID in createdBy MUST FAIL
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_forged").set({
+      fullName: "Forged Creator",
+      branchName: "મુખ્ય શાખા",
+      generation: 1,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      createdBy: BOB_UID,
       createdAt: created,
       updatedAt: created,
     })
@@ -1025,6 +1162,7 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
       title: "Snehmilan 2026",
       category: "GATHERING",
       eventDate: "2026-11-15",
+      createdBy: ALICE_UID,
       createdAt: created,
       updatedAt: created,
     })
@@ -1033,6 +1171,7 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
     aliceDb.collection("families").doc(globalId).collection("businesses").doc("biz_1").set({
       businessName: "Bagla Agro",
       category: "Farming",
+      createdBy: ALICE_UID,
       createdAt: created,
       updatedAt: created,
     })
@@ -1042,16 +1181,28 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
       moduleType: "HERITAGE_STORY",
       title: "Parivar Itihas",
       status: "ACTIVE",
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("gallery_items").doc("gal_1").set({
+      title: "Parivar Photo",
+      albumName: "Snehmilan",
+      photoUri: "content://media/picker/0/101",
+      createdBy: ALICE_UID,
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // 4. Brand-new Gmail user Bob (with NO invite code and NO members_access doc yet!) immediately sees and edits/deletes global data
+  // 7. Approved Bob reads & collaborates on updates, CANNOT tamper createdBy, and CANNOT delete Alice's records!
   await assertSucceeds(bobDb.collection("families").doc(globalId).collection("members").get());
   await assertSucceeds(bobDb.collection("families").doc(globalId).collection("events").get());
   await assertSucceeds(bobDb.collection("families").doc(globalId).collection("businesses").get());
   await assertSucceeds(bobDb.collection("families").doc(globalId).collection("bulletins").get());
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("gallery_items").get());
 
   await assertSucceeds(
     bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").update({
@@ -1059,14 +1210,29 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
       updatedAt: pastTime(2000),
     })
   );
-  await assertSucceeds(
-    bobDb.collection("families").doc(globalId).collection("events").doc("evt_1").delete()
-  );
-  await assertSucceeds(
-    bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").delete()
+  // Tampering with createdBy on update MUST FAIL
+  await assertFails(
+    bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").update({
+      createdBy: BOB_UID,
+      updatedAt: pastTime(1500),
+    })
   );
 
-  // 5. Releases under families/bagla_parivar_global/releases: only admin can publish; any signed-in member can read PUBLISHED
+  // Regular approved member Bob CANNOT delete Alice's records across any shared collection
+  await assertFails(bobDb.collection("families").doc(globalId).collection("members").doc("mem_1").delete());
+  await assertFails(bobDb.collection("families").doc(globalId).collection("events").doc("evt_1").delete());
+  await assertFails(bobDb.collection("families").doc(globalId).collection("businesses").doc("biz_1").delete());
+  await assertFails(bobDb.collection("families").doc(globalId).collection("bulletins").doc("bul_1").delete());
+  await assertFails(bobDb.collection("families").doc(globalId).collection("gallery_items").doc("gal_1").delete());
+
+  // 8. Creator (Alice) CAN delete her own records, and Admin CAN delete any record
+  await assertSucceeds(aliceDb.collection("families").doc(globalId).collection("events").doc("evt_1").delete());
+  await assertSucceeds(aliceDb.collection("families").doc(globalId).collection("gallery_items").doc("gal_1").delete());
+  await assertSucceeds(adminDb.collection("families").doc(globalId).collection("members").doc("mem_1").delete());
+  await assertSucceeds(adminDb.collection("families").doc(globalId).collection("businesses").doc("biz_1").delete());
+  await assertSucceeds(adminDb.collection("families").doc(globalId).collection("bulletins").doc("bul_1").delete());
+
+  // 9. Releases under families/bagla_parivar_global/releases: only admin can publish; signed-in member can read PUBLISHED
   const releasePayload = {
     versionName: "1.3.0",
     versionCode: 4,
@@ -1079,7 +1245,7 @@ test("Global Bagla Parivar Shared Database: any two signed-in Gmail accounts syn
     releaseStatus: "PUBLISHED",
     latestRelease: true,
     minimumSupportedVersionCode: 1,
-    createdBy: "admin_navin",
+    createdBy: ADMIN_UID,
     createdAt: created,
     updatedAt: created,
   };
@@ -1105,6 +1271,18 @@ test("BAGLA PARIVAR Family ID & Member ID System: immutable IDs, legacy preserva
     email_verified: true,
   }).firestore();
   const created = pastTime(5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      isApproved: true,
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
 
   await assertSucceeds(
     aliceDb.collection("families").doc(globalId).collection("family_profiles").doc("fp_0001").set({
@@ -1235,6 +1413,28 @@ test("FamilyBusiness: editable subtitle, experienceYears, category tag & dynamic
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = pastTime(8000);
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      isApproved: true,
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+    await db.collection("families").doc(globalId).collection("members_access").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      isApproved: true,
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
+
   const bizRef = aliceDb.collection("families").doc(globalId).collection("businesses").doc("biz_lic_1");
 
   // Create with all editable fields and initial dynamic rating map
@@ -1307,11 +1507,12 @@ test("3-Level FamilyProfile Hierarchy & Unlinked Village Branch Discovery: valid
   const globalId = "bagla_parivar_global";
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const admin = ctx.firestore();
-    await admin.collection("families").doc(globalId).collection("access").doc(ALICE_UID).set({
+    await admin.collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
       uid: ALICE_UID,
       displayName: "Alice",
       role: "ADMIN",
       status: "APPROVED",
+      isApproved: true,
       joinedAt: pastTime(60000),
       updatedAt: pastTime(60000),
     });
@@ -1649,6 +1850,184 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
   await assertFails(aliceDb.collection("id_counters").doc("families").set({ lastSerial: 1 }));
   await assertFails(aliceDb.collection("id_registry_member_serials").doc("2026_0001").set({ serial: 1 }));
 });
+
+test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only reset, epoch-scoped serial locks, and non-admin protection", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const created = pastTime(8000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      isApproved: true,
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
+
+  const aliceRoot = aliceDb.collection("families").doc(globalId);
+  const adminRoot = adminDb.collection("families").doc(globalId);
+
+  // 1. Admin can initialize a fresh members_2026 counter directly at 0 (resetEpoch: 1) when missing
+  await assertSucceeds(
+    adminRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 0,
+      lastGeneratedId: "",
+      resetEpoch: 1,
+      resetByUid: ADMIN_UID,
+      updatedAt: created,
+    })
+  );
+
+  // 2. Normal member increments counter 0 -> 14 while preserving resetEpoch: 1
+  await assertSucceeds(
+    aliceRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 14,
+      lastGeneratedId: "BPM-26-NKP-0014",
+      resetEpoch: 1,
+      updatedAt: pastTime(6000),
+    })
+  );
+
+  // 3. Normal member CANNOT reset counter to 0 or bump resetEpoch
+  await assertFails(
+    aliceRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 0,
+      lastGeneratedId: "",
+      resetEpoch: 2,
+      resetByUid: ALICE_UID,
+      updatedAt: pastTime(5000),
+    })
+  );
+
+  // 4. Even Admin CANNOT reset the families counter to 0
+  await assertSucceeds(
+    adminRoot.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 3,
+      lastGeneratedId: "BF-0003",
+      updatedAt: pastTime(5500),
+    })
+  );
+  await assertFails(
+    adminRoot.collection("id_counters").doc("families").set({
+      scope: "FAMILIES",
+      lastSerial: 0,
+      lastGeneratedId: "",
+      resetEpoch: 1,
+      resetByUid: ADMIN_UID,
+      updatedAt: pastTime(5000),
+    })
+  );
+
+  // 5. Seed a DELETED legacy member registry entry at resetEpoch 0 and verify un-delete without reset FAILS
+  await assertSucceeds(
+    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").set({
+      memberCode: "BPM-26-NKP-0001",
+      year: 2026,
+      initials: "NKP",
+      serial: 1,
+      memberDocId: "mem_old_1",
+      displayName: "Old Member",
+      status: "ACTIVE",
+      resetEpoch: 1,
+      createdByUid: ALICE_UID,
+      createdAt: pastTime(7000),
+      updatedAt: pastTime(7000),
+    })
+  );
+  await assertSucceeds(
+    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+      status: "DELETED",
+      deletedByUid: ALICE_UID,
+      updatedAt: pastTime(6500),
+    })
+  );
+  // Attempting to re-activate in the SAME epoch (without an Admin reset) MUST FAIL
+  await assertFails(
+    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+      status: "ACTIVE",
+      memberDocId: "mem_hijack",
+      displayName: "Hijack",
+      resetEpoch: 1,
+      updatedAt: pastTime(6000),
+    })
+  );
+
+  // 6. Admin performs atomic counter reset: 14 -> 0, resetEpoch 1 -> 2
+  await assertSucceeds(
+    adminRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 0,
+      lastGeneratedId: "",
+      resetEpoch: 2,
+      resetByUid: ADMIN_UID,
+      updatedAt: pastTime(4000),
+    })
+  );
+
+  // 7. Post-reset sequential allocation (0 -> 1 -> 2) with resetEpoch: 2 SUCCEEDS
+  await assertSucceeds(
+    aliceRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 1,
+      lastGeneratedId: "BPM-26-NKP-0001",
+      resetEpoch: 2,
+      updatedAt: pastTime(3000),
+    })
+  );
+  await assertSucceeds(
+    aliceRoot.collection("id_registry_member_serials").doc("2026_r2_0001").set({
+      year: 2026,
+      serial: 1,
+      memberCode: "BPM-26-NKP-0001",
+      resetEpoch: 2,
+      createdByUid: ALICE_UID,
+      createdAt: pastTime(3000),
+    })
+  );
+  // Epoch-scoped serial lock remains strictly immutable and non-deletable
+  await assertFails(
+    aliceRoot.collection("id_registry_member_serials").doc("2026_r2_0001").delete()
+  );
+  // Re-allocating a previously DELETED memberCode AFTER Admin reset (with matching resetEpoch: 2) SUCCEEDS
+  await assertSucceeds(
+    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+      status: "ACTIVE",
+      memberDocId: "mem_fresh_1",
+      displayName: "Fresh Member One",
+      resetEpoch: 2,
+      updatedAt: pastTime(3000),
+    })
+  );
+  // Next sequential increment 1 -> 2 succeeds
+  await assertSucceeds(
+    aliceRoot.collection("id_counters").doc("members_2026").set({
+      scope: "MEMBERS",
+      year: 2026,
+      lastSerial: 2,
+      lastGeneratedId: "BPM-26-RKC-0002",
+      resetEpoch: 2,
+      updatedAt: pastTime(2000),
+    })
+  );
+});
+
 
 
 

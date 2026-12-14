@@ -115,6 +115,7 @@ data class FamilyMember(
     val approvalStatus: String = "APPROVED",
     val memberCode: String = "",
     val familyCode: String = "",
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -230,6 +231,7 @@ data class FamilyEvent(
     val rsvpMaybe: Long = 0L,
     val myRsvp: String = "",
     val rsvpByUser: Map<String, String> = emptyMap(),
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -248,6 +250,7 @@ data class GalleryItem(
     val photoUri: String = "",
     val capturedDate: String = "",
     val notes: String = "",
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

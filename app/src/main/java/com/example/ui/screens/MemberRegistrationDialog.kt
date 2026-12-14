@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,9 +44,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,20 +70,26 @@ import com.example.data.AppLanguage
 import com.example.data.BLOOD_GROUPS
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
-import com.example.data.GUJARAT_DISTRICTS
-import com.example.data.INDIAN_STATES
 import com.example.data.MARITAL_STATUSES
 import com.example.data.MEMBER_GENDERS
 import com.example.domain.BaglaIdSystem
 import com.example.domain.ExtendedRelationshipsMeta
 import com.example.domain.FamilyLineageEngine
 import com.example.domain.GujaratiTransliterator
+import com.example.domain.IndianPinCodeLookup
 import com.example.domain.MemberRelationshipNotes
+import com.example.domain.PinCodeLookupResult
 import com.example.ui.components.CurrentLocationMapField
 import com.example.ui.components.DualRelationshipField
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.MapPinIcon
-import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.HomeCardBorder
+import com.example.ui.theme.HomeCardDarkSurface
+import com.example.ui.theme.HomeCardWhite
+import com.example.ui.theme.HomeCreamBackground
+import com.example.ui.theme.MutedSlateInk
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 
 /**
  * Full Family Member Registration & Edit Form.
@@ -158,8 +170,21 @@ fun MemberRegistrationDialog(
     var youngerSisterId by remember { mutableStateOf(initialExtRel.youngerSisterId) }
     var youngerSisterName by remember { mutableStateOf(initialExtRel.youngerSisterName) }
 
-    // SECTION 3: Address & Location (Merged Village/City, Manual PIN Code, GPS/Map Current Location)
+    val hasAnyInitialSibling = remember(initial?.id) {
+        initialExtRel.elderBrotherId.isNotBlank() ||
+            initialExtRel.elderBrotherName.isNotBlank() ||
+            initialExtRel.youngerBrotherId.isNotBlank() ||
+            initialExtRel.youngerBrotherName.isNotBlank() ||
+            initialExtRel.elderSisterId.isNotBlank() ||
+            initialExtRel.elderSisterName.isNotBlank() ||
+            initialExtRel.youngerSisterId.isNotBlank() ||
+            initialExtRel.youngerSisterName.isNotBlank()
+    }
+    var showSiblingsSection by remember(initial?.id) { mutableStateOf(hasAnyInitialSibling) }
+
+    // SECTION 3: Address & Location (Editable free-text fields + optional 6-digit PIN & GPS auto-fill)
     var pinCode by remember { mutableStateOf(initial?.pinCode.orEmpty()) }
+    var lastAutoFilledPin by remember(initial?.id) { mutableStateOf(initial?.pinCode.orEmpty()) }
     var villageOrCity by remember {
         mutableStateOf(
             listOf(initial?.village.orEmpty().trim(), initial?.city.orEmpty().trim())
@@ -173,6 +198,22 @@ fun MemberRegistrationDialog(
     var district by remember { mutableStateOf(initial?.district.orEmpty()) }
     var state by remember { mutableStateOf(initial?.state?.ifBlank { "Gujarat" } ?: "Gujarat") }
     var country by remember { mutableStateOf(initial?.country?.ifBlank { "India" } ?: "India") }
+
+    // Auto-populate editable Taluka, District & State when user enters a valid 6-digit Indian PIN Code
+    LaunchedEffect(pinCode) {
+        if (IndianPinCodeLookup.isValidPinCode(pinCode) && pinCode != lastAutoFilledPin) {
+            lastAutoFilledPin = pinCode
+            when (val res = IndianPinCodeLookup.lookup(pinCode)) {
+                is PinCodeLookupResult.Success -> {
+                    if (res.taluka.isNotBlank()) taluka = res.taluka
+                    if (res.district.isNotBlank()) district = res.district
+                    if (res.state.isNotBlank()) state = res.state
+                    if (res.country.isNotBlank()) country = res.country
+                }
+                else -> Unit
+            }
+        }
+    }
 
     // SECTION 4: Contact Details (Auto-Sync Mobile -> WhatsApp with Manual Override)
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
@@ -345,8 +386,10 @@ fun MemberRegistrationDialog(
         )
     }
 
+    val isModalDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = if (isModalDark) Color(0xFF151917) else HomeCreamBackground,
         title = {
             Column {
                 Text(
@@ -709,7 +752,7 @@ fun MemberRegistrationDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // SECTION 2: FAMILY RELATIONSHIPS (Select from Tree + Manual Entry, including Elder/Younger Siblings)
+                // SECTION 2: FAMILY RELATIONSHIPS (Compact 3 Primary + Collapsible Siblings)
                 FormSectionHeader(if (isGu) "૨. પરિવારના સંબંધો (વંશવૃક્ષ લિંક)" else "2. Family Relationships (Tree Link)")
 
                 DualRelationshipField(
@@ -754,63 +797,117 @@ fun MemberRegistrationDialog(
                     onManualNameChange = { spouseManualName = it }
                 )
 
-                DualRelationshipField(
-                    label = if (isGu) "મોટો ભાઈ (Elder Brother)" else "Elder Brother",
-                    selectedMemberId = elderBrotherId,
-                    manualName = elderBrotherName,
-                    members = otherMembers,
-                    language = language,
-                    testTagPrefix = "rel_elder_brother",
-                    onSelectMember = { id, name ->
-                        elderBrotherId = id
-                        elderBrotherName = name
-                    },
-                    onManualNameChange = { elderBrotherName = it }
-                )
+                val isDialogDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+                val sageAccent = if (isDialogDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+                val filledSiblingsCount = listOf(
+                    elderBrotherId.isNotBlank() || elderBrotherName.isNotBlank(),
+                    youngerBrotherId.isNotBlank() || youngerBrotherName.isNotBlank(),
+                    elderSisterId.isNotBlank() || elderSisterName.isNotBlank(),
+                    youngerSisterId.isNotBlank() || youngerSisterName.isNotBlank()
+                ).count { it }
 
-                DualRelationshipField(
-                    label = if (isGu) "નાનો ભાઈ (Younger Brother)" else "Younger Brother",
-                    selectedMemberId = youngerBrotherId,
-                    manualName = youngerBrotherName,
-                    members = otherMembers,
-                    language = language,
-                    testTagPrefix = "rel_younger_brother",
-                    onSelectMember = { id, name ->
-                        youngerBrotherId = id
-                        youngerBrotherName = name
-                    },
-                    onManualNameChange = { youngerBrotherName = it }
-                )
+                Surface(
+                    onClick = { showSiblingsSection = !showSiblingsSection },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .testTag("toggle_siblings_section_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isDialogDark) HomeCardDarkSurface else HomeCardWhite,
+                    border = BorderStroke(
+                        1.dp,
+                        if (showSiblingsSection) sageAccent.copy(alpha = 0.65f) else HomeCardBorder
+                    ),
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        val toggleText = if (!showSiblingsSection) {
+                            if (isGu) {
+                                if (filledSiblingsCount > 0) "➕ ભાઈ / બહેન ઉમેરો ($filledSiblingsCount ઉમેરેલ)"
+                                else "➕ ભાઈ / બહેન ઉમેરો (વૈકલ્પિક)"
+                            } else {
+                                if (filledSiblingsCount > 0) "➕ Add Brother / Sister ($filledSiblingsCount added)"
+                                else "➕ Add Brother / Sister (Optional)"
+                            }
+                        } else {
+                            if (isGu) "− ભાઈ / બહેન છુપાવો" else "− Hide Brothers / Sisters"
+                        }
+                        Text(
+                            text = toggleText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sageAccent
+                        )
+                    }
+                }
 
-                DualRelationshipField(
-                    label = if (isGu) "મોટી બેન (Elder Sister)" else "Elder Sister",
-                    selectedMemberId = elderSisterId,
-                    manualName = elderSisterName,
-                    members = otherMembers,
-                    language = language,
-                    testTagPrefix = "rel_elder_sister",
-                    onSelectMember = { id, name ->
-                        elderSisterId = id
-                        elderSisterName = name
-                    },
-                    onManualNameChange = { elderSisterName = it }
-                )
+                AnimatedVisibility(visible = showSiblingsSection) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DualRelationshipField(
+                            label = if (isGu) "મોટો ભાઈ (Elder Brother)" else "Elder Brother",
+                            selectedMemberId = elderBrotherId,
+                            manualName = elderBrotherName,
+                            members = otherMembers,
+                            language = language,
+                            testTagPrefix = "rel_elder_brother",
+                            onSelectMember = { id, name ->
+                                elderBrotherId = id
+                                elderBrotherName = name
+                            },
+                            onManualNameChange = { elderBrotherName = it }
+                        )
 
-                DualRelationshipField(
-                    label = if (isGu) "નાની બેન (Younger Sister)" else "Younger Sister",
-                    selectedMemberId = youngerSisterId,
-                    manualName = youngerSisterName,
-                    members = otherMembers,
-                    language = language,
-                    testTagPrefix = "rel_younger_sister",
-                    onSelectMember = { id, name ->
-                        youngerSisterId = id
-                        youngerSisterName = name
-                    },
-                    onManualNameChange = { youngerSisterName = it }
-                )
+                        DualRelationshipField(
+                            label = if (isGu) "નાનો ભાઈ (Younger Brother)" else "Younger Brother",
+                            selectedMemberId = youngerBrotherId,
+                            manualName = youngerBrotherName,
+                            members = otherMembers,
+                            language = language,
+                            testTagPrefix = "rel_younger_brother",
+                            onSelectMember = { id, name ->
+                                youngerBrotherId = id
+                                youngerBrotherName = name
+                            },
+                            onManualNameChange = { youngerBrotherName = it }
+                        )
 
-                // SECTION 3: ADDRESS & LOCATION (No PIN Auto-Fill, Merged Village/City, GPS/Map Current Location)
+                        DualRelationshipField(
+                            label = if (isGu) "મોટી બહેન (Elder Sister)" else "Elder Sister",
+                            selectedMemberId = elderSisterId,
+                            manualName = elderSisterName,
+                            members = otherMembers,
+                            language = language,
+                            testTagPrefix = "rel_elder_sister",
+                            onSelectMember = { id, name ->
+                                elderSisterId = id
+                                elderSisterName = name
+                            },
+                            onManualNameChange = { elderSisterName = it }
+                        )
+
+                        DualRelationshipField(
+                            label = if (isGu) "નાની બહેન (Younger Sister)" else "Younger Sister",
+                            selectedMemberId = youngerSisterId,
+                            manualName = youngerSisterName,
+                            members = otherMembers,
+                            language = language,
+                            testTagPrefix = "rel_younger_sister",
+                            onSelectMember = { id, name ->
+                                youngerSisterId = id
+                                youngerSisterName = name
+                            },
+                            onManualNameChange = { youngerSisterName = it }
+                        )
+                    }
+                }
+
+                // SECTION 3: ADDRESS & LOCATION (Free-text District & State + 6-digit PIN & GPS Auto-Fill)
                 FormSectionHeader(if (isGu) "૩. સરનામું અને સ્થાન" else "3. Address & Location")
 
                 OutlinedTextField(
@@ -839,7 +936,17 @@ fun MemberRegistrationDialog(
                     value = currentLocation,
                     onValueChange = { currentLocation = it },
                     language = language,
-                    testTagPrefix = "member_current_location"
+                    testTagPrefix = "member_current_location",
+                    onAddressResolved = { resolvedTaluka, resolvedDistrict, resolvedState, resolvedCountry, resolvedPin ->
+                        if (resolvedTaluka.isNotBlank()) taluka = resolvedTaluka
+                        if (resolvedDistrict.isNotBlank()) district = resolvedDistrict
+                        if (resolvedState.isNotBlank()) state = resolvedState
+                        if (resolvedCountry.isNotBlank()) country = resolvedCountry
+                        if (resolvedPin.isNotBlank() && pinCode.isBlank()) {
+                            lastAutoFilledPin = resolvedPin
+                            pinCode = resolvedPin
+                        }
+                    }
                 )
 
                 OutlinedTextField(
@@ -847,26 +954,31 @@ fun MemberRegistrationDialog(
                     onValueChange = { taluka = it },
                     label = { Text(if (isGu) "તાલુકો (Taluka)" else "Taluka") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("member_taluka_input")
                 )
-                QuickOptionDropdownField(
-                    label = if (isGu) "જિલ્લો (District)" else "District",
+                OutlinedTextField(
                     value = district,
-                    options = GUJARAT_DISTRICTS,
-                    onValueChange = { district = it }
+                    onValueChange = { district = it },
+                    label = { Text(if (isGu) "જિલ્લો (District)" else "District") },
+                    placeholder = { Text(if (isGu) "દા.ત. બનાસકાંઠા, વાવ-થરાદ" else "e.g. Banaskantha, Vav-Tharad") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("member_district_input")
                 )
-                QuickOptionDropdownField(
-                    label = if (isGu) "રાજ્ય (State)" else "State",
+                OutlinedTextField(
                     value = state,
-                    options = INDIAN_STATES,
-                    onValueChange = { state = it }
+                    onValueChange = { state = it },
+                    label = { Text(if (isGu) "રાજ્ય (State)" else "State") },
+                    placeholder = { Text(if (isGu) "દા.ત. ગુજરાત અથવા Gujarat" else "e.g. Gujarat") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("member_state_input")
                 )
                 OutlinedTextField(
                     value = country,
                     onValueChange = { country = it },
                     label = { Text(if (isGu) "દેશ (Country)" else "Country") },
+                    placeholder = { Text(if (isGu) "દા.ત. ભારત અથવા India" else "e.g. India") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("member_country_input")
                 )
 
                 // SECTION 4: CONTACT DETAILS (Auto-sync Mobile -> WhatsApp with Manual Override)
@@ -987,18 +1099,38 @@ fun MemberRegistrationDialog(
                         onSave(candidate)
                     }
                 },
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalMaroon,
+                    containerColor = RoyalSageGreen,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.testTag("save_member_dialog_button")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_member_dialog_button")
             ) {
                 Text(if (isGu) "સભ્ય સેવ કરો" else "Save Member", color = Color.White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
+            val isDismissDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isDismissDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.5f) else Color(0xFFCBD5E1)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (isDismissDark) MaterialTheme.colorScheme.onSurfaceVariant else MutedSlateInk
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cancel_member_dialog_button")
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     )
@@ -1074,14 +1206,15 @@ fun MemberRegistrationDialog(
 
 @Composable
 private fun FormSectionHeader(title: String) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
     Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        HorizontalDivider()
+        HorizontalDivider(color = if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.3f) else HomeCardBorder)
         Spacer(Modifier.height(8.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
         )
     }
 }

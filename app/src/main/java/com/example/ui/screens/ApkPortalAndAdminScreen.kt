@@ -168,7 +168,10 @@ fun ApkPortalAndAdminScreen(
     onTriggerGlobalSyncCheck: () -> Unit = {},
     forceSyncResult: ForceSyncResult? = null,
     onDismissForceSyncResult: () -> Unit = {},
-    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList(),
+    currentYearMemberCounter: Int = 0,
+    isResettingMemberIdCounter: Boolean = false,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -966,7 +969,10 @@ fun ApkPortalAndAdminScreen(
                                 onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
                                 forceSyncResult = forceSyncResult,
                                 onDismissForceSyncResult = onDismissForceSyncResult,
-                                idGenerationHistory = idGenerationHistory
+                                idGenerationHistory = idGenerationHistory,
+                                currentYearMemberCounter = currentYearMemberCounter,
+                                isResettingMemberIdCounter = isResettingMemberIdCounter,
+                                onResetMemberIdCounter = onResetMemberIdCounter
                             )
                         }
                     }

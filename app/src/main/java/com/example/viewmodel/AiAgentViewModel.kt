@@ -14,6 +14,7 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.LocalEcosystemStore
+import com.example.domain.BaglaIdSystem
 import com.example.domain.GujaratiTransliterator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -245,6 +246,8 @@ class AiAgentViewModel(
             approvalStatus = "APPROVED"
         )
 
+        BaglaIdSystem.setPendingConfirmedInitials(null)
+        BaglaIdSystem.setPendingSubmissionRequestId("agent_${draft.draftId}")
         onSaveMember(newMember) {
             updateDraftCard(draft.draftId) { card ->
                 if (card is AgentCardPayload.PrepareAddMemberCard && card.draftId == draft.draftId) {

@@ -6,13 +6,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,21 +30,19 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,24 +54,37 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.CurrentLocationHelper
 import com.example.domain.CurrentLocationResult
-import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.DeepInk
+import com.example.ui.theme.HomeCardBorder
+import com.example.ui.theme.HomeCardDarkSurface
+import com.example.ui.theme.HomeCardWhite
+import com.example.ui.theme.HomeMutedGray
+import com.example.ui.theme.MutedSlateInk
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
+import com.example.ui.theme.homeHeritageFontFamily
 import kotlinx.coroutines.launch
 
 /**
- * Dual-mode family relationship field:
- * 1. Searchable tree picker to link an existing family member from the app, AND
- * 2. Manual entry toggle ("અથવા મેન્યુઅલી નામ લખો") to type the relative's name if not yet added.
+ * Compact 2-line dual-mode family relationship card:
+ * - Line 1: Relationship label on the left + sleek 32dp segmented toggle (`યાદીમાંથી` | `મેન્યુઅલી`) on the right.
+ * - Line 2: Searchable family-tree selector (`વંશવૃક્ષમાંથી પસંદ કરો... શોધો ▾`) OR clean single-line name input.
  */
 @Composable
 fun DualRelationshipField(
@@ -84,6 +98,9 @@ fun DualRelationshipField(
     onManualNameChange: (String) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+    val uiFont = homeHeritageFontFamily(isGu)
+
     var isManualMode by remember(selectedMemberId, manualName) {
         mutableStateOf(selectedMemberId.isBlank() && manualName.isNotBlank())
     }
@@ -93,18 +110,30 @@ fun DualRelationshipField(
         members.firstOrNull { it.id == selectedMemberId }
     }
 
+    val cardBg = if (isDark) HomeCardDarkSurface else HomeCardWhite
+    val cardBorder = if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
+    val titleColor = if (isDark) MaterialTheme.colorScheme.onSurface else DeepInk
+    val mutedColor = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
+    val accentText = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val segmentTrackBg = if (isDark) Color(0xFF2B322E) else Color(0xFFF1F5F2)
+    val segmentTrackBorder = if (isDark) Color(0xFF3E4A43) else Color(0xFFD8E3DC)
+    val unselectedSegText = if (isDark) Color(0xFFCBD5E1) else MutedSlateInk
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        color = cardBg,
+        border = BorderStroke(1.dp, cardBorder),
+        tonalElevation = 0.dp,
+        shadowElevation = if (isDark) 0.5.dp else 1.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            // Line 1: Relationship Label + Compact 32dp Single-Line Segmented Toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,97 +141,147 @@ fun DualRelationshipField(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Dual mode toggle chips: Select from Tree vs Manual Entry
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = !isManualMode,
-                    onClick = { isManualMode = false },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.PersonSearch,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (isGu) "યાદીમાંથી પસંદ કરો" else "Select from Tree",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalMaroon,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 13.sp,
+                        lineHeight = 17.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.15.sp,
+                        color = titleColor
                     ),
-                    modifier = Modifier.testTag("${testTagPrefix}_mode_select")
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
                 )
-                FilterChip(
-                    selected = isManualMode,
-                    onClick = { isManualMode = true },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (isGu) "મેન્યુઅલી નામ લખો" else "Type Manually",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalMaroon,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White
-                    ),
-                    modifier = Modifier.testTag("${testTagPrefix}_mode_manual")
-                )
-            }
 
-            if (!isManualMode) {
-                OutlinedTextField(
-                    value = selectedMember?.displayName(language)
-                        ?: if (isGu) "વંશવૃક્ષમાંથી પસંદ કરો..." else "Tap to search & select...",
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (selectedMemberId.isNotBlank()) {
-                                IconButton(
-                                    onClick = { onSelectMember("", "") }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = if (isGu) "દૂર કરો" else "Clear",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            TextButton(
-                                onClick = { showSearchPicker = true },
-                                modifier = Modifier.testTag("${testTagPrefix}_open_picker")
-                            ) {
-                                Text(if (isGu) "શોધો ▼" else "Find ▼")
-                            }
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = segmentTrackBg,
+                    border = BorderStroke(1.dp, segmentTrackBorder),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (!isManualMode) RoyalSageGreen else Color.Transparent)
+                                .clickable { isManualMode = false }
+                                .padding(horizontal = 8.dp)
+                                .testTag("${testTagPrefix}_mode_select"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isGu) "યાદીમાંથી" else "From List",
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (!isManualMode) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (!isManualMode) Color.White else unselectedSegText
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                    },
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (isManualMode) RoyalSageGreen else Color.Transparent)
+                                .clickable { isManualMode = true }
+                                .padding(horizontal = 8.dp)
+                                .testTag("${testTagPrefix}_mode_manual"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isGu) "મેન્યુઅલી" else "Manual",
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (isManualMode) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isManualMode) Color.White else unselectedSegText
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Line 2: Compact Searchable Family-Tree Selector OR Clean Manual Name Input
+            if (!isManualMode) {
+                Surface(
+                    onClick = { showSearchPicker = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showSearchPicker = true }
-                )
+                        .heightIn(min = 44.dp)
+                        .testTag("${testTagPrefix}_open_picker"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isDark) Color(0xFF191E1B) else Color(0xFFFAFAFA),
+                    border = BorderStroke(
+                        1.dp,
+                        if (selectedMember != null) accentText.copy(alpha = 0.65f) else cardBorder
+                    ),
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = selectedMember?.displayName(language)
+                                ?: if (isGu) "વંશવૃક્ષમાંથી પસંદ કરો..." else "Select from family tree...",
+                            style = TextStyle(
+                                fontFamily = uiFont,
+                                fontSize = 13.sp,
+                                lineHeight = 17.5.sp,
+                                fontWeight = if (selectedMember != null) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selectedMember != null) titleColor else mutedColor
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selectedMemberId.isNotBlank()) {
+                            IconButton(
+                                onClick = { onSelectMember("", "") },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = if (isGu) "દૂર કરો" else "Clear",
+                                    tint = mutedColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isGu) "શોધો ▾" else "Find ▾",
+                            style = TextStyle(
+                                fontFamily = uiFont,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentText
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
             } else {
                 OutlinedTextField(
                     value = manualName,
@@ -212,15 +291,31 @@ fun DualRelationshipField(
                         }
                         onManualNameChange(typed)
                     },
-                    label = {
+                    placeholder = {
                         Text(
-                            if (isGu) "અથવા મેન્યુઅલી નામ લખો" else "Or type relative's name manually"
+                            text = if (isGu) "નામ લખો..." else "Enter name...",
+                            style = TextStyle(
+                                fontFamily = uiFont,
+                                fontSize = 13.sp,
+                                color = mutedColor
+                            ),
+                            maxLines = 1
                         )
                     },
-                    placeholder = {
-                        Text(if (isGu) "નામ અહીં લખો..." else "Enter full name...")
-                    },
+                    textStyle = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 13.5.sp,
+                        color = titleColor
+                    ),
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentText,
+                        unfocusedBorderColor = cardBorder,
+                        focusedContainerColor = if (isDark) Color(0xFF191E1B) else Color.White,
+                        unfocusedContainerColor = if (isDark) Color(0xFF191E1B) else Color(0xFFFAFAFA),
+                        cursorColor = accentText
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("${testTagPrefix}_manual_input")
@@ -404,7 +499,8 @@ fun CurrentLocationMapField(
     value: String,
     onValueChange: (String) -> Unit,
     language: AppLanguage,
-    testTagPrefix: String = "member_current_location"
+    testTagPrefix: String = "member_current_location",
+    onAddressResolved: (taluka: String, district: String, state: String, country: String, pinCode: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -423,6 +519,7 @@ fun CurrentLocationMapField(
             when (val res = CurrentLocationHelper.fetchCurrentLocation(context)) {
                 is CurrentLocationResult.Success -> {
                     onValueChange(res.displayAddress)
+                    onAddressResolved(res.taluka, res.district, res.state, res.country, res.pinCode)
                     isGpsError = false
                     gpsStatusMessage = if (isGu) {
                         "✅ હાલનું સ્થળ સેટ થયું: ${res.displayAddress}"
@@ -477,6 +574,9 @@ fun CurrentLocationMapField(
         }
     }
 
+    val isDarkLoc = MaterialTheme.colorScheme.background.luminance() < 0.35f
+    val sageAccentLoc = if (isDarkLoc) RoyalSageGreenDarkAccent else RoyalSageGreen
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -507,7 +607,7 @@ fun CurrentLocationMapField(
                         Icon(
                             imageVector = Icons.Filled.MyLocation,
                             contentDescription = if (isGu) "મેપ / GPS સ્થળ" else "Set via Map / GPS",
-                            tint = RoyalMaroon
+                            tint = sageAccentLoc
                         )
                     }
                 }
@@ -525,15 +625,15 @@ fun CurrentLocationMapField(
                 .height(44.dp)
                 .testTag("${testTagPrefix}_map_picker_button"),
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, RoyalMaroon.copy(alpha = 0.65f))
+            border = BorderStroke(1.dp, sageAccentLoc.copy(alpha = 0.65f))
         ) {
-            MapPinIcon(tint = RoyalMaroon, size = 18.dp)
+            MapPinIcon(tint = sageAccentLoc, size = 18.dp)
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (isGu) "મેપ પરથી પસંદ કરો / GPS સ્થળ" else "Set via Map / Current GPS",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = RoyalMaroon
+                color = sageAccentLoc
             )
         }
 
@@ -564,7 +664,7 @@ fun CurrentLocationMapField(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MapPinIcon(tint = RoyalMaroon, size = 22.dp)
+                    MapPinIcon(tint = sageAccentLoc, size = 22.dp)
                     Text(
                         text = if (isGu) "હાલનું સ્થળ પસંદ કરો" else "Set Current Location",
                         fontWeight = FontWeight.Bold
@@ -582,7 +682,7 @@ fun CurrentLocationMapField(
                             .testTag("${testTagPrefix}_fetch_gps_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RoyalMaroon,
+                            containerColor = RoyalSageGreen,
                             contentColor = Color.White
                         )
                     ) {
@@ -660,7 +760,7 @@ fun CurrentLocationMapField(
                         showMapPickerDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RoyalMaroon,
+                        containerColor = RoyalSageGreen,
                         contentColor = Color.White
                     )
                 ) {

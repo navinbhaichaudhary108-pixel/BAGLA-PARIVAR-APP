@@ -36,6 +36,23 @@ data class GeminiImageResult(
     val imageUrl: String? = null
 )
 
+data class GroundingSource(
+    val title: String,
+    val uri: String
+)
+
+data class GeminiStreamResult(
+    val text: String,
+    val groundingSources: List<GroundingSource> = emptyList(),
+    val searchQueries: List<String> = emptyList()
+)
+
+data class GeminiAudioResult(
+    val audioBytes: ByteArray,
+    val mimeType: String,
+    val modelUsed: String
+)
+
 enum class GeminiApiKeySource {
     IN_APP_SETTINGS,
     BUILD_CONFIG_SECRET,
@@ -107,13 +124,34 @@ class GeminiDirectClient(
         userPrompt: String,
         attachments: List<GeminiInlineAttachment> = emptyList(),
         onChunk: (String) -> Unit
-    ): String = withContext(Dispatchers.IO) {
+    ): String = streamGenerateContentWithGrounding(
+        apiKey = apiKey,
+        modelName = modelName,
+        systemInstruction = systemInstruction,
+        history = history,
+        userPrompt = userPrompt,
+        attachments = attachments,
+        enableGoogleSearch = false,
+        onChunk = onChunk
+    ).text
+
+    suspend fun streamGenerateContentWithGrounding(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        history: List<GeminiChatTurn>,
+        userPrompt: String,
+        attachments: List<GeminiInlineAttachment> = emptyList(),
+        enableGoogleSearch: Boolean = false,
+        onChunk: (String) -> Unit
+    ): GeminiStreamResult = withContext(Dispatchers.IO) {
         val url = "$BASE_URL/models/$modelName:streamGenerateContent?alt=sse"
-        val bodyJson = buildRequestBody(
+        val bodyJson = buildChatRequestBody(
             systemInstruction = systemInstruction,
             history = history,
             userPrompt = userPrompt,
-            attachments = attachments
+            attachments = attachments,
+            enableGoogleSearch = enableGoogleSearch
         )
         val request = Request.Builder()
             .url(url)
@@ -131,6 +169,8 @@ class GeminiDirectClient(
             val body = response.body ?: throw IOException("Empty response body from Gemini API")
             val source = body.source()
             val accumulated = StringBuilder()
+            val collectedSources = LinkedHashMap<String, GroundingSource>()
+            val collectedQueries = LinkedHashSet<String>()
 
             while (!source.exhausted()) {
                 coroutineContext.ensureActive()
@@ -145,9 +185,68 @@ class GeminiDirectClient(
                     accumulated.append(delta)
                     onChunk(delta)
                 }
+                if (enableGoogleSearch) {
+                    val (chunkSources, chunkQueries) = extractGroundingMetadataFromChunk(dataPayload)
+                    chunkSources.forEach { src ->
+                        if (src.uri.isNotBlank() && !collectedSources.containsKey(src.uri)) {
+                            collectedSources[src.uri] = src
+                        }
+                    }
+                    chunkQueries.forEach { q ->
+                        if (q.isNotBlank()) collectedQueries.add(q)
+                    }
+                }
             }
-            accumulated.toString().trim()
+            GeminiStreamResult(
+                text = accumulated.toString().trim(),
+                groundingSources = collectedSources.values.take(6),
+                searchQueries = collectedQueries.toList().take(4)
+            )
         }
+    }
+
+    /**
+     * Attempts Google Lyria music/audio generation via Gemini API when a valid API key is present.
+     * Returns null gracefully on any free-tier 400/403/404/429/network error so the app always falls
+     * back cleanly to the built-in zero-billing Indian Heritage synthesizer with zero billing errors.
+     */
+    suspend fun tryGenerateLyriaAudio(
+        apiKey: String,
+        englishPrompt: String
+    ): GeminiAudioResult? = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank() || englishPrompt.isBlank()) return@withContext null
+        val lyriaModels = listOf("lyria-002", "lyria-realtime-exp")
+        for (modelName in lyriaModels) {
+            coroutineContext.ensureActive()
+            val result = runCatching {
+                val url = "$BASE_URL/models/$modelName:predict"
+                val bodyJson = JSONObject().apply {
+                    put(
+                        "instances",
+                        JSONArray().put(
+                            JSONObject().put("prompt", englishPrompt)
+                        )
+                    )
+                    put(
+                        "parameters",
+                        JSONObject().put("sampleCount", 1)
+                    )
+                }
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("x-goog-api-key", apiKey)
+                    .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+
+                shortTimeoutHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val raw = response.body?.string().orEmpty()
+                    extractLyriaAudioResult(raw, modelName)
+                }
+            }.getOrNull()
+            if (result != null) return@withContext result
+        }
+        null
     }
 
     suspend fun generateContent(
@@ -417,54 +516,15 @@ class GeminiDirectClient(
         systemInstruction: String,
         history: List<GeminiChatTurn>,
         userPrompt: String,
-        attachments: List<GeminiInlineAttachment> = emptyList()
-    ): JSONObject {
-        val contentsArray = JSONArray()
-        history.forEach { turn ->
-            contentsArray.put(
-                JSONObject().apply {
-                    put("role", turn.role)
-                    put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", turn.text))
-                    )
-                }
-            )
-        }
-        val currentParts = JSONArray()
-        attachments.forEach { att ->
-            currentParts.put(
-                JSONObject().put(
-                    "inline_data",
-                    JSONObject().apply {
-                        put("mime_type", att.mimeType)
-                        put("data", att.base64Data)
-                    }
-                )
-            )
-        }
-        currentParts.put(JSONObject().put("text", userPrompt))
-
-        contentsArray.put(
-            JSONObject().apply {
-                put("role", "user")
-                put("parts", currentParts)
-            }
-        )
-
-        return JSONObject().apply {
-            if (systemInstruction.isNotBlank()) {
-                put(
-                    "system_instruction",
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", systemInstruction))
-                    )
-                )
-            }
-            put("contents", contentsArray)
-        }
-    }
+        attachments: List<GeminiInlineAttachment> = emptyList(),
+        enableGoogleSearch: Boolean = false
+    ): JSONObject = buildChatRequestBody(
+        systemInstruction = systemInstruction,
+        history = history,
+        userPrompt = userPrompt,
+        attachments = attachments,
+        enableGoogleSearch = enableGoogleSearch
+    )
 
     private fun extractTextFromChunk(jsonText: String): String {
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return ""
@@ -543,6 +603,23 @@ class GeminiDirectClient(
             }
         }
         return GeminiImageResult(text = "", imageBase64 = null, imageMimeType = null, modelUsed = modelName)
+    }
+
+    private fun extractLyriaAudioResult(jsonText: String, modelName: String): GeminiAudioResult? {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val predictions = root.optJSONArray("predictions") ?: return null
+        for (i in 0 until predictions.length()) {
+            val pred = predictions.optJSONObject(i) ?: continue
+            val b64 = pred.optString("bytesBase64Encoded", pred.optString("audioContent", ""))
+            if (b64.isNotBlank()) {
+                val decoded = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()
+                if (decoded != null && decoded.size > 1024) {
+                    val mime = pred.optString("mimeType", "audio/wav").ifBlank { "audio/wav" }
+                    return GeminiAudioResult(audioBytes = decoded, mimeType = mime, modelUsed = modelName)
+                }
+            }
+        }
+        return null
     }
 
     private fun parseApiError(httpCode: Int, rawBody: String): GeminiApiException {
@@ -750,6 +827,104 @@ class GeminiDirectClient(
             return trimmed.split(Regex("\\s+")).size <= 4
         }
 
+        fun buildChatRequestBody(
+            systemInstruction: String,
+            history: List<GeminiChatTurn>,
+            userPrompt: String,
+            attachments: List<GeminiInlineAttachment> = emptyList(),
+            enableGoogleSearch: Boolean = false
+        ): JSONObject {
+            val contentsArray = JSONArray()
+            history.forEach { turn ->
+                contentsArray.put(
+                    JSONObject().apply {
+                        put("role", turn.role)
+                        put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", turn.text))
+                        )
+                    }
+                )
+            }
+            val currentParts = JSONArray()
+            attachments.forEach { att ->
+                currentParts.put(
+                    JSONObject().put(
+                        "inline_data",
+                        JSONObject().apply {
+                            put("mime_type", att.mimeType)
+                            put("data", att.base64Data)
+                        }
+                    )
+                )
+            }
+            currentParts.put(JSONObject().put("text", userPrompt))
+
+            contentsArray.put(
+                JSONObject().apply {
+                    put("role", "user")
+                    put("parts", currentParts)
+                }
+            )
+
+            return JSONObject().apply {
+                if (systemInstruction.isNotBlank()) {
+                    put(
+                        "system_instruction",
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", systemInstruction))
+                        )
+                    )
+                }
+                put("contents", contentsArray)
+                if (enableGoogleSearch) {
+                    put(
+                        "tools",
+                        JSONArray().put(
+                            JSONObject().put("googleSearch", JSONObject())
+                        )
+                    )
+                }
+            }
+        }
+
+        fun extractGroundingMetadataFromChunk(jsonText: String): Pair<List<GroundingSource>, List<String>> {
+            val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList<GroundingSource>() to emptyList()
+            val candidates = root.optJSONArray("candidates") ?: return emptyList<GroundingSource>() to emptyList()
+            if (candidates.length() == 0) return emptyList<GroundingSource>() to emptyList()
+            val first = candidates.optJSONObject(0) ?: return emptyList<GroundingSource>() to emptyList()
+            val meta = first.optJSONObject("groundingMetadata")
+                ?: first.optJSONObject("grounding_metadata")
+                ?: return emptyList<GroundingSource>() to emptyList()
+
+            val sources = mutableListOf<GroundingSource>()
+            val chunks = meta.optJSONArray("groundingChunks") ?: meta.optJSONArray("grounding_chunks")
+            if (chunks != null) {
+                for (i in 0 until chunks.length()) {
+                    val chunk = chunks.optJSONObject(i) ?: continue
+                    val web = chunk.optJSONObject("web") ?: continue
+                    val rawUri = web.optString("uri", "").trim()
+                    val safeUri = com.example.domain.ContactAndExportHelpers.sanitizeExternalWebUrl(rawUri) ?: continue
+                    val rawTitle = web.optString("title", "").trim()
+                    val displayTitle = rawTitle.ifBlank {
+                        runCatching { java.net.URI(safeUri).host.orEmpty().removePrefix("www.") }.getOrDefault("Web")
+                    }.take(48)
+                    sources.add(GroundingSource(title = displayTitle, uri = safeUri))
+                }
+            }
+
+            val queries = mutableListOf<String>()
+            val queryArray = meta.optJSONArray("webSearchQueries") ?: meta.optJSONArray("web_search_queries")
+            if (queryArray != null) {
+                for (i in 0 until queryArray.length()) {
+                    val q = queryArray.optString(i, "").trim()
+                    if (q.isNotBlank()) queries.add(q)
+                }
+            }
+            return sources to queries
+        }
+
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
@@ -758,6 +933,14 @@ class GeminiDirectClient(
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .readTimeout(90, TimeUnit.SECONDS)
+                .build()
+        }
+
+        private val shortTimeoutHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .writeTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(18, TimeUnit.SECONDS)
                 .build()
         }
     }

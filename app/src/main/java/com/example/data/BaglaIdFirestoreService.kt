@@ -214,6 +214,11 @@ class BaglaIdFirestoreService(
             val safeRequestId = sanitizeDocId(requestId)
             val displayName = gujaratiName.trim().ifBlank { fullName.trim() }.ifBlank { effectiveInitials }.take(120)
 
+            val existingMemberCodes = existingMembers
+                .map { it.memberCode.trim().uppercase(Locale.US) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+
             val maxObservedYearSerial = existingMembers
                 .filter { BaglaIdSystem.extractMemberYear(it.memberCode) == registrationYear }
                 .mapNotNull { BaglaIdSystem.extractMemberSerial(it.memberCode) }
@@ -224,12 +229,9 @@ class BaglaIdFirestoreService(
             val memberRegistryCol = rootRef.collection("id_registry_members")
             val serialRegistryCol = rootRef.collection("id_registry_member_serials")
             val historyCol = rootRef.collection("id_generation_history")
-            val idempotencyRef = safeRequestId.takeIf { it.isNotBlank() }?.let {
-                rootRef.collection("id_idempotency_keys").document("mem_$it")
-            }
 
             db.runTransaction { tx ->
-                // 1. All reads first
+                // 1. All reads MUST happen before any writes in Firestore transactions
                 if (safeMemberDocId.isNotBlank()) {
                     val targetSnap = tx.get(rootRef.collection("members").document(safeMemberDocId))
                     val stored = targetSnap.getString("memberCode").orEmpty().trim()
@@ -238,46 +240,110 @@ class BaglaIdFirestoreService(
                     }
                 }
 
+                // Read authoritative counter first so we know current lastSerial & Admin resetEpoch
+                val counterSnap = tx.get(counterRef)
+                val currentCounter = (counterSnap.getLong("lastSerial") ?: 0L).toInt()
+                val resetEpoch = (counterSnap.getLong("resetEpoch") ?: 0L).toInt().coerceAtLeast(0)
+                val existingResetByUid = counterSnap.getString("resetByUid").orEmpty().trim()
+
+                val idempotencyRef = safeRequestId.takeIf { it.isNotBlank() }?.let {
+                    val docId = if (resetEpoch > 0) "mem_r${resetEpoch}_$it" else "mem_$it"
+                    rootRef.collection("id_idempotency_keys").document(docId)
+                }
+
                 if (idempotencyRef != null) {
                     val idemSnap = tx.get(idempotencyRef)
                     val prevAllocated = idemSnap.getString("allocatedId").orEmpty().trim()
-                    if (idemSnap.exists() && BaglaIdSystem.isValidMemberId(prevAllocated)) {
+                    if (idemSnap.exists() &&
+                        BaglaIdSystem.isValidMemberId(prevAllocated) &&
+                        prevAllocated.uppercase(Locale.US) !in existingMemberCodes
+                    ) {
                         return@runTransaction prevAllocated
                     }
                 }
 
-                val counterSnap = tx.get(counterRef)
-                val currentCounter = (counterSnap.getLong("lastSerial") ?: 0L).toInt()
-                var candidateSerial = maxOf(currentCounter, maxObservedYearSerial) + 1
+                // When Admin has reset the counter (resetEpoch > 0), start strictly from currentCounter + 1
+                // (0 -> 1 -> 0001, 1 -> 2 -> 0002, ...) instead of jumping back to pre-reset max serial.
+                var candidateSerial = if (resetEpoch > 0) {
+                    currentCounter + 1
+                } else {
+                    maxOf(currentCounter, maxObservedYearSerial) + 1
+                }
                 var allocatedId = BaglaIdSystem.formatMemberId(registrationYear, effectiveInitials, candidateSerial)
-                var serialKey = String.format(Locale.US, "%04d_%04d", registrationYear, candidateSerial)
+                var serialKey = if (resetEpoch > 0) {
+                    String.format(Locale.US, "%04d_r%d_%04d", registrationYear, resetEpoch, candidateSerial)
+                } else {
+                    String.format(Locale.US, "%04d_%04d", registrationYear, candidateSerial)
+                }
+                var reusableDeletedRegistryExists = false
 
-                // Collision-check BOTH member registry AND yearly serial lock (deleted IDs never reused)
-                for (attempt in 0 until 25) {
+                // Collision-check against active existing members, member registry, and epoch-scoped serial lock
+                for (attempt in 0 until 50) {
+                    if (allocatedId.uppercase(Locale.US) in existingMemberCodes) {
+                        candidateSerial += 1
+                        allocatedId = BaglaIdSystem.formatMemberId(registrationYear, effectiveInitials, candidateSerial)
+                        serialKey = if (resetEpoch > 0) {
+                            String.format(Locale.US, "%04d_r%d_%04d", registrationYear, resetEpoch, candidateSerial)
+                        } else {
+                            String.format(Locale.US, "%04d_%04d", registrationYear, candidateSerial)
+                        }
+                        continue
+                    }
+
                     val regSnap = tx.get(memberRegistryCol.document(allocatedId))
                     val serialSnap = tx.get(serialRegistryCol.document(serialKey))
-                    if (!regSnap.exists() && !serialSnap.exists()) break
+
+                    val regExists = regSnap.exists()
+                    val regStatus = regSnap.getString("status").orEmpty()
+                    val regEpoch = (regSnap.getLong("resetEpoch") ?: 0L).toInt()
+                    val canReactivateDeletedAfterReset =
+                        regExists && resetEpoch > 0 && regStatus == "DELETED" && resetEpoch > regEpoch
+
+                    val regBlocks = regExists && !canReactivateDeletedAfterReset
+                    if (!regBlocks && !serialSnap.exists()) {
+                        reusableDeletedRegistryExists = canReactivateDeletedAfterReset
+                        break
+                    }
+
                     candidateSerial += 1
                     allocatedId = BaglaIdSystem.formatMemberId(registrationYear, effectiveInitials, candidateSerial)
-                    serialKey = String.format(Locale.US, "%04d_%04d", registrationYear, candidateSerial)
+                    serialKey = if (resetEpoch > 0) {
+                        String.format(Locale.US, "%04d_r%d_%04d", registrationYear, resetEpoch, candidateSerial)
+                    } else {
+                        String.format(Locale.US, "%04d_%04d", registrationYear, candidateSerial)
+                    }
                 }
 
                 // 2. Atomic writes
                 val now = FieldValue.serverTimestamp()
-                tx.set(
-                    counterRef,
-                    hashMapOf<String, Any>(
-                        "scope" to "MEMBERS",
-                        "year" to registrationYear,
-                        "lastSerial" to candidateSerial,
-                        "lastGeneratedId" to allocatedId,
-                        "updatedAt" to now
-                    )
+                val counterPayload = hashMapOf<String, Any>(
+                    "scope" to "MEMBERS",
+                    "year" to registrationYear,
+                    "lastSerial" to candidateSerial,
+                    "lastGeneratedId" to allocatedId,
+                    "updatedAt" to now
                 )
+                if (resetEpoch > 0) {
+                    counterPayload["resetEpoch"] = resetEpoch
+                }
+                if (existingResetByUid.isNotBlank()) {
+                    counterPayload["resetByUid"] = existingResetByUid
+                }
+                tx.set(counterRef, counterPayload)
 
-                tx.set(
-                    memberRegistryCol.document(allocatedId),
-                    hashMapOf<String, Any>(
+                if (reusableDeletedRegistryExists) {
+                    tx.update(
+                        memberRegistryCol.document(allocatedId),
+                        mapOf(
+                            "memberDocId" to safeMemberDocId,
+                            "displayName" to displayName,
+                            "status" to "ACTIVE",
+                            "resetEpoch" to resetEpoch,
+                            "updatedAt" to now
+                        )
+                    )
+                } else {
+                    val memberRegPayload = hashMapOf<String, Any>(
                         "memberCode" to allocatedId,
                         "year" to registrationYear,
                         "initials" to effectiveInitials,
@@ -289,18 +355,23 @@ class BaglaIdFirestoreService(
                         "createdAt" to now,
                         "updatedAt" to now
                     )
-                )
+                    if (resetEpoch > 0) {
+                        memberRegPayload["resetEpoch"] = resetEpoch
+                    }
+                    tx.set(memberRegistryCol.document(allocatedId), memberRegPayload)
+                }
 
-                tx.set(
-                    serialRegistryCol.document(serialKey),
-                    hashMapOf<String, Any>(
-                        "year" to registrationYear,
-                        "serial" to candidateSerial,
-                        "memberCode" to allocatedId,
-                        "createdByUid" to uid,
-                        "createdAt" to now
-                    )
+                val serialPayload = hashMapOf<String, Any>(
+                    "year" to registrationYear,
+                    "serial" to candidateSerial,
+                    "memberCode" to allocatedId,
+                    "createdByUid" to uid,
+                    "createdAt" to now
                 )
+                if (resetEpoch > 0) {
+                    serialPayload["resetEpoch"] = resetEpoch
+                }
+                tx.set(serialRegistryCol.document(serialKey), serialPayload)
 
                 if (idempotencyRef != null) {
                     tx.set(
@@ -331,6 +402,48 @@ class BaglaIdFirestoreService(
                 )
 
                 allocatedId
+            }.await()
+        }
+    }
+
+    /**
+     * Admin-only Spark-Plan atomic transaction to reset the yearly Member ID counter (`members_YYYY`)
+     * back to `0` (incrementing `resetEpoch`), so the very next newly added member starts fresh
+     * from `0001` (`BPM-YY-ABC-0001`) without touching any existing member documents.
+     */
+    suspend fun resetMemberIdCounterAtomic(
+        registrationYear: Int = BaglaIdSystem.currentYear(),
+        scopePath: String = "families/$DEFAULT_FAMILY_GROUP_ID"
+    ): Result<MemberCounterResetResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val uid = requireUid()
+            val familyGroupId = extractFamilyGroupId(scopePath)
+            val rootRef = db.collection("families").document(familyGroupId)
+            val counterRef = rootRef.collection("id_counters").document("members_$registrationYear")
+
+            db.runTransaction { tx ->
+                val snap = tx.get(counterRef)
+                val previousSerial = (snap.getLong("lastSerial") ?: 0L).toInt()
+                val nextResetEpoch = ((snap.getLong("resetEpoch") ?: 0L).toInt() + 1).coerceAtLeast(1)
+
+                tx.set(
+                    counterRef,
+                    hashMapOf<String, Any>(
+                        "scope" to "MEMBERS",
+                        "year" to registrationYear,
+                        "lastSerial" to 0,
+                        "lastGeneratedId" to "",
+                        "resetEpoch" to nextResetEpoch,
+                        "resetByUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                MemberCounterResetResult(
+                    year = registrationYear,
+                    previousSerial = previousSerial,
+                    resetEpoch = nextResetEpoch
+                )
             }.await()
         }
     }
@@ -433,6 +546,8 @@ class BaglaIdFirestoreService(
 
             var lastFamilyId = ""
             var lastMemberId = ""
+            var currentYearLastSerial = 0
+            var currentYearResetEpoch = 0
             val yearWiseList = mutableListOf<YearWiseIdRecord>()
 
             countersSnap.documents.forEach { doc ->
@@ -442,6 +557,7 @@ class BaglaIdFirestoreService(
                 } else if (id.startsWith("members_")) {
                     val yr = (doc.getLong("year") ?: id.removePrefix("members_").toLongOrNull() ?: 0L).toInt()
                     val lastSerial = (doc.getLong("lastSerial") ?: 0L).toInt()
+                    val resetEp = (doc.getLong("resetEpoch") ?: 0L).toInt().coerceAtLeast(0)
                     val lastGen = doc.getString("lastGeneratedId").orEmpty().trim()
                     if (yr >= 2000) {
                         yearWiseList.add(
@@ -452,15 +568,19 @@ class BaglaIdFirestoreService(
                                 lastGeneratedMemberId = lastGen
                             )
                         )
-                        if (yr == currentYear && lastGen.isNotBlank()) {
-                            lastMemberId = lastGen
+                        if (yr == currentYear) {
+                            currentYearLastSerial = lastSerial
+                            currentYearResetEpoch = resetEp
+                            if (lastGen.isNotBlank()) {
+                                lastMemberId = lastGen
+                            }
                         }
                     }
                 }
             }
 
             val sortedYears = yearWiseList.sortedByDescending { it.year }
-            if (lastMemberId.isBlank() && sortedYears.isNotEmpty()) {
+            if (lastMemberId.isBlank() && currentYearResetEpoch == 0 && sortedYears.isNotEmpty()) {
                 lastMemberId = sortedYears.first().lastGeneratedMemberId
             }
 
@@ -491,6 +611,8 @@ class BaglaIdFirestoreService(
                 currentYear = currentYear,
                 lastGeneratedFamilyId = lastFamilyId,
                 lastGeneratedMemberId = lastMemberId,
+                currentYearLastSerial = currentYearLastSerial,
+                currentYearResetEpoch = currentYearResetEpoch,
                 yearWiseRecords = sortedYears,
                 history = historyEntries
             )
@@ -498,10 +620,18 @@ class BaglaIdFirestoreService(
     }
 }
 
+data class MemberCounterResetResult(
+    val year: Int,
+    val previousSerial: Int,
+    val resetEpoch: Int
+)
+
 data class SparkIdRegistryAudit(
     val currentYear: Int,
     val lastGeneratedFamilyId: String,
     val lastGeneratedMemberId: String,
+    val currentYearLastSerial: Int = 0,
+    val currentYearResetEpoch: Int = 0,
     val yearWiseRecords: List<YearWiseIdRecord>,
     val history: List<IdGenerationHistoryEntry>
 )

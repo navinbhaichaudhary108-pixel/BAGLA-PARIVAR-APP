@@ -608,6 +608,7 @@ class BaglaIdRegistryEngine {
 
     private var globalFamilyCounter: Int = 0
     private val yearlyMemberCounters = mutableMapOf<Int, Int>()
+    private val resetMemberYearEpochs = mutableMapOf<Int, Int>()
 
     private val familyRegistry = LinkedHashMap<String, FamilyIdRegistryEntry>()
     private val memberRegistry = LinkedHashMap<String, MemberIdRegistryEntry>()
@@ -619,13 +620,82 @@ class BaglaIdRegistryEngine {
     private val idempotencyCache = mutableMapOf<String, String>()
     private val historyLog = mutableListOf<IdGenerationHistoryEntry>()
 
-    private fun serialKey(year: Int, serial: Int): String =
-        String.format(Locale.US, "%04d_%04d", year, serial)
+    private fun serialKey(year: Int, serial: Int, resetEpoch: Int = 0): String =
+        if (resetEpoch > 0) {
+            String.format(Locale.US, "%04d_r%d_%04d", year, resetEpoch, serial)
+        } else {
+            String.format(Locale.US, "%04d_%04d", year, serial)
+        }
+
+    /**
+     * Resets the yearly Member ID counter back to `0` so the very next newly registered member
+     * starts cleanly from `0001` (`BPM-YY-ABC-0001`), while preserving all currently active
+     * member IDs in the registry so zero duplicate IDs can ever be generated.
+     */
+    fun resetMemberCounter(
+        year: Int = BaglaIdSystem.currentYear(),
+        newEpoch: Int? = null
+    ): Int = synchronized(lock) {
+        val currentEpoch = resetMemberYearEpochs[year] ?: 0
+        val nextEpoch = (newEpoch?.coerceAtLeast(1) ?: (currentEpoch + 1)).coerceAtLeast(1)
+        resetMemberYearEpochs[year] = nextEpoch
+        yearlyMemberCounters[year] = 0
+
+        val yearPrefix = String.format(Locale.US, "%04d_", year)
+        reservedMemberYearSerials.removeAll { it.startsWith(yearPrefix) }
+
+        val deletedCodesForYear = memberRegistry.entries
+            .filter { it.value.year == year && it.value.status == IdRegistryStatus.DELETED }
+            .map { it.key }
+        deletedCodesForYear.forEach { memberRegistry.remove(it) }
+
+        val staleIdemKeys = idempotencyCache.keys.filter { it.startsWith("mem_") }
+        staleIdemKeys.forEach { idempotencyCache.remove(it) }
+
+        nextEpoch
+    }
+
+    /**
+     * Synchronizes local counter and reset epoch state with the authoritative Firestore counter doc.
+     */
+    fun syncRemoteMemberCounter(
+        year: Int = BaglaIdSystem.currentYear(),
+        lastSerial: Int,
+        resetEpoch: Int
+    ) = synchronized(lock) {
+        val safeSerial = lastSerial.coerceAtLeast(0)
+        val safeEpoch = resetEpoch.coerceAtLeast(0)
+        val localEpoch = resetMemberYearEpochs[year] ?: 0
+        when {
+            safeEpoch > localEpoch -> {
+                resetMemberCounter(year = year, newEpoch = safeEpoch)
+                yearlyMemberCounters[year] = safeSerial
+            }
+            safeEpoch == localEpoch -> {
+                val cur = yearlyMemberCounters[year] ?: 0
+                if (safeEpoch > 0) {
+                    if (safeSerial > cur || cur == 0) {
+                        yearlyMemberCounters[year] = safeSerial
+                    }
+                } else if (safeSerial > cur) {
+                    yearlyMemberCounters[year] = safeSerial
+                }
+            }
+        }
+    }
+
+    fun getMemberResetEpoch(year: Int = BaglaIdSystem.currentYear()): Int = synchronized(lock) {
+        resetMemberYearEpochs[year] ?: 0
+    }
 
     /**
      * Seeds existing families and members into the registry WITHOUT modifying or overwriting
      * any existing Family ID (`BF-0001`) or Member ID (`BPM-YY-ABC-NNNN`, legacy `BF-YYYY-XX-NNNN`,
-     * or legacy `B-DDMM-XX-NNN`), advancing counters strictly above the highest existing serials.
+     * or legacy `B-DDMM-XX-NNN`).
+     *
+     * When a year's Member ID counter has been explicitly reset by an Admin (`resetEpoch > 0`),
+     * active existing member codes remain registered to prevent collisions, while `yearlyMemberCounters`
+     * is NOT bumped back up to pre-reset higher serials so fresh numbering starts cleanly at `0001`.
      */
     fun seedFromExisting(
         families: List<FamilyProfile>,
@@ -654,9 +724,12 @@ class BaglaIdRegistryEngine {
                 val yr = BaglaIdSystem.extractMemberYear(code)
                 val serial = BaglaIdSystem.extractMemberSerial(code) ?: 0
                 if (yr != null) {
-                    val currentMax = yearlyMemberCounters[yr] ?: 0
-                    if (serial > currentMax) yearlyMemberCounters[yr] = serial
-                    if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial))
+                    val isResetYear = (resetMemberYearEpochs[yr] ?: 0) > 0
+                    if (!isResetYear) {
+                        val currentMax = yearlyMemberCounters[yr] ?: 0
+                        if (serial > currentMax) yearlyMemberCounters[yr] = serial
+                        if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial, 0))
+                    }
                 }
                 if (code !in memberRegistry) {
                     memberRegistry[code] = MemberIdRegistryEntry(
@@ -816,13 +889,24 @@ class BaglaIdRegistryEngine {
         }
         val resolvedInitials = cleanConfirmed ?: resolution.suggestedInitials
 
+        val epoch = resetMemberYearEpochs[registrationYear] ?: 0
+        val activeMemberCodes = allMembers
+            .map { it.memberCode.trim().uppercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         var nextSerial = (yearlyMemberCounters[registrationYear] ?: 0) + 1
         var candidate = BaglaIdSystem.formatMemberId(registrationYear, resolvedInitials, nextSerial)
-        var sKey = serialKey(registrationYear, nextSerial)
-        while (candidate in memberRegistry || sKey in reservedMemberYearSerials) {
+        var sKey = serialKey(registrationYear, nextSerial, epoch)
+        while (
+            candidate.uppercase(Locale.US) in activeMemberCodes ||
+            (epoch == 0 && candidate in memberRegistry) ||
+            (epoch > 0 && memberRegistry[candidate]?.status == IdRegistryStatus.ACTIVE) ||
+            sKey in reservedMemberYearSerials
+        ) {
             nextSerial += 1
             candidate = BaglaIdSystem.formatMemberId(registrationYear, resolvedInitials, nextSerial)
-            sKey = serialKey(registrationYear, nextSerial)
+            sKey = serialKey(registrationYear, nextSerial, epoch)
         }
         yearlyMemberCounters[registrationYear] = nextSerial
         reservedMemberYearSerials.add(sKey)
@@ -1002,9 +1086,10 @@ class BaglaIdRegistryEngine {
         val yr = BaglaIdSystem.extractMemberYear(code)
         val serial = BaglaIdSystem.extractMemberSerial(code) ?: 0
         if (yr != null) {
+            val epoch = resetMemberYearEpochs[yr] ?: 0
             val cur = yearlyMemberCounters[yr] ?: 0
             if (serial > cur) yearlyMemberCounters[yr] = serial
-            if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial))
+            if (serial > 0) reservedMemberYearSerials.add(serialKey(yr, serial, epoch))
         }
         val isNew = code !in memberRegistry
         val now = System.currentTimeMillis()
@@ -1049,6 +1134,10 @@ class BaglaIdRegistryEngine {
         yearlyMemberCounters.forEach { (yr, count) -> yearlyObj.put(yr.toString(), count) }
         root.put("yearlyMemberCounters", yearlyObj)
 
+        val resetEpochsObj = org.json.JSONObject()
+        resetMemberYearEpochs.forEach { (yr, ep) -> resetEpochsObj.put(yr.toString(), ep) }
+        root.put("resetMemberYearEpochs", resetEpochsObj)
+
         val deletedFamiliesArr = org.json.JSONArray()
         familyRegistry.values
             .filter { it.status == IdRegistryStatus.DELETED }
@@ -1082,7 +1171,7 @@ class BaglaIdRegistryEngine {
     }
 
     /**
-     * Restores persisted counters, deleted-ID reservations, and generation history from JSON.
+     * Restores persisted counters, reset epochs, deleted-ID reservations, and generation history from JSON.
      */
     fun importStateJson(raw: String?) = synchronized(lock) {
         if (raw.isNullOrBlank()) return@synchronized
@@ -1091,15 +1180,33 @@ class BaglaIdRegistryEngine {
             val savedFamCounter = root.optInt("globalFamilyCounter", 0)
             if (savedFamCounter > globalFamilyCounter) globalFamilyCounter = savedFamCounter
 
+            val resetEpochsObj = root.optJSONObject("resetMemberYearEpochs")
+            if (resetEpochsObj != null) {
+                val rKeys = resetEpochsObj.keys()
+                while (rKeys.hasNext()) {
+                    val key = rKeys.next()
+                    val yr = key.toIntOrNull() ?: continue
+                    val ep = resetEpochsObj.optInt(key, 0)
+                    if (ep > (resetMemberYearEpochs[yr] ?: 0)) {
+                        resetMemberYearEpochs[yr] = ep
+                    }
+                }
+            }
+
             val yearlyObj = root.optJSONObject("yearlyMemberCounters")
             if (yearlyObj != null) {
                 val keys = yearlyObj.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
                     val yr = key.toIntOrNull() ?: continue
-                    val count = yearlyObj.optInt(key, 0)
+                    val count = yearlyObj.optInt(key, 0).coerceAtLeast(0)
                     val cur = yearlyMemberCounters[yr] ?: 0
-                    if (count > cur) yearlyMemberCounters[yr] = count
+                    val isResetYear = (resetMemberYearEpochs[yr] ?: 0) > 0
+                    if (isResetYear) {
+                        yearlyMemberCounters[yr] = count
+                    } else if (count > cur) {
+                        yearlyMemberCounters[yr] = count
+                    }
                 }
             }
 

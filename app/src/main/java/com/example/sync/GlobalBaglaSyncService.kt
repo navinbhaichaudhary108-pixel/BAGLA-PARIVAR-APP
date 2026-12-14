@@ -100,6 +100,7 @@ class GlobalBaglaSyncService(
     private val _restBulletins = MutableStateFlow<List<CommunityRecord>?>(null)
     private val _restReleases = MutableStateFlow<List<AppRelease>?>(null)
     private val _restAccessMembers = MutableStateFlow<List<FamilyAccessMember>?>(null)
+    private val _restMyAccess = MutableStateFlow<FamilyAccessMember?>(null)
 
     @Volatile
     private var restPollingJob: Job? = null
@@ -162,6 +163,28 @@ class GlobalBaglaSyncService(
 
     private suspend fun pollCoreCollectionsOnceViaRest() {
         var anySuccess = false
+
+        runCatching { restClient.getMyGlobalAccessMember(currentUserId) }
+            .onSuccess { access ->
+                if (access != null) {
+                    _restMyAccess.value = access
+                    recordMeta(StreamSyncMeta("my_family_access", isFromCache = false, hasPendingWrites = false))
+                }
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+
+        if (!isCurrentUserApproved.value) {
+            // Pending users only poll their own access doc & published releases until approved
+            runCatching { restClient.listGlobalPublishedReleases() }
+                .onSuccess { list ->
+                    _restReleases.value = list
+                    recordMeta(StreamSyncMeta("releases", isFromCache = false, hasPendingWrites = false))
+                }
+                .onFailure { err -> if (err is CancellationException) throw err }
+            return
+        }
 
         runCatching { restClient.listGlobalMembers() }
             .onSuccess { list ->
@@ -305,19 +328,19 @@ class GlobalBaglaSyncService(
     private val _activeScope = MutableStateFlow<FamilyDataScope>(GLOBAL_BAGLA_SCOPE)
     val activeScope: StateFlow<FamilyDataScope> = _activeScope.asStateFlow()
 
-    // 3. Live Global Shared Family Space Metadata & Connected Accounts
+    // 3. Live Global Shared Family Space Metadata & Single-Doc Approval Observer
     val activeFamilySpace: StateFlow<FamilySpace?> =
         familySpaceRepository.observeFamilySpace(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta)
             .stateIn(serviceScope, SharingStarted.Eagerly, null)
 
-    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = combine(
-        familySpaceRepository.observeFamilyAccessMembers(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta),
-        _restAccessMembers
-    ) { sdkList, restList ->
-        if (sdkList.isNotEmpty()) sdkList else restList.orEmpty()
-    }.stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
+    val myFamilyAccess: StateFlow<FamilyAccessMember?> = combine(
+        familySpaceRepository.observeMyFamilyAccess(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta),
+        _restMyAccess
+    ) { sdkAccess, restAccess ->
+        sdkAccess ?: restAccess
+    }.stateIn(serviceScope, SharingStarted.Eagerly, null)
 
-    // 4. Live Global Admin & Role Resolution
+    // 4. Live Global Admin, Approval & Role Resolution
     val isGlobalAdmin: StateFlow<Boolean> = releaseRepository
         .observeIsAdmin(currentUserId, ::recordMeta)
         .stateIn(
@@ -326,14 +349,50 @@ class GlobalBaglaSyncService(
             initialValue = releaseRepository.isBootstrappedAdmin()
         )
 
+    val isCurrentUserApproved: StateFlow<Boolean> = combine(
+        isGlobalAdmin,
+        myFamilyAccess
+    ) { globalAdmin, myAccess ->
+        releaseRepository.isBootstrappedAdmin() || globalAdmin || (myAccess?.isApprovedMember() == true)
+    }.stateIn(
+        scope = serviceScope,
+        started = SharingStarted.Eagerly,
+        initialValue = releaseRepository.isBootstrappedAdmin()
+    )
+
+    val isCurrentUserPending: StateFlow<Boolean> = combine(
+        isCurrentUserApproved,
+        myFamilyAccess
+    ) { approved, myAccess ->
+        !approved && (myAccess == null || myAccess.isPendingMember())
+    }.stateIn(
+        scope = serviceScope,
+        started = SharingStarted.Eagerly,
+        initialValue = !releaseRepository.isBootstrappedAdmin()
+    )
+
+    val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = isCurrentUserApproved.flatMapLatest { approved ->
+        if (!approved) {
+            flowOf(emptyList())
+        } else {
+            combine(
+                familySpaceRepository.observeFamilyAccessMembers(GLOBAL_FAMILY_ID, currentUserId, ::recordMeta),
+                _restAccessMembers
+            ) { sdkList, restList ->
+                if (sdkList.isNotEmpty()) sdkList else restList.orEmpty()
+            }
+        }
+    }.stateIn(serviceScope, SharingStarted.Eagerly, emptyList())
+
     val currentUserRole: StateFlow<UserRole> = combine(
         isGlobalAdmin,
+        myFamilyAccess,
         familyAccessMembers
-    ) { globalAdmin, accessList ->
+    ) { globalAdmin, myDoc, accessList ->
         if (releaseRepository.isBootstrappedAdmin()) {
             UserRole.SUPER_ADMIN
         } else {
-            val myAccess = accessList.firstOrNull { it.uid == currentUserId || it.id == currentUserId }
+            val myAccess = myDoc ?: accessList.firstOrNull { it.uid == currentUserId || it.id == currentUserId }
             when {
                 myAccess != null -> myAccess.resolvedRole()
                 globalAdmin -> UserRole.ADMIN
@@ -346,8 +405,8 @@ class GlobalBaglaSyncService(
         initialValue = if (releaseRepository.isBootstrappedAdmin()) UserRole.SUPER_ADMIN else UserRole.FAMILY_MEMBER
     )
 
-    val isAdmin: StateFlow<Boolean> = combine(isGlobalAdmin, currentUserRole) { globalAdmin, role ->
-        globalAdmin || role == UserRole.SUPER_ADMIN || role == UserRole.ADMIN || role == UserRole.BRANCH_ADMIN
+    val isAdmin: StateFlow<Boolean> = combine(isGlobalAdmin, currentUserRole, isCurrentUserApproved) { globalAdmin, role, approved ->
+        globalAdmin || (approved && (role == UserRole.SUPER_ADMIN || role == UserRole.ADMIN || role == UserRole.BRANCH_ADMIN))
     }.stateIn(
         scope = serviceScope,
         started = SharingStarted.Eagerly,
@@ -355,35 +414,104 @@ class GlobalBaglaSyncService(
     )
 
     // 5. Global Shared Real-Time Data Streams (`families/bagla_parivar_global/{collectionName}`)
-    // Each core stream combines Firestore onSnapshot + automatic 5s REST API fallback!
+    // Gated by `isCurrentUserApproved` so newly joined PENDING users never hit PERMISSION_DENIED
+    // and automatically unlock live sync the instant an Admin approves them.
     val membersState: StateFlow<UiState<List<FamilyMember>>> =
-        familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
-            .toGlobalUiStateWithRestFallback("members", "Failed to load family members", _restMembers)
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                combine(
+                    familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                        .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
+                        .wrapStreamUiState("members", "Failed to load family members"),
+                    _restMembers,
+                    _restFallbackActive
+                ) { sdkState, restData, restActive ->
+                    when {
+                        restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                        sdkState is UiState.Success -> sdkState
+                        restData != null -> UiState.Success(restData)
+                        else -> sdkState
+                    }
+                }
+            }
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
-        familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("family_profiles", "Failed to load family profiles")
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                .wrapStreamUiState("family_profiles", "Failed to load family profiles")
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> =
-        familyRepository.observeActivityLogs(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("activity_logs", "Failed to load activity logs")
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else familyRepository.observeActivityLogs(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                .wrapStreamUiState("activity_logs", "Failed to load activity logs")
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val eventsState: StateFlow<UiState<List<FamilyEvent>>> =
-        familyRepository.observeFamilyEvents(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiStateWithRestFallback("events", "Failed to load family events", _restEvents)
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else combine(
+                familyRepository.observeFamilyEvents(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                    .wrapStreamUiState("events", "Failed to load family events"),
+                _restEvents,
+                _restFallbackActive
+            ) { sdkState, restData, restActive ->
+                when {
+                    restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                    sdkState is UiState.Success -> sdkState
+                    restData != null -> UiState.Success(restData)
+                    else -> sdkState
+                }
+            }
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val galleryState: StateFlow<UiState<List<GalleryItem>>> =
-        familyRepository.observeGalleryItems(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiState("gallery_items", "Failed to load family gallery")
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else familyRepository.observeGalleryItems(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                .wrapStreamUiState("gallery_items", "Failed to load family gallery")
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val businessesState: StateFlow<UiState<List<FamilyBusiness>>> =
-        ecosystemRepository.observeBusinesses(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiStateWithRestFallback("businesses", "Failed to load businesses", _restBusinesses)
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else combine(
+                ecosystemRepository.observeBusinesses(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                    .wrapStreamUiState("businesses", "Failed to load businesses"),
+                _restBusinesses,
+                _restFallbackActive
+            ) { sdkState, restData, restActive ->
+                when {
+                    restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                    sdkState is UiState.Success -> sdkState
+                    restData != null -> UiState.Success(restData)
+                    else -> sdkState
+                }
+            }
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
-        ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-            .toGlobalUiStateWithRestFallback("bulletins", "Failed to load community bulletins", _restBulletins)
+        isCurrentUserApproved.flatMapLatest { approved ->
+            if (!approved) flowOf(UiState.Success(emptyList()))
+            else combine(
+                ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                    .wrapStreamUiState("bulletins", "Failed to load community bulletins"),
+                _restBulletins,
+                _restFallbackActive
+            ) { sdkState, restData, restActive ->
+                when {
+                    restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                    sdkState is UiState.Success -> sdkState
+                    restData != null -> UiState.Success(restData)
+                    else -> sdkState
+                }
+            }
+        }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     // 6. STRICT OWNER-ONLY PRIVATE VAULTS (NEVER SHARED)
     val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> =
@@ -425,8 +553,8 @@ class GlobalBaglaSyncService(
         activeFamilySpace,
         familyAccessMembers,
         _lastWriteError,
-        combine(_connectionTimedOut, _restFallbackActive) { t, r -> t to r }
-    ) { healthMap, space, accessMembers, writeError, (timedOut, restActive) ->
+        combine(_connectionTimedOut, _restFallbackActive, isCurrentUserPending) { t, r, p -> Triple(t, r, p) }
+    ) { healthMap, space, accessMembers, writeError, (timedOut, restActive, isPending) ->
         val streams = healthMap.values
         val coreError = CORE_GLOBAL_STREAMS
             .mapNotNull { key -> healthMap[key]?.errorMessage?.takeIf { it.isNotBlank() } }
@@ -442,6 +570,7 @@ class GlobalBaglaSyncService(
 
         val status = when {
             !writeError.isNullOrBlank() -> SyncStatus.ERROR
+            isPending -> SyncStatus.ONLINE_SYNCED
             healthyCoreCount > 0 -> SyncStatus.ONLINE_SYNCED
             !coreError.isNullOrBlank() -> SyncStatus.ERROR
             timedOut -> SyncStatus.ERROR
@@ -450,7 +579,7 @@ class GlobalBaglaSyncService(
             else -> SyncStatus.ONLINE_SYNCED
         }
 
-        val timeoutMsg = if (timedOut && healthyCoreCount == 0 && coreError.isNullOrBlank() && writeError.isNullOrBlank()) {
+        val timeoutMsg = if (!isPending && timedOut && healthyCoreCount == 0 && coreError.isNullOrBlank() && writeError.isNullOrBlank()) {
             "[UNAVAILABLE] Firestore server did not respond. Check internet connection or Firestore rules."
         } else null
 
@@ -460,15 +589,16 @@ class GlobalBaglaSyncService(
             activeFamilyName = space?.gujaratiFamilyName?.ifBlank { space.familyName }
                 ?: "ગ્લોબલ બગલા પરિવાર",
             activeJoinCode = "",
-            connectedMemberCount = accessMembers.count { it.status == "APPROVED" }.coerceAtLeast(1),
+            connectedMemberCount = accessMembers.count { it.isApprovedMember() }.coerceAtLeast(1),
             activeListenerCount = streams.count { it.errorMessage == null },
             pendingWritesStreams = 0,
             lastSyncedAtMillis = lastSynced,
-            lastErrorMessage = if (healthyCoreCount > 0) null else (anyStreamError ?: timeoutMsg),
+            lastErrorMessage = if (isPending || healthyCoreCount > 0) null else (anyStreamError ?: timeoutMsg),
             lastWriteError = writeError,
             isRestFallbackActive = restActive && healthyCoreCount > 0,
             canMigratePersonalToFamily = false,
-            canMigrateLocalToCloud = false
+            canMigrateLocalToCloud = false,
+            isPendingApproval = isPending
         )
     }.stateIn(
         scope = serviceScope,

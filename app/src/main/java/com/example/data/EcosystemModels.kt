@@ -53,6 +53,7 @@ data class FamilyBusiness(
     val ratingSum: Long = 0L,
     val ratingCount: Long = 0L,
     val ratingsByUser: Map<String, Long> = emptyMap(),
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -98,6 +99,7 @@ data class CommunityRecord(
     val status: String = "ACTIVE",
     val verified: Boolean = false,
     val consentGiven: Boolean = false,
+    val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

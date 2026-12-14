@@ -279,45 +279,82 @@ fun SharedFamilySyncCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // Green Global Live Status Badge
-                Surface(
-                    color = GlobalSyncGreenBg,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GlobalSyncGreenBorder.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("global_live_sync_badge")
-                ) {
-                    Row(
+                // Pending Approval Notice OR Green Global Live Status Badge
+                if (syncDiagnostics.isPendingApproval) {
+                    Surface(
+                        color = Color(0xFFFFF8E1),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFFFB300).copy(alpha = 0.65f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .testTag("global_pending_approval_banner")
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(GlobalSyncGreenDot)
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.CloudDone,
-                            contentDescription = "Global Live Sync Active",
-                            tint = GlobalSyncGreenDot,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = if (isGu) {
-                                "ગ્લોબલ બગલા પરિવાર • લાઇવ સિંક ચાલુ (બધા સભ્યો જોડાયેલા છે)"
-                            } else {
-                                "Global Bagla Parivar • Live Sync Active (All Members Connected)"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = GlobalSyncGreenText,
-                            modifier = Modifier.weight(1f)
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudSync,
+                                contentDescription = "Pending Admin Approval",
+                                tint = Color(0xFFE65100),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (isGu) {
+                                    "⏳ એડમિન મંજૂરી બાકી છે — તમે તમારી પ્રાથમિક સભ્ય નોંધણી મોકલી શકો છો. મંજૂરી મળતાં જ પરિવારનો સંપૂર્ણ ડેટા ઓટોમેટિક ખુલી જશે."
+                                } else {
+                                    "⏳ Pending Admin Approval — You may submit your initial member registration profile. Full family sync unlocks automatically once an Admin approves your account."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFBF360C),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = GlobalSyncGreenBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GlobalSyncGreenBorder.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("global_live_sync_badge")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(GlobalSyncGreenDot)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.CloudDone,
+                                contentDescription = "Global Live Sync Active",
+                                tint = GlobalSyncGreenDot,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (isGu) {
+                                    "ગ્લોબલ બગલા પરિવાર • લાઇવ સિંક ચાલુ (બધા સભ્યો જોડાયેલા છે)"
+                                } else {
+                                    "Global Bagla Parivar • Live Sync Active (All Members Connected)"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = GlobalSyncGreenText,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
@@ -460,14 +497,46 @@ fun SharedFamilySyncCard(
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = accRole.label(language),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = GlobalSyncGreenDot,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = accRole.label(language),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (acc.isApprovedMember()) GlobalSyncGreenDot else Color(0xFFE65100),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (!acc.isApprovedMember()) {
+                                                Text(
+                                                    text = if (isGu) "⏳ મંજૂરી બાકી" else "⏳ Pending",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFFE65100),
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
                                     }
                                     if (isAdmin && !isSelf && accRole != UserRole.SUPER_ADMIN) {
+                                        if (!acc.isApprovedMember()) {
+                                            Button(
+                                                onClick = {
+                                                    onUpdateMemberRole(
+                                                        acc.uid.ifBlank { acc.id },
+                                                        UserRole.FAMILY_MEMBER,
+                                                        "APPROVED"
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("approve_access_member_${acc.uid.ifBlank { acc.id }}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.CheckCircle,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(if (isGu) "✓ મંજૂર કરો (Approve Member)" else "✓ Approve Member")
+                                            }
+                                        }
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -478,7 +547,7 @@ fun SharedFamilySyncCard(
                                                 UserRole.READ_ONLY_MEMBER
                                             ).forEach { targetRole ->
                                                 FilterChip(
-                                                    selected = accRole == targetRole && acc.status == "APPROVED",
+                                                    selected = accRole == targetRole && acc.isApprovedMember(),
                                                     onClick = {
                                                         onUpdateMemberRole(
                                                             acc.uid.ifBlank { acc.id },

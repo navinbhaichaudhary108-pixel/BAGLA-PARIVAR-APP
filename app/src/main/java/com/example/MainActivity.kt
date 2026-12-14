@@ -121,6 +121,7 @@ import com.example.ui.screens.HubSection
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.MemberRegistrationDialog
 import com.example.ui.screens.AppCreatorScreen
+import com.example.ui.screens.ParivarMusicStudioScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.AiAgentScreen
@@ -411,6 +412,7 @@ private fun LocalBaglaApp(
     val branches by localViewModel.allBranches.collectAsStateWithLifecycle()
     val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
     val idGenerationHistory by localViewModel.idGenerationHistory.collectAsStateWithLifecycle()
+    val currentYearMemberCounter by localViewModel.currentYearMemberCounter.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     var savedPersonalName by remember(context) {
@@ -497,7 +499,10 @@ private fun LocalBaglaApp(
         onApproveMember = { id, status -> localViewModel.approveMember(id, status) },
         onSignOut = onOpenGoogleSignIn,
         idGenerationHistory = idGenerationHistory,
-        likedBusinessIds = likedBusinessIds
+        likedBusinessIds = likedBusinessIds,
+        currentYearMemberCounter = currentYearMemberCounter,
+        isResettingMemberIdCounter = false,
+        onResetMemberIdCounter = { onDone -> localViewModel.resetMemberIdCounter(onDone) }
     )
 }
 
@@ -599,6 +604,8 @@ private fun AuthenticatedBaglaApp(
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val idGenerationHistory by viewModel.idGenerationHistory.collectAsStateWithLifecycle()
     val likedBusinessIds by viewModel.likedBusinessIds.collectAsStateWithLifecycle()
+    val currentYearMemberCounter by viewModel.currentYearMemberCounter.collectAsStateWithLifecycle()
+    val isResettingMemberIdCounter by viewModel.isResettingMemberIdCounter.collectAsStateWithLifecycle()
 
     // Apply cloud-synced UI preferences when loaded on a new/reinstalled device
     val cloudProfile = (userProfileState as? UiState.Success)?.data
@@ -779,7 +786,10 @@ private fun AuthenticatedBaglaApp(
         forceSyncResult = forceSyncResult,
         onDismissForceSyncResult = { viewModel.dismissForceSyncResult() },
         idGenerationHistory = idGenerationHistory,
-        likedBusinessIds = likedBusinessIds
+        likedBusinessIds = likedBusinessIds,
+        currentYearMemberCounter = currentYearMemberCounter,
+        isResettingMemberIdCounter = isResettingMemberIdCounter,
+        onResetMemberIdCounter = { onDone -> viewModel.resetMemberIdCounter(onDone) }
     )
 }
 
@@ -864,7 +874,10 @@ private fun BaglaAppScaffold(
     forceSyncResult: ForceSyncResult? = null,
     onDismissForceSyncResult: () -> Unit = {},
     idGenerationHistory: List<com.example.domain.IdGenerationHistoryEntry> = emptyList(),
-    likedBusinessIds: Set<String> = emptySet()
+    likedBusinessIds: Set<String> = emptySet(),
+    currentYearMemberCounter: Int = 0,
+    isResettingMemberIdCounter: Boolean = false,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -884,6 +897,7 @@ private fun BaglaAppScaffold(
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
     var showAiAgentOverlay by remember { mutableStateOf(false) }
+    var showMusicStudioOverlay by remember { mutableStateOf(false) }
     var showSettingsApkOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
     var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -908,6 +922,7 @@ private fun BaglaAppScaffold(
         showRelationshipFinderOverlay ||
         showAppCreatorOverlay ||
         showAiAgentOverlay ||
+        showMusicStudioOverlay ||
         showSettingsApkOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
@@ -1047,6 +1062,16 @@ private fun BaglaAppScaffold(
         return
     }
 
+    // 2e. AI Heritage & Celebration Music Studio Overlay ("🎵 પરિવાર મ્યુઝિક અને ધૂન સ્ટુડિયો")
+    if (showMusicStudioOverlay) {
+        ParivarMusicStudioScreen(
+            language = language,
+            apiKey = aiViewModel.resolveActiveApiKey(),
+            onBack = { showMusicStudioOverlay = false }
+        )
+        return
+    }
+
     // 3. SARTHI AI Full Assistant Overlay
     if (showSarthiAiOverlay) {
         BackHandler { showSarthiAiOverlay = false }
@@ -1106,6 +1131,10 @@ private fun BaglaAppScaffold(
                     onOpenSettings = {
                         showSarthiAiOverlay = false
                         selectedTab = MainTab.PROFILE
+                    },
+                    onOpenMusicStudio = {
+                        showSarthiAiOverlay = false
+                        showMusicStudioOverlay = true
                     }
                 )
             }
@@ -1473,6 +1502,7 @@ private fun BaglaAppScaffold(
                     onNavigateToProfile = { showSettingsApkOverlay = true },
                     onOpenAppCreator = { showAppCreatorOverlay = true },
                     onOpenAiAgent = { showAiAgentOverlay = true },
+                    onOpenMusicStudio = { showMusicStudioOverlay = true },
                     syncDiagnostics = syncDiagnostics
                 )
 
@@ -1513,7 +1543,8 @@ private fun BaglaAppScaffold(
                         selectedTab = MainTab.TREE
                     },
                     onOpenSettings = { selectedTab = MainTab.PROFILE },
-                    onInputFocusChanged = { active -> isSarthiChatInputActive = active }
+                    onInputFocusChanged = { active -> isSarthiChatInputActive = active },
+                    onOpenMusicStudio = { showMusicStudioOverlay = true }
                 )
 
                 MainTab.BUSINESS -> BusinessHubScreen(
@@ -1583,7 +1614,10 @@ private fun BaglaAppScaffold(
                     onTriggerGlobalSyncCheck = onTriggerGlobalSyncCheck,
                     forceSyncResult = forceSyncResult,
                     onDismissForceSyncResult = onDismissForceSyncResult,
-                    idGenerationHistory = idGenerationHistory
+                    idGenerationHistory = idGenerationHistory,
+                    currentYearMemberCounter = currentYearMemberCounter,
+                    isResettingMemberIdCounter = isResettingMemberIdCounter,
+                    onResetMemberIdCounter = onResetMemberIdCounter
                 )
             }
         }

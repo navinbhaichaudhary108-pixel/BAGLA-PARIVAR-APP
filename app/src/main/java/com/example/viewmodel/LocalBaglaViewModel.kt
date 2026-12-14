@@ -77,9 +77,33 @@ class LocalBaglaViewModel(
     private val _idGenerationHistory = MutableStateFlow(idRegistryEngine.getHistory())
     val idGenerationHistory: StateFlow<List<IdGenerationHistoryEntry>> = _idGenerationHistory.asStateFlow()
 
+    private val _currentYearMemberCounter = MutableStateFlow(
+        idRegistryEngine.getYearlyMemberCounter(BaglaIdSystem.currentYear())
+    )
+    val currentYearMemberCounter: StateFlow<Int> = _currentYearMemberCounter.asStateFlow()
+
     private fun persistIdRegistryState() {
         store.saveIdRegistryStateJson(idRegistryEngine.exportStateJson())
+        _currentYearMemberCounter.value = idRegistryEngine.getYearlyMemberCounter(BaglaIdSystem.currentYear())
         _idGenerationHistory.value = idRegistryEngine.getHistory()
+    }
+
+    fun resetMemberIdCounter(onComplete: (Boolean, String) -> Unit = { _, _ -> }) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val year = BaglaIdSystem.currentYear()
+        idRegistryEngine.resetMemberCounter(year = year)
+        persistIdRegistryState()
+        logLocalActivity(
+            action = "MEMBER_ID_COUNTER_RESET",
+            summary = "Local Member ID counter for $year reset to 0000 (Next: 0001)"
+        )
+        val msg = if (isGu) {
+            "✅ Member ID નંબરિંગ રીસેટ થઈ ગયું! હવે નવો સભ્ય 0001 થી શરૂ થશે."
+        } else {
+            "✅ Member ID counter reset! The next new member will start from 0001."
+        }
+        _statusBanner.value = msg
+        onComplete(true, msg)
     }
 
     private val _activityLogs = MutableStateFlow(store.loadActivityLogs())

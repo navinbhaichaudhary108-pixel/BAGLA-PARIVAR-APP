@@ -325,7 +325,8 @@ class FamilyRepository(
         activityAction: String,
         activitySummary: String,
         actorName: String,
-        actorRole: String
+        actorRole: String,
+        isPendingInitialRegistration: Boolean = false
     ): Result<String> {
         val isEdit = member.id.isNotBlank()
         val colRef = scope.rootDoc(db).collection("members")
@@ -333,15 +334,21 @@ class FamilyRepository(
         val logRef = scope.rootDoc(db).collection("activity_logs").document()
         val path = docRef.path
         return try {
-            requireAuthorizedForScope(scope)
+            val uid = requireAuthorizedForScope(scope)
             runCatching { db.enableNetwork() }
             val mutableFields = buildMemberMutableFields(
                 member = member,
                 allowPrivilegedFields = !isEdit || canModifyPrivilegedFields
             )
             val createPayload = mutableFields.toMutableMap().apply {
-                if (!containsKey("memberRole")) put("memberRole", "FAMILY_MEMBER")
-                if (!containsKey("approvalStatus")) put("approvalStatus", "APPROVED")
+                put("createdBy", uid)
+                if (isPendingInitialRegistration) {
+                    put("memberRole", "FAMILY_MEMBER")
+                    put("approvalStatus", "PENDING")
+                } else {
+                    if (!containsKey("memberRole")) put("memberRole", "FAMILY_MEMBER")
+                    if (!containsKey("approvalStatus")) put("approvalStatus", "APPROVED")
+                }
                 put("createdAt", FieldValue.serverTimestamp())
             }
             val safeRole = if (actorRole in MEMBER_ROLES) actorRole else "FAMILY_MEMBER"
@@ -353,26 +360,30 @@ class FamilyRepository(
                 "createdAt" to FieldValue.serverTimestamp()
             )
             try {
-                val batch = db.batch()
-                if (isEdit) {
-                    batch.update(docRef, mutableFields)
+                if (!isEdit && isPendingInitialRegistration) {
+                    docRef.set(createPayload).await()
                 } else {
-                    batch.set(docRef, createPayload)
-                }
-                lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
-                    if (relId.isNotBlank() && relId != docRef.id) {
-                        batch.update(
-                            colRef.document(relId),
-                            mapOf(
-                                "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
-                                "generation" to newGen.coerceIn(1L, 12L),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
+                    val batch = db.batch()
+                    if (isEdit) {
+                        batch.update(docRef, mutableFields)
+                    } else {
+                        batch.set(docRef, createPayload)
                     }
+                    lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
+                        if (relId.isNotBlank() && relId != docRef.id) {
+                            batch.update(
+                                colRef.document(relId),
+                                mapOf(
+                                    "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
+                                    "generation" to newGen.coerceIn(1L, 12L),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                    }
+                    batch.set(logRef, logPayload)
+                    batch.commit().await()
                 }
-                batch.set(logRef, logPayload)
-                batch.commit().await()
             } catch (sdkErr: Exception) {
                 if (sdkErr is CancellationException) throw sdkErr
                 val rest = restClient ?: throw sdkErr
@@ -382,22 +393,24 @@ class FamilyRepository(
                     fields = if (isEdit) mutableFields else createPayload,
                     mergeFields = isEdit
                 )
-                lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
-                    if (relId.isNotBlank() && relId != docRef.id) {
-                        runCatching {
-                            rest.patchDocument(
-                                documentPath = "${scope.rootPath()}/members/$relId",
-                                fields = mapOf(
-                                    "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
-                                    "generation" to newGen.coerceIn(1L, 12L),
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                ),
-                                mergeFields = true
-                            )
+                if (!isPendingInitialRegistration) {
+                    lineageUpdates.take(400).forEach { (relId, newBranch, newGen) ->
+                        if (relId.isNotBlank() && relId != docRef.id) {
+                            runCatching {
+                                rest.patchDocument(
+                                    documentPath = "${scope.rootPath()}/members/$relId",
+                                    fields = mapOf(
+                                        "branchName" to newBranch.trim().ifBlank { "મુખ્ય શાખા" }.take(80),
+                                        "generation" to newGen.coerceIn(1L, 12L),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    ),
+                                    mergeFields = true
+                                )
+                            }
                         }
                     }
+                    runCatching { rest.patchDocument(logRef.path, logPayload, mergeFields = false) }
                 }
-                runCatching { rest.patchDocument(logRef.path, logPayload, mergeFields = false) }
             }
             Result.success(docRef.id)
         } catch (e: CancellationException) {
@@ -812,10 +825,13 @@ class FamilyRepository(
         val docRef = if (isEdit) colRef.document(event.id) else colRef.document()
         val path = docRef.path
         return try {
-            requireAuthorizedForScope(scope)
+            val uid = requireAuthorizedForScope(scope)
             runCatching { db.enableNetwork() }
             val mutableFields = buildFamilyEventFields(event)
-            val createPayload = mutableFields + ("createdAt" to FieldValue.serverTimestamp())
+            val createPayload = mutableFields + mapOf(
+                "createdBy" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
             try {
                 if (isEdit) {
                     docRef.update(mutableFields).await()
@@ -913,8 +929,8 @@ class FamilyRepository(
         val docRef = colRef.document()
         val path = docRef.path
         return try {
-            requireAuthorizedForScope(scope)
-            val payload = buildGalleryItemPayload(item)
+            val uid = requireAuthorizedForScope(scope)
+            val payload = buildGalleryItemPayload(item) + ("createdBy" to uid)
             try {
                 docRef.set(payload).await()
             } catch (e: FirebaseFirestoreException) {

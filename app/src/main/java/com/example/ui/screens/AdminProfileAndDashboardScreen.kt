@@ -47,12 +47,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +99,10 @@ fun AdminProfileAndDashboardSection(
     onOpenFamilyProfiles: () -> Unit,
     onApproveMember: (String, String) -> Unit,
     onExportJsonBackup: () -> String,
-    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList()
+    idGenerationHistory: List<IdGenerationHistoryEntry> = emptyList(),
+    currentYearMemberCounter: Int = 0,
+    isResettingMemberIdCounter: Boolean = false,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -274,7 +283,10 @@ fun AdminProfileAndDashboardSection(
             familyProfiles = familyProfiles,
             members = members,
             idGenerationHistory = idGenerationHistory,
-            language = language
+            language = language,
+            currentYearMemberCounter = currentYearMemberCounter,
+            isResettingMemberIdCounter = isResettingMemberIdCounter,
+            onResetMemberIdCounter = onResetMemberIdCounter
         )
 
         // 4. Admin Management Actions (Family Profiles & Data Export/Backup)
@@ -463,7 +475,10 @@ private fun AdminIdSystemManagementCard(
     familyProfiles: List<FamilyProfile>,
     members: List<FamilyMember>,
     idGenerationHistory: List<IdGenerationHistoryEntry>,
-    language: AppLanguage
+    language: AppLanguage,
+    currentYearMemberCounter: Int = 0,
+    isResettingMemberIdCounter: Boolean = false,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     var idSearchQuery by remember { mutableStateOf("") }
@@ -628,6 +643,14 @@ private fun AdminIdSystemManagementCard(
                     }
                 }
             }
+
+            // 2b. One-Tap Member ID Counter Reset (Spark Free Plan — Client-Side Atomic Transaction)
+            MemberIdCounterResetSection(
+                currentYearMemberCounter = currentYearMemberCounter,
+                isResetting = isResettingMemberIdCounter,
+                language = language,
+                onResetMemberIdCounter = onResetMemberIdCounter
+            )
 
             // 3. Family ID & Member ID Search
             OutlinedTextField(
@@ -980,3 +1003,187 @@ private fun AdminIdSystemManagementCard(
         }
     }
 }
+
+@Composable
+internal fun MemberIdCounterResetSection(
+    currentYearMemberCounter: Int,
+    isResetting: Boolean,
+    language: AppLanguage,
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit
+) {
+    val isGu = language == AppLanguage.GUJARATI
+    var showConfirmDialog by remember { mutableStateOf(false) }
+    var resetFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    val nextSerialFormatted = remember(currentYearMemberCounter) {
+        String.format(Locale.US, "%04d", (currentYearMemberCounter + 1).coerceAtLeast(1))
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("member_id_counter_reset_section"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isGu) "આગળનો Member ID ક્રમ" else "Next Member ID Serial",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "#$nextSerialFormatted",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                            .testTag("next_member_id_serial_badge")
+                    )
+                }
+            }
+
+            Text(
+                text = if (isGu) {
+                    "નવા ઉમેરાતા સભ્યો (નવો સભ્ય / AI Agent) માટે ક્રમ 0001 થી ફરી શરૂ કરવા નીચે ક્લિક કરો. જૂના સભ્યોના રેકોર્ડ સુરક્ષિત રહેશે."
+                } else {
+                    "Reset the sequence counter to 0 so the next added member (New Member / AI Agent) starts from 0001. Existing member records stay untouched."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedButton(
+                onClick = { showConfirmDialog = true },
+                enabled = !isResetting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("admin_reset_member_id_counter_btn"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.primary
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+            ) {
+                if (isResetting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isGu) "Member ID કાઉન્ટર રીસેટ થઈ રહ્યું છે..." else "Resetting Member ID Counter...",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = if (isGu) "Member ID નંબરિંગ રીસેટ કરો" else "Reset Member ID numbering",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isGu) {
+                            "🔄 Member ID નંબરિંગ રીસેટ કરો (Start from 0001)"
+                        } else {
+                            "🔄 Reset Member ID Numbering (Start from 0001)"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            resetFeedback?.let { (success, message) ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (success) {
+                        Color(0xFF1B873F).copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (success) Color(0xFF1B873F) else MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("member_id_reset_feedback_text")
+                    )
+                }
+            }
+        }
+    }
+
+    if (showConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isResetting) showConfirmDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.RestartAlt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = if (isGu) {
+                        "Member ID નંબરિંગ રીસેટ કરવું છે?"
+                    } else {
+                        "Reset Member ID Numbering?"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isGu) {
+                        "આ વિકલ્પ Firestore Member ID કાઉન્ટરને 0 પર રીસેટ કરશે જેથી હવે પછી ઉમેરાતા પ્રથમ નવા સભ્યને 0001 થી ક્રમશઃ નંબર (0001 → 0002 → 0003...) મળશે.\n\nહાલના કોઈ પણ સભ્યનો ડેટા ડિલીટ કે બદલાશે નહીં અને ડુપ્લિકેટ ID આપમેળે ટાળવામાં આવશે."
+                    } else {
+                        "This will reset the Firestore Member ID counter to 0 so the very next newly added member starts fresh from 0001 sequentially (0001 → 0002 → 0003...).\n\nNo existing members will be deleted or modified, and duplicate IDs are automatically prevented."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmDialog = false
+                        onResetMemberIdCounter { ok, msg ->
+                            resetFeedback = ok to msg
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_reset_member_id_counter_btn")
+                ) {
+                    Text(if (isGu) "હા, 0001 થી રીસેટ કરો" else "Yes, Reset to 0001")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirmDialog = false },
+                    modifier = Modifier.testTag("cancel_reset_member_id_counter_btn")
+                ) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
+}
+

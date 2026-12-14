@@ -262,6 +262,7 @@ class FirestoreRestFallbackClient(
             getDocument("families/$GLOBAL_FAMILY_ID/members_access/$userId")
         }.getOrNull()
         if (existingAccess == null) {
+            val initialStatus = if (isBootstrappedAdmin) "APPROVED" else "PENDING"
             patchDocument(
                 documentPath = "families/$GLOBAL_FAMILY_ID/members_access/$userId",
                 fields = mapOf(
@@ -269,7 +270,8 @@ class FirestoreRestFallbackClient(
                     "displayName" to safeName,
                     "email" to safeEmail,
                     "role" to desiredRole,
-                    "status" to "APPROVED",
+                    "status" to initialStatus,
+                    "isApproved" to isBootstrappedAdmin,
                     "joinCode" to "GLOBAL",
                     "joinedAt" to RestTimestamp(nowIso),
                     "updatedAt" to RestTimestamp(nowIso)
@@ -312,6 +314,11 @@ class FirestoreRestFallbackClient(
         listCollectionDocuments("families/$GLOBAL_FAMILY_ID/members_access")
             .map { (id, fields) -> mapToAccessMember(id, fields) }
             .sortedBy { it.displayName.lowercase() }
+
+    suspend fun getMyGlobalAccessMember(uid: String): FamilyAccessMember? {
+        val fields = getDocument("families/$GLOBAL_FAMILY_ID/members_access/$uid") ?: return null
+        return mapToAccessMember(uid, fields)
+    }
 
     // --- TYPED DOCUMENT MAPPERS ---
 
@@ -373,6 +380,7 @@ class FirestoreRestFallbackClient(
             com.example.domain.MemberRelationshipNotes.extractMemberCode(f.str("contributions"))
         },
         familyCode = f.str("familyCode"),
+        createdBy = f.str("createdBy"),
         createdAt = f.ts("createdAt"),
         updatedAt = f.ts("updatedAt")
     )
@@ -391,6 +399,7 @@ class FirestoreRestFallbackClient(
         rsvpMaybe = f.lng("rsvpMaybe", 0L),
         myRsvp = f.str("myRsvp"),
         rsvpByUser = f.strMap("rsvpByUser"),
+        createdBy = f.str("createdBy"),
         createdAt = f.ts("createdAt"),
         updatedAt = f.ts("updatedAt")
     )
@@ -399,7 +408,10 @@ class FirestoreRestFallbackClient(
         val mapsUrl = f.str("mapsUrl")
         val website = f.str("website")
         val parsedCoords = com.example.domain.BusinessLocationHelper.parseCoordinatesFromInput(mapsUrl)
-        val parsedOwnerUid = com.example.domain.BusinessLocationHelper.extractOwnerUidFromWebsite(website)
+        val rawCreatedBy = f.str("createdBy")
+        val parsedOwnerUid = rawCreatedBy.ifBlank {
+            com.example.domain.BusinessLocationHelper.extractOwnerUidFromWebsite(website)
+        }
         return FamilyBusiness(
             id = id,
             businessName = f.str("businessName"),
@@ -425,6 +437,7 @@ class FirestoreRestFallbackClient(
             ratingSum = f.lng("ratingSum", 0L),
             ratingCount = f.lng("ratingCount", 0L),
             ratingsByUser = f.longMap("ratingsByUser"),
+            createdBy = rawCreatedBy.ifBlank { parsedOwnerUid },
             createdAt = f.ts("createdAt"),
             updatedAt = f.ts("updatedAt")
         )
@@ -448,6 +461,7 @@ class FirestoreRestFallbackClient(
         status = f.str("status", "ACTIVE"),
         verified = f.bool("verified", false),
         consentGiven = f.bool("consentGiven", false),
+        createdBy = f.str("createdBy"),
         createdAt = f.ts("createdAt"),
         updatedAt = f.ts("updatedAt")
     )
@@ -477,7 +491,8 @@ class FirestoreRestFallbackClient(
         displayName = f.str("displayName"),
         email = f.str("email"),
         role = f.str("role", "FAMILY_MEMBER"),
-        status = f.str("status", "APPROVED"),
+        status = f.str("status", "PENDING"),
+        approvedFlag = f["isApproved"] as? Boolean,
         joinCode = f.str("joinCode", "GLOBAL"),
         joinedAt = f.ts("joinedAt"),
         updatedAt = f.ts("updatedAt")

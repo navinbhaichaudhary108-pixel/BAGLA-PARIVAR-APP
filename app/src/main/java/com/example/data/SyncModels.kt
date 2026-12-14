@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 /**
@@ -86,12 +87,21 @@ data class FamilyAccessMember(
     val displayName: String = "",
     val email: String = "",
     val role: String = "FAMILY_MEMBER",
-    val status: String = "APPROVED",
+    val status: String = "PENDING",
+    @get:PropertyName("isApproved")
+    @PropertyName("isApproved")
+    val approvedFlag: Boolean? = null,
     val joinCode: String = "",
     @ServerTimestamp val joinedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun resolvedRole(): UserRole = UserRole.fromRaw(role)
+
+    fun isApprovedMember(): Boolean =
+        status.equals("APPROVED", ignoreCase = true) || approvedFlag == true
+
+    fun isPendingMember(): Boolean =
+        !isApprovedMember() && status.equals("PENDING", ignoreCase = true)
 }
 
 /**
@@ -137,7 +147,8 @@ data class SyncDiagnosticsState(
     val lastWriteError: String? = null,
     val isRestFallbackActive: Boolean = false,
     val canMigratePersonalToFamily: Boolean = false,
-    val canMigrateLocalToCloud: Boolean = false
+    val canMigrateLocalToCloud: Boolean = false,
+    val isPendingApproval: Boolean = false
 ) {
     val isSharedFamilyActive: Boolean
         get() = activeFamilyId.isNotBlank()

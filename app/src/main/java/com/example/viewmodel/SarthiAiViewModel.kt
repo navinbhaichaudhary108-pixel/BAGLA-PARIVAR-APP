@@ -10,6 +10,8 @@ import com.example.ai.GeminiDirectClient
 import com.example.ai.GeminiImageResult
 import com.example.ai.GeminiInlineAttachment
 import com.example.ai.GeminiMissingKeyException
+import com.example.ai.GeminiStreamResult
+import com.example.ai.GroundingSource
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyBusiness
@@ -59,7 +61,9 @@ data class AiChatMessage(
     val generatedImageBase64: String? = null,
     val generatedImageMimeType: String? = null,
     val generatedImageEngine: String? = null,
-    val isPdfDocument: Boolean = false
+    val isPdfDocument: Boolean = false,
+    val groundingSources: List<GroundingSource> = emptyList(),
+    val isWebGrounded: Boolean = false
 )
 
 data class AiChatSession(
@@ -652,6 +656,8 @@ class SarthiAiViewModel(
         return (if (specific.isNotEmpty()) specific else businesses).take(4)
     }
 
+    fun resolveActiveApiKey(): String = GeminiApiKeyResolver.resolveKey(ecosystemStore)
+
     fun sendMessage(
         userText: String,
         members: List<FamilyMember>,
@@ -662,7 +668,8 @@ class SarthiAiViewModel(
         communityRecords: List<CommunityRecord> = emptyList(),
         attachment: PendingAiAttachment? = null,
         mode: NavinAiAssistMode = NavinAiAssistMode.AUTO,
-        isRetry: Boolean = false
+        isRetry: Boolean = false,
+        isLiveVoiceMode: Boolean = false
     ) {
         val isGu = language == AppLanguage.GUJARATI
         val rawTrimmed = userText.trim()
@@ -862,6 +869,11 @@ class SarthiAiViewModel(
             language = language
         )
 
+        val useGoogleSearch = shouldEnableGoogleSearch(
+            prompt = effectivePrompt,
+            hasAttachment = attachment != null
+        )
+
         val groundedPrompt = buildString {
             appendLine("[AUTHORIZED FAMILY CONTEXT]")
             appendLine(compactContext)
@@ -871,6 +883,12 @@ class SarthiAiViewModel(
             }
             if (mode == NavinAiAssistMode.PDF_DOC) {
                 appendLine("[OUTPUT REQUIREMENT: Format this response as a complete, polished, ready-to-print A4 document with clear title, sections, and polite closing so the user can directly export it as PDF.]")
+            }
+            if (isLiveVoiceMode) {
+                appendLine("[LIVE VOICE CONVERSATION MODE: The user is speaking hands-free aloud. Give a warm, natural, concise, elder-friendly spoken answer in 3 to 5 clear sentences with minimal formatting so it sounds pleasant when read aloud via voice.]")
+            }
+            if (useGoogleSearch) {
+                appendLine("[LIVE GOOGLE SEARCH GROUNDING ENABLED: Use real-time verified Google Search facts for current schemes, dates, weather, news, or live public info, and explain clearly in Gujarati.]")
             }
             appendLine("[USER QUESTION]")
             append(effectivePrompt)
@@ -926,30 +944,62 @@ class SarthiAiViewModel(
             return true
         }
 
+        if (useGoogleSearch) {
+            _uiState.value = _uiState.value.copy(
+                busyLabel = if (isGu) "🌐 લાઈવ Google માહિતી ચકાસી રહ્યા છીએ..." else "🌐 Checking live Google info..."
+            )
+        }
+
         viewModelScope.launch {
             try {
-                val rawReply = runWithFallback(
+                val streamResult: GeminiStreamResult = runWithFallback(
                     onAttemptStart = {
                         _uiState.value = _uiState.value.copy(streamingText = "")
                     }
                 ) { modelName, apiKey ->
                     val accumulated = StringBuilder()
-                    geminiClient.streamGenerateContent(
-                        apiKey = apiKey,
-                        modelName = modelName,
-                        systemInstruction = systemPromptText,
-                        history = recentHistory,
-                        userPrompt = groundedPrompt,
-                        attachments = inlineAttachments,
-                        onChunk = { delta ->
-                            accumulated.append(delta)
-                            _uiState.value = _uiState.value.copy(
-                                streamingText = SarthiTextSanitizer.normalizeEditorialMarkdown(accumulated.toString())
+                    try {
+                        geminiClient.streamGenerateContentWithGrounding(
+                            apiKey = apiKey,
+                            modelName = modelName,
+                            systemInstruction = systemPromptText,
+                            history = recentHistory,
+                            userPrompt = groundedPrompt,
+                            attachments = inlineAttachments,
+                            enableGoogleSearch = useGoogleSearch,
+                            onChunk = { delta ->
+                                accumulated.append(delta)
+                                _uiState.value = _uiState.value.copy(
+                                    streamingText = SarthiTextSanitizer.normalizeEditorialMarkdown(accumulated.toString())
+                                )
+                            }
+                        )
+                    } catch (e: GeminiApiException) {
+                        // Graceful fallback if a model rejects the googleSearch tool (HTTP 400)
+                        if (useGoogleSearch && e.httpCode == 400) {
+                            accumulated.clear()
+                            _uiState.value = _uiState.value.copy(streamingText = "")
+                            geminiClient.streamGenerateContentWithGrounding(
+                                apiKey = apiKey,
+                                modelName = modelName,
+                                systemInstruction = systemPromptText,
+                                history = recentHistory,
+                                userPrompt = groundedPrompt,
+                                attachments = inlineAttachments,
+                                enableGoogleSearch = false,
+                                onChunk = { delta ->
+                                    accumulated.append(delta)
+                                    _uiState.value = _uiState.value.copy(
+                                        streamingText = SarthiTextSanitizer.normalizeEditorialMarkdown(accumulated.toString())
+                                    )
+                                }
                             )
+                        } else {
+                            throw e
                         }
-                    )
+                    }
                 }
-                val cleanReply = SarthiTextSanitizer.normalizeEditorialMarkdown(rawReply)
+                val cleanReply = SarthiTextSanitizer.normalizeEditorialMarkdown(streamResult.text)
                 if (cleanReply.isNotBlank()) {
                     chatHistory.add(GeminiChatTurn(role = "user", text = effectivePrompt))
                     chatHistory.add(GeminiChatTurn(role = "model", text = cleanReply))
@@ -967,6 +1017,7 @@ class SarthiAiViewModel(
                         isDraft = isDraft,
                         language = language
                     )
+                    val grounded = streamResult.groundingSources.isNotEmpty() || streamResult.searchQueries.isNotEmpty()
                     val aiMsg = AiChatMessage(
                         id = "a_${System.currentTimeMillis()}",
                         fromUser = false,
@@ -975,7 +1026,9 @@ class SarthiAiViewModel(
                         matchedBusinesses = matchedBusinesses,
                         isDraftMessage = isDraft,
                         followUpChips = followUps,
-                        isPdfDocument = isPdfReady
+                        isPdfDocument = isPdfReady,
+                        groundingSources = streamResult.groundingSources,
+                        isWebGrounded = grounded
                     )
                     _uiState.value = _uiState.value.copy(
                         messages = _uiState.value.messages + aiMsg,
@@ -1171,5 +1224,56 @@ class SarthiAiViewModel(
             messages = state.messages
         )
         return (listOf(entry) + state.savedSessions.filterNot { it.id == sessionId }).take(20)
+    }
+
+    companion object {
+        /**
+         * Determines when Navin AI should activate Gemini's real-time Google Search Grounding
+         * tool (`tools: [{ googleSearch: {} }]`) — specifically for government schemes, weather,
+         * exam dates, current events, market/crop prices, news, or live public information,
+         * while keeping private Bagla Parivar family queries fast and local-context focused.
+         */
+        fun shouldEnableGoogleSearch(prompt: String, hasAttachment: Boolean = false): Boolean {
+            if (hasAttachment) return false
+            val q = prompt.trim().lowercase()
+            if (q.length < 3) return false
+
+            // Explicitly exclude pure internal Bagla Parivar family queries unless user explicitly asks for Google/live web
+            val explicitWebTrigger = listOf(
+                "google", "ગૂગલ", "લાઈવ", "live", "ઓનલાઈન શોધો", "search web", "વેબ પર"
+            ).any { it in q }
+            if (explicitWebTrigger) return true
+
+            val pureFamilyKeywords = listOf(
+                "બગલા પરિવાર", "bagla parivar", "વંશવૃક્ષ", "family tree", "સંબંધ શોધ",
+                "બ્લડ ડોનર", "રક્તદાતા", "પરિવારના સભ્ય", "જન્મદિવસ શુભેચ્છા લખો", "કંકોત્રી લખો"
+            )
+            if (pureFamilyKeywords.any { it in q }) return false
+
+            val liveKnowledgeKeywords = listOf(
+                // Government schemes & public services (Gujarati + English)
+                "સરકારી", "યોજના", "yojana", "scheme", "pmjay", "આયુષ્માન", "ayushman",
+                "pm kisan", "પીએમ કિસાન", "વહાલી દીકરી", "vahli dikri", "રેશન", "ration",
+                "આધાર", "aadhaar", "પાન કાર્ડ", "pan card", "પાસપોર્ટ", "passport",
+                "સબસિડી", "subsidy", "સ્કોલરશીપ", "scholarship", "પેન્શન", "pension",
+                "ikhedut", "આઈ ખેડૂત", "ડિજિટલ ગુજરાત", "digital gujarat", "government",
+                // Weather & farming forecasts
+                "હવામાન", "વરસાદ", "weather", "forecast", "તાપમાન", "temperature",
+                "ચક્રવાત", "વાવાઝોડું", "cyclone", "monsoon", "ચોમાસું",
+                // Exams, jobs, results, admissions
+                "gpsc", "gsssb", "upsc", "neet", "jee", "gseb", "તલાટી", "talati",
+                "પરીક્ષા", "exam", "રિઝલ્ટ", "result", "ભરતી", "recruitment", "cutoff",
+                "એડમિશન", "admission", "તારીખ", "date", "schedule",
+                // Current events, prices, news, sports, travel
+                "સમાચાર", "તાજા", "news", "બજાર ભાવ", "મંડી ભાવ", "ભાવ", "price", "rate",
+                "સોનાનો ભાવ", "gold", "silver", "પેટ્રોલ", "ડીઝલ", "petrol", "diesel",
+                "ક્રિકેટ", "cricket", "મેચ", "match", "score", "ipl", "world cup",
+                "ટ્રેન", "train", "ફ્લાઈટ", "flight", "current", "latest", "recent",
+                "today", "આજે", "આજનો", "આજની", "૨૦૨૫", "૨૦૨૬", "2025", "2026",
+                "કોણ છે", "who is", "મુખ્યમંત્રી", "વડાપ્રધાન", "prime minister", "chief minister",
+                "કાયદો", "law", "નિયમ", "rules", "tax", "gst", "itr", "bank", "rbi"
+            )
+            return liveKnowledgeKeywords.any { it in q }
+        }
     }
 }
