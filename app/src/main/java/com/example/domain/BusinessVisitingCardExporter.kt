@@ -10,7 +10,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -29,8 +28,9 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Generates and saves/shares an ultra-luxurious high-resolution (1200x720) VVIP Emerald & Gold
- * PNG Digital Business Visiting Card with scannable vCard QR code and zero interactive buttons.
+ * Generates and saves/shares a high-resolution (1200x720) theme-matched luxury PNG Digital
+ * Business Visiting Card with matte cotton-linen paper texture, single refined hairline border,
+ * scannable ivory-framed vCard QR code, and clean directory footer strip (zero interactive buttons).
  */
 object BusinessVisitingCardExporter {
 
@@ -49,421 +49,31 @@ object BusinessVisitingCardExporter {
         displayExperienceBadge: String = "",
         language: AppLanguage,
         shareAfterSave: Boolean = false,
-        ownerPhotoUri: String = ""
+        ownerPhotoUri: String = "",
+        theme: VisitingCardTheme = VisitingCardTheme.WARM_SANDSTONE
     ): Result<String> = runCatching {
         val isGu = language == AppLanguage.GUJARATI
-        val width = 1200
-        val height = 720
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-
-        // Load bundled Notion & Royal Serif fonts with safe system fallback
-        val serifFont = runCatching {
-            ResourcesCompat.getFont(
-                context,
-                if (isGu) R.font.noto_serif_gujarati else R.font.lora
-            )
-        }.getOrNull() ?: Typeface.SERIF
-        val sansFont = runCatching {
-            ResourcesCompat.getFont(
-                context,
-                if (isGu) R.font.noto_sans_gujarati else R.font.inter
-            )
-        }.getOrNull() ?: Typeface.SANS_SERIF
-        val interFont = runCatching {
-            ResourcesCompat.getFont(context, R.font.inter)
-        }.getOrNull() ?: Typeface.SANS_SERIF
-
-        val goldLight = Color.parseColor("#F8D988")
-        val goldDeep = Color.parseColor("#C69320")
-        val champagneGold = Color.parseColor("#FCE196")
-        val offWhite = Color.parseColor("#EAF3EE")
-
-        // 1. Deep Royal Emerald-Charcoal 135-degree Gradient Card Base
-        val cardRect = RectF(18f, 18f, width - 18f, height - 18f)
-        val cardRadius = 42f
-        val clipCardPath = Path().apply {
-            addRoundRect(cardRect, cardRadius, cardRadius, Path.Direction.CW)
-        }
-        canvas.save()
-        canvas.clipPath(clipCardPath)
-
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
-                intArrayOf(
-                    Color.parseColor("#0D281E"),
-                    Color.parseColor("#1B4332"),
-                    Color.parseColor("#0B1F17")
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(cardRect, bgPaint)
-
-        // Subtle warm top-right luxury gold radial ambient sheen
-        val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                width * 0.85f, height * 0.14f, width * 0.55f,
-                intArrayOf(Color.argb(30, 248, 217, 136), Color.TRANSPARENT),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(cardRect, sheenPaint)
-
-        // Subtle diagonal gold guilloche / diamond lattice watermark pattern
-        val watermarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(16, 248, 217, 136)
-            strokeWidth = 1.4f
-            style = Paint.Style.STROKE
-        }
-        val step = 54f
-        var offset = -height.toFloat()
-        while (offset < width + height) {
-            canvas.drawLine(offset, 0f, offset + height, height.toFloat(), watermarkPaint)
-            canvas.drawLine(offset + height, 0f, offset, height.toFloat(), watermarkPaint)
-            offset += step
-        }
-        canvas.restore()
-
-        // 2. Dual-Layer Metallic Antique-Gold Frame + Royal Corner Ornaments
-        val outerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 4.2f
-            shader = LinearGradient(
-                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
-                intArrayOf(goldLight, goldDeep, goldLight),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(cardRect, cardRadius, cardRadius, outerBorderPaint)
-
-        val innerInset = 14f
-        val innerRect = RectF(
-            cardRect.left + innerInset,
-            cardRect.top + innerInset,
-            cardRect.right - innerInset,
-            cardRect.bottom - innerInset
-        )
-        val innerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.4f
-            shader = LinearGradient(
-                innerRect.left, innerRect.top, innerRect.right, innerRect.bottom,
-                intArrayOf(
-                    Color.argb(150, 248, 217, 136),
-                    Color.argb(120, 198, 147, 32),
-                    Color.argb(150, 248, 217, 136)
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(innerRect, cardRadius - 10f, cardRadius - 10f, innerBorderPaint)
-
-        drawRoyalCornerOrnaments(canvas, innerRect, goldLight)
-
-        // 3. Executive Header Bar: Crown + Brand Title (Top-Left) & Gold-Rimmed Verified Seal (Top-Right)
-        val contentLeft = 64f
-        val contentRight = width - 64f
-        drawMiniCrown(canvas, contentLeft + 14f, 76f, 24f, goldLight)
-
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = goldLight
-            textSize = 23f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-            letterSpacing = 0.04f
-        }
-        canvas.drawText(
-            if (isGu) "બગલા પરિવાર • બિઝનેસ કાર્ડ" else "BAGLA PARIVAR • BUSINESS CARD",
-            contentLeft + 38f,
-            84f,
-            brandPaint
-        )
-
-        // Top-right gold-rimmed "✓ વેરિફાઇડ" seal pill
-        val verifiedText = if (isGu) "✓  વેરિફાઇડ" else "✓  Verified"
-        val verifiedTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FFF8E7")
-            textSize = 21f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-        }
-        val verTextW = verifiedTextPaint.measureText(verifiedText)
-        val verPillRect = RectF(contentRight - verTextW - 44f, 54f, contentRight, 98f)
-        val verFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(215, 10, 32, 23)
-        }
-        val verStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            shader = LinearGradient(
-                verPillRect.left, verPillRect.top, verPillRect.right, verPillRect.bottom,
-                goldLight, goldDeep, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(verPillRect, 22f, 22f, verFillPaint)
-        canvas.drawRoundRect(verPillRect, 22f, 22f, verStrokePaint)
-        canvas.drawText(verifiedText, verPillRect.left + 22f, 83f, verifiedTextPaint)
-
-        // 4. Business Identity Row: Luminous Gold-Ringed Circular Emblem + Serif Business Name + Proprietor + Category Pill
-        val avatarCx = contentLeft + 68f
-        val avatarCy = 196f
-        val avatarRadius = 64f
-
-        // Subtle outer glow around logo ring
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                avatarCx, avatarCy, avatarRadius + 18f,
-                intArrayOf(Color.argb(85, 248, 217, 136), Color.TRANSPARENT),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawCircle(avatarCx, avatarCy, avatarRadius + 18f, glowPaint)
-
-        val avatarUri = business.logoUri.ifBlank { ownerPhotoUri }
-        runCatching {
-            val rawBmp = decodeBusinessAvatarBitmap(context, avatarUri)
-                ?: BitmapFactory.decodeResource(context.resources, R.drawable.img_bagla_family_emblem)
-            if (rawBmp != null) {
-                canvas.save()
-                val clipPath = Path().apply {
-                    addCircle(avatarCx, avatarCy, avatarRadius, Path.Direction.CW)
-                }
-                canvas.clipPath(clipPath)
-                canvas.drawColor(Color.WHITE)
-                val dst = RectF(
-                    avatarCx - avatarRadius,
-                    avatarCy - avatarRadius,
-                    avatarCx + avatarRadius,
-                    avatarCy + avatarRadius
-                )
-                canvas.drawBitmap(rawBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-                canvas.restore()
-                rawBmp.recycle()
-            }
-        }
-        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5.5f
-            shader = LinearGradient(
-                avatarCx - avatarRadius, avatarCy - avatarRadius,
-                avatarCx + avatarRadius, avatarCy + avatarRadius,
-                goldLight, goldDeep, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawCircle(avatarCx, avatarCy, avatarRadius, ringPaint)
-
-        val identityLeft = avatarCx + avatarRadius + 30f
-        val identityMaxW = contentRight - identityLeft
-
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 44f
-            typeface = Typeface.create(serifFont, Typeface.BOLD)
-        }
-        val titleEllipsized = ellipsizeLine(displayTitle, titlePaint, identityMaxW)
-        canvas.drawText(titleEllipsized, identityLeft, 174f, titlePaint)
-
-        val formattedOwner = VCardQrHelper.formatProprietorName(displayOwner)
-        val ownerHeaderPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = champagneGold
-            textSize = 27f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-        }
-        if (formattedOwner.isNotBlank()) {
-            canvas.drawText(
-                ellipsizeLine(formattedOwner, ownerHeaderPaint, identityMaxW),
-                identityLeft,
-                214f,
-                ownerHeaderPaint
-            )
-        }
-
-        // Category Tag Pill
-        val cleanCategory = displayCategory.trim().ifBlank { displaySubtitle.trim() }
-        if (cleanCategory.isNotBlank()) {
-            val catPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#FFF8E7")
-                textSize = 21f
-                typeface = Typeface.create(sansFont, Typeface.BOLD)
-            }
-            val catText = ellipsizeLine(cleanCategory, catPaint, identityMaxW - 36f)
-            val catW = catPaint.measureText(catText)
-            val catPillRect = RectF(identityLeft, 232f, identityLeft + catW + 34f, 270f)
-            val catBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(200, 11, 36, 26)
-            }
-            val catStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.6f
-                color = Color.argb(145, 248, 217, 136)
-            }
-            canvas.drawRoundRect(catPillRect, 19f, 19f, catBgPaint)
-            canvas.drawRoundRect(catPillRect, 19f, 19f, catStrokePaint)
-            canvas.drawText(catText, catPillRect.left + 17f, 258f, catPaint)
-        }
-
-        // 5. Thin Horizontal Gold Gradient Divider below Header
-        val dividerY = 304f
-        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeWidth = 2.2f
-            shader = LinearGradient(
-                contentLeft, dividerY, contentRight, dividerY,
-                intArrayOf(Color.TRANSPARENT, goldLight, goldDeep, goldLight, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.12f, 0.5f, 0.88f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawLine(contentLeft, dividerY, contentRight, dividerY, dividerPaint)
-
-        // 6. Structured 2-Column Body: Left 70% Icon-Led Contact Grid + Right 30% Scannable Gold-Framed vCard QR
-        val qrBoxSize = 224f
-        val qrRight = contentRight - 8f
-        val qrLeft = qrRight - qrBoxSize
-        val qrTop = 336f
-        val leftColMaxW = (qrLeft - contentLeft - 38f).coerceAtLeast(360f)
-
-        val contactPrimaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 27f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-        }
-        val phonePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = champagneGold
-            textSize = 29f
-            typeface = Typeface.create(interFont, Typeface.BOLD)
-            fontFeatureSettings = "tnum"
-        }
-        val contactBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = offWhite
-            textSize = 25f
-            typeface = Typeface.create(sansFont, Typeface.NORMAL)
-        }
-        val iconCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(36, 248, 217, 136)
-        }
-        val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = goldLight
-            strokeWidth = 2.4f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = goldLight
-            style = Paint.Style.FILL
-        }
-
-        var rowY = 368f
-        val textX = contentLeft + 48f
-
-        if (formattedOwner.isNotBlank()) {
-            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.PERSON, iconCircleBg, iconStrokePaint, iconFillPaint)
-            canvas.drawText(ellipsizeLine(formattedOwner, contactPrimaryPaint, leftColMaxW - 48f), textX, rowY, contactPrimaryPaint)
-            rowY += 54f
-        }
-        if (displayPhone.isNotBlank()) {
-            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.PHONE, iconCircleBg, iconStrokePaint, iconFillPaint)
-            canvas.drawText(ellipsizeLine(displayPhone, phonePaint, leftColMaxW - 48f), textX, rowY, phonePaint)
-            rowY += 54f
-        }
-        if (displayAddress.isNotBlank()) {
-            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.LOCATION, iconCircleBg, iconStrokePaint, iconFillPaint)
-            val addrLines = wrapTextToLines(displayAddress, contactBodyPaint, leftColMaxW - 48f, maxLines = 2)
-            addrLines.forEachIndexed { idx, line ->
-                canvas.drawText(line, textX, rowY + (idx * 34f), contactBodyPaint)
-            }
-            rowY += if (addrLines.size > 1) 82f else 54f
-        }
-        if (displayHours.isNotBlank()) {
-            val hoursText = "${if (isGu) "સમય" else "Hours"}: $displayHours"
-            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.CLOCK, iconCircleBg, iconStrokePaint, iconFillPaint)
-            canvas.drawText(ellipsizeLine(hoursText, contactBodyPaint, leftColMaxW - 48f), textX, rowY, contactBodyPaint)
-        }
-
-        // Right 30% Column: Crisp White-Backed Rounded Gold-Framed vCard QR Code
-        val mapUrl = BusinessLocationHelper.resolveShopMapUrl(business)
-        val vCardPayload = VCardQrHelper.buildBusinessVCardPayload(
+        val bitmap = renderVisitingCardBitmap(
+            context = context,
             business = business,
             displayTitle = displayTitle,
-            displayOwner = formattedOwner,
+            displaySubtitle = displaySubtitle,
+            displayCategory = displayCategory,
+            displayOwner = displayOwner,
             displayPhone = displayPhone,
             displayAddress = displayAddress,
-            mapUrl = mapUrl
+            displayHours = displayHours,
+            language = language,
+            ownerPhotoUri = ownerPhotoUri,
+            theme = theme
         )
-        val qrRect = RectF(qrLeft, qrTop, qrRight, qrTop + qrBoxSize)
-        val qrCardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val qrCardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 3.5f
-            shader = LinearGradient(
-                qrRect.left, qrRect.top, qrRect.right, qrRect.bottom,
-                goldLight, goldDeep, Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRoundRect(qrRect, 22f, 22f, qrCardBg)
-        canvas.drawRoundRect(qrRect, 22f, 22f, qrCardBorder)
-
-        val qrBmp = VCardQrHelper.generateQrBitmap(
-            payload = vCardPayload,
-            sizePx = 400,
-            darkColor = Color.parseColor("#0B1F17"),
-            lightColor = Color.WHITE
-        )
-        if (qrBmp != null) {
-            val qrPad = 14f
-            val qrDst = RectF(
-                qrRect.left + qrPad,
-                qrRect.top + qrPad,
-                qrRect.right - qrPad,
-                qrRect.bottom - qrPad
-            )
-            val sharpPaint = Paint().apply { isFilterBitmap = false }
-            canvas.drawBitmap(qrBmp, null, qrDst, sharpPaint)
-            qrBmp.recycle()
-        }
-
-        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = champagneGold
-            textSize = 18f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(
-            if (isGu) "સ્કેન કરો • vCard" else "Scan • Save Contact",
-            qrRect.centerX(),
-            qrRect.bottom + 28f,
-            qrCaptionPaint
-        )
-
-        // 7. Clean Export-Only Footer Strip (Zero Interactive Buttons)
-        val footerDividerY = height - 96f
-        canvas.drawLine(contentLeft, footerDividerY, contentRight, footerDividerY, dividerPaint)
-
-        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = goldLight
-            textSize = 22f
-            typeface = Typeface.create(sansFont, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            letterSpacing = 0.03f
-        }
-        val footerText = if (isGu) {
-            "બગલા પરિવાર ડિજિટલ બિઝનેસ ડિરેક્ટરી • એક પરિવાર – એક ઓળખ"
-        } else {
-            "Bagla Parivar Digital Business Directory • One Family – One Identity"
-        }
-        canvas.drawText(footerText, width / 2f, height - 54f, footerPaint)
 
         val safeName = business.businessName
             .replace(Regex("[^A-Za-z0-9]+"), "_")
             .trim('_')
             .ifBlank { "BaglaBusiness" }
             .take(28)
-        val fileName = "BaglaParivar_VisitingCard_${safeName}_${System.currentTimeMillis() % 10000}.png"
+        val fileName = "BaglaParivar_VisitingCard_${safeName}_${theme.id}_${System.currentTimeMillis() % 10000}.png"
 
         // Save directly to Gallery (Pictures/BaglaParivar) on Android 10+ and also cache for sharing
         val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -516,10 +126,393 @@ object BusinessVisitingCardExporter {
         }
 
         if (savedToGallery) {
-            if (isGu) "વિઝિટિંગ કાર્ડ ગેલેરીમાં ડાઉનલોડ થયું!" else "Visiting card downloaded to Gallery!"
+            if (isGu) "વિઝિટિંગ કાર્ડ (${theme.labelGu}) ગેલેરીમાં ડાઉનલોડ થયું!" else "Visiting card (${theme.labelEn}) downloaded to Gallery!"
         } else {
-            if (isGu) "વિઝિટિંગ કાર્ડ તૈયાર છે!" else "Visiting card ready!"
+            if (isGu) "વિઝિટિંગ કાર્ડ (${theme.labelGu}) તૈયાર છે!" else "Visiting card (${theme.labelEn}) ready!"
         }
+    }
+
+    internal fun renderVisitingCardBitmap(
+        context: Context,
+        business: FamilyBusiness,
+        displayTitle: String,
+        displaySubtitle: String,
+        displayCategory: String,
+        displayOwner: String,
+        displayPhone: String,
+        displayAddress: String,
+        displayHours: String,
+        language: AppLanguage,
+        ownerPhotoUri: String = "",
+        theme: VisitingCardTheme = VisitingCardTheme.WARM_SANDSTONE
+    ): Bitmap {
+        val isGu = language == AppLanguage.GUJARATI
+        val width = 1200
+        val height = 720
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Load bundled Notion & Royal Serif fonts with safe system fallback
+        val serifFont = runCatching {
+            ResourcesCompat.getFont(
+                context,
+                if (isGu) R.font.noto_serif_gujarati else R.font.lora
+            )
+        }.getOrNull() ?: Typeface.SERIF
+        val sansFont = runCatching {
+            ResourcesCompat.getFont(
+                context,
+                if (isGu) R.font.noto_sans_gujarati else R.font.inter
+            )
+        }.getOrNull() ?: Typeface.SANS_SERIF
+        val interFont = runCatching {
+            ResourcesCompat.getFont(context, R.font.inter)
+        }.getOrNull() ?: Typeface.SANS_SERIF
+
+        val bgStart = theme.bgStartArgb.toInt()
+        val bgEnd = theme.bgEndArgb.toInt()
+        val hairlineBorderColor = theme.borderArgb.toInt()
+        val primaryTextColor = theme.primaryTextArgb.toInt()
+        val secondaryTextColor = theme.secondaryTextArgb.toInt()
+        val accentColor = theme.accentArgb.toInt()
+        val badgeBgColor = theme.badgeBgArgb.toInt()
+        val badgeTextColor = theme.badgeTextArgb.toInt()
+        val iconCircleBgColor = theme.iconCircleBgArgb.toInt()
+        val iconTintColor = theme.iconTintArgb.toInt()
+        val qrContainerBgColor = theme.qrContainerBgArgb.toInt()
+        val qrDarkColor = theme.qrDarkArgb.toInt()
+        val textureBaseColor = theme.paperTextureArgb.toInt()
+
+        // 1. Tactile Theme Gradient Base (Clipped to Rounded Card)
+        val cardRect = RectF(18f, 18f, width - 18f, height - 18f)
+        val cardRadius = 38f
+        val clipCardPath = Path().apply {
+            addRoundRect(cardRect, cardRadius, cardRadius, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(clipCardPath)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                cardRect.left, cardRect.top, cardRect.right, cardRect.bottom,
+                bgStart, bgEnd, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(cardRect, bgPaint)
+
+        // Subtle matte cotton-linen paper texture (~4% opacity) — zero diagonal grid, zero L-brackets
+        val tr = Color.red(textureBaseColor)
+        val tg = Color.green(textureBaseColor)
+        val tb = Color.blue(textureBaseColor)
+        val fiberHPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(10, tr, tg, tb)
+            strokeWidth = 1.2f
+            style = Paint.Style.STROKE
+        }
+        val fiberVPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(8, tr, tg, tb)
+            strokeWidth = 1.1f
+            style = Paint.Style.STROKE
+        }
+        var fy = cardRect.top + 8f
+        var rowIdx = 0
+        while (fy < cardRect.bottom) {
+            val sx = if (rowIdx % 2 == 0) cardRect.left else cardRect.left + 12f
+            canvas.drawLine(sx, fy, cardRect.right, fy, fiberHPaint)
+            fy += 15f
+            rowIdx++
+        }
+        var fx = cardRect.left + 10f
+        while (fx < cardRect.right) {
+            canvas.drawLine(fx, cardRect.top, fx, cardRect.bottom, fiberVPaint)
+            fx += 24f
+        }
+        val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(11, tr, tg, tb)
+            style = Paint.Style.FILL
+        }
+        var seed = 1337
+        repeat(160) {
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            val gx = cardRect.left + ((seed % 1000) / 1000f) * cardRect.width()
+            seed = (seed * 1103515245 + 12345) and 0x7fffffff
+            val gy = cardRect.top + ((seed % 1000) / 1000f) * cardRect.height()
+            canvas.drawCircle(gx, gy, 1.5f, grainPaint)
+        }
+        canvas.restore()
+
+        // 2. Single Refined Hairline Border (No artificial L-brackets or double inner frame)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+            color = hairlineBorderColor
+        }
+        canvas.drawRoundRect(cardRect, cardRadius, cardRadius, borderPaint)
+
+        // 3. Executive Header Bar: Emblem + Brand Title (Top-Left) & Refined Verified Seal (Top-Right)
+        val contentLeft = 64f
+        val contentRight = width - 64f
+        drawMiniCrown(canvas, contentLeft + 14f, 76f, 24f, accentColor)
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = 23f
+            typeface = Typeface.create(sansFont, Typeface.BOLD)
+            letterSpacing = 0.04f
+        }
+        canvas.drawText(
+            if (isGu) "બગલા પરિવાર • બિઝનેસ કાર્ડ" else "BAGLA PARIVAR • BUSINESS CARD",
+            contentLeft + 38f,
+            84f,
+            brandPaint
+        )
+
+        val verifiedText = if (isGu) "✓  વેરિફાઇડ" else "✓  Verified"
+        val verifiedTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = badgeTextColor
+            textSize = 21f
+            typeface = Typeface.create(sansFont, Typeface.BOLD)
+        }
+        val verTextW = verifiedTextPaint.measureText(verifiedText)
+        val verPillRect = RectF(contentRight - verTextW - 44f, 54f, contentRight, 98f)
+        val verFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = badgeBgColor
+        }
+        val verStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            color = Color.argb(195, Color.red(hairlineBorderColor), Color.green(hairlineBorderColor), Color.blue(hairlineBorderColor))
+        }
+        canvas.drawRoundRect(verPillRect, 22f, 22f, verFillPaint)
+        canvas.drawRoundRect(verPillRect, 22f, 22f, verStrokePaint)
+        canvas.drawText(verifiedText, verPillRect.left + 22f, 83f, verifiedTextPaint)
+
+        // 4. Business Identity Row: Ringed Circular Emblem + Serif Business Name + Category Pill
+        // (Proprietor name appears ONLY ONCE in the contact grid below next to the person icon)
+        val avatarCx = contentLeft + 66f
+        val avatarCy = 192f
+        val avatarRadius = 62f
+
+        val avatarUri = business.logoUri.ifBlank { ownerPhotoUri }
+        runCatching {
+            val rawBmp = decodeBusinessAvatarBitmap(context, avatarUri)
+                ?: BitmapFactory.decodeResource(context.resources, R.drawable.img_bagla_family_emblem)
+            if (rawBmp != null) {
+                canvas.save()
+                val clipPath = Path().apply {
+                    addCircle(avatarCx, avatarCy, avatarRadius, Path.Direction.CW)
+                }
+                canvas.clipPath(clipPath)
+                canvas.drawColor(qrContainerBgColor)
+                val dst = RectF(
+                    avatarCx - avatarRadius,
+                    avatarCy - avatarRadius,
+                    avatarCx + avatarRadius,
+                    avatarCy + avatarRadius
+                )
+                canvas.drawBitmap(rawBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                canvas.restore()
+                rawBmp.recycle()
+            }
+        }
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.6f
+            color = hairlineBorderColor
+        }
+        canvas.drawCircle(avatarCx, avatarCy, avatarRadius, ringPaint)
+
+        val identityLeft = avatarCx + avatarRadius + 30f
+        val identityMaxW = contentRight - identityLeft
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryTextColor
+            textSize = 45f
+            typeface = Typeface.create(serifFont, Typeface.BOLD)
+        }
+        val titleEllipsized = ellipsizeLine(displayTitle, titlePaint, identityMaxW)
+        canvas.drawText(titleEllipsized, identityLeft, 184f, titlePaint)
+
+        // Category Tag Pill cleanly positioned below title
+        val cleanCategory = displayCategory.trim().ifBlank { displaySubtitle.trim() }
+        if (cleanCategory.isNotBlank()) {
+            val catPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = badgeTextColor
+                textSize = 21f
+                typeface = Typeface.create(sansFont, Typeface.BOLD)
+            }
+            val catText = ellipsizeLine(cleanCategory, catPaint, identityMaxW - 36f)
+            val catW = catPaint.measureText(catText)
+            val catPillRect = RectF(identityLeft, 206f, identityLeft + catW + 34f, 244f)
+            val catBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = badgeBgColor
+            }
+            val catStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.6f
+                color = Color.argb(175, Color.red(hairlineBorderColor), Color.green(hairlineBorderColor), Color.blue(hairlineBorderColor))
+            }
+            canvas.drawRoundRect(catPillRect, 19f, 19f, catBgPaint)
+            canvas.drawRoundRect(catPillRect, 19f, 19f, catStrokePaint)
+            canvas.drawText(catText, catPillRect.left + 17f, 232f, catPaint)
+        }
+
+        // 5. Refined Horizontal Hairline Divider
+        val dividerY = 294f
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeWidth = 1.8f
+            shader = LinearGradient(
+                contentLeft, dividerY, contentRight, dividerY,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    Color.argb(175, Color.red(hairlineBorderColor), Color.green(hairlineBorderColor), Color.blue(hairlineBorderColor)),
+                    Color.argb(175, Color.red(hairlineBorderColor), Color.green(hairlineBorderColor), Color.blue(hairlineBorderColor)),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.10f, 0.90f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawLine(contentLeft, dividerY, contentRight, dividerY, dividerPaint)
+
+        // 6. Structured 2-Column Body: Left 70% Icon-Led Contact Grid + Right 30% Ivory-Framed vCard QR
+        val qrBoxSize = 224f
+        val qrRight = contentRight - 8f
+        val qrLeft = qrRight - qrBoxSize
+        val qrTop = 328f
+        val leftColMaxW = (qrLeft - contentLeft - 38f).coerceAtLeast(360f)
+
+        val formattedOwner = VCardQrHelper.formatProprietorName(displayOwner)
+        val formattedHours = VCardQrHelper.formatBusinessHours(displayHours, isGu)
+
+        val contactPrimaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryTextColor
+            textSize = 27f
+            typeface = Typeface.create(sansFont, Typeface.BOLD)
+        }
+        val phonePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isLightPaper) primaryTextColor else accentColor
+            textSize = 29f
+            typeface = Typeface.create(interFont, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
+        }
+        val contactBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = secondaryTextColor
+            textSize = 25f
+            typeface = Typeface.create(sansFont, Typeface.NORMAL)
+        }
+        val iconCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = iconCircleBgColor
+        }
+        val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = iconTintColor
+            strokeWidth = 2.4f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = iconTintColor
+            style = Paint.Style.FILL
+        }
+
+        var rowY = 362f
+        val textX = contentLeft + 48f
+
+        if (formattedOwner.isNotBlank()) {
+            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.PERSON, iconCircleBg, iconStrokePaint, iconFillPaint)
+            canvas.drawText(ellipsizeLine(formattedOwner, contactPrimaryPaint, leftColMaxW - 48f), textX, rowY, contactPrimaryPaint)
+            rowY += 54f
+        }
+        if (displayPhone.isNotBlank()) {
+            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.PHONE, iconCircleBg, iconStrokePaint, iconFillPaint)
+            canvas.drawText(ellipsizeLine(displayPhone, phonePaint, leftColMaxW - 48f), textX, rowY, phonePaint)
+            rowY += 54f
+        }
+        if (displayAddress.isNotBlank()) {
+            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.LOCATION, iconCircleBg, iconStrokePaint, iconFillPaint)
+            val addrLines = wrapTextToLines(displayAddress, contactBodyPaint, leftColMaxW - 48f, maxLines = 2)
+            addrLines.forEachIndexed { idx, line ->
+                canvas.drawText(line, textX, rowY + (idx * 34f), contactBodyPaint)
+            }
+            rowY += if (addrLines.size > 1) 82f else 54f
+        }
+        if (formattedHours.isNotBlank()) {
+            drawContactIcon(canvas, contentLeft + 18f, rowY - 9f, 18f, ContactGlyph.CLOCK, iconCircleBg, iconStrokePaint, iconFillPaint)
+            canvas.drawText(ellipsizeLine(formattedHours, contactBodyPaint, leftColMaxW - 48f), textX, rowY, contactBodyPaint)
+        }
+
+        // Right 30% Column: Clean Ivory (#FBF8F1) Container with 10dp-equivalent Rounded Corners & Delicate Rim
+        val mapUrl = BusinessLocationHelper.resolveShopMapUrl(business)
+        val vCardPayload = VCardQrHelper.buildBusinessVCardPayload(
+            business = business,
+            displayTitle = displayTitle,
+            displayOwner = formattedOwner,
+            displayPhone = displayPhone,
+            displayAddress = displayAddress,
+            mapUrl = mapUrl
+        )
+        val qrRect = RectF(qrLeft, qrTop, qrRight, qrTop + qrBoxSize)
+        val qrCardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = qrContainerBgColor }
+        val qrCardBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = hairlineBorderColor
+        }
+        canvas.drawRoundRect(qrRect, 20f, 20f, qrCardBg)
+        canvas.drawRoundRect(qrRect, 20f, 20f, qrCardBorder)
+
+        val qrBmp = VCardQrHelper.generateQrBitmap(
+            payload = vCardPayload,
+            sizePx = 400,
+            darkColor = qrDarkColor,
+            lightColor = qrContainerBgColor
+        )
+        if (qrBmp != null) {
+            val qrPad = 14f
+            val qrDst = RectF(
+                qrRect.left + qrPad,
+                qrRect.top + qrPad,
+                qrRect.right - qrPad,
+                qrRect.bottom - qrPad
+            )
+            val sharpPaint = Paint().apply { isFilterBitmap = false }
+            canvas.drawBitmap(qrBmp, null, qrDst, sharpPaint)
+            qrBmp.recycle()
+        }
+
+        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = 18f
+            typeface = Typeface.create(sansFont, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(
+            if (isGu) "સ્કેન કરો • vCard" else "Scan • Save Contact",
+            qrRect.centerX(),
+            qrRect.bottom + 28f,
+            qrCaptionPaint
+        )
+
+        // 7. Clean Export-Only Footer Strip (Omits "Google Maps લોકેશન જુઓ" button)
+        val footerDividerY = height - 94f
+        canvas.drawLine(contentLeft, footerDividerY, contentRight, footerDividerY, dividerPaint)
+
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            textSize = 22f
+            typeface = Typeface.create(sansFont, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.03f
+        }
+        val footerText = if (isGu) {
+            "બગલા પરિવાર ડિજિટલ બિઝનેસ ડિરેક્ટરી • એક પરિવાર – એક ઓળખ"
+        } else {
+            "Bagla Parivar Digital Business Directory • One Family – One Identity"
+        }
+        canvas.drawText(footerText, width / 2f, height - 52f, footerPaint)
+
+        return bitmap
     }
 
     private enum class ContactGlyph { PERSON, PHONE, LOCATION, CLOCK }
@@ -587,42 +580,6 @@ object BusinessVisitingCardExporter {
             style = Paint.Style.FILL
         }
         canvas.drawPath(path, paint)
-    }
-
-    private fun drawRoyalCornerOrnaments(canvas: Canvas, rect: RectF, color: Int) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = Color.argb(185, Color.red(color), Color.green(color), Color.blue(color))
-            strokeWidth = 2.6f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
-        }
-        val inset = 14f
-        val len = 26f
-        val l = rect.left + inset
-        val t = rect.top + inset
-        val r = rect.right - inset
-        val b = rect.bottom - inset
-
-        // Top-left
-        canvas.drawLine(l, t + len, l, t, paint)
-        canvas.drawLine(l, t, l + len, t, paint)
-        canvas.drawCircle(l + 7f, t + 7f, 2.5f, dotPaint)
-        // Top-right
-        canvas.drawLine(r - len, t, r, t, paint)
-        canvas.drawLine(r, t, r, t + len, paint)
-        canvas.drawCircle(r - 7f, t + 7f, 2.5f, dotPaint)
-        // Bottom-left
-        canvas.drawLine(l, b - len, l, b, paint)
-        canvas.drawLine(l, b, l + len, b, paint)
-        canvas.drawCircle(l + 7f, b - 7f, 2.5f, dotPaint)
-        // Bottom-right
-        canvas.drawLine(r - len, b, r, b, paint)
-        canvas.drawLine(r, b, r, b - len, paint)
-        canvas.drawCircle(r - 7f, b - 7f, 2.5f, dotPaint)
     }
 
     private fun ellipsizeLine(text: String, paint: TextPaint, maxWidth: Float): String {

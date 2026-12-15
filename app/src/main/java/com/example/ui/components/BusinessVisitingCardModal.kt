@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -53,21 +55,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,18 +84,18 @@ import com.example.domain.BusinessLocationHelper
 import com.example.domain.BusinessVisitingCardExporter
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.VCardQrHelper
+import com.example.domain.VisitingCardTheme
 import com.example.ui.theme.HomeCardDarkSurface
 import com.example.ui.theme.HomeCardWhite
 import com.example.ui.theme.InterFontFamily
-import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
 import com.example.ui.theme.heroBannerSerifFontFamily
 import com.example.ui.theme.homeHeritageFontFamily
 
 /**
- * Ultra-luxurious VVIP Royal Emerald-Charcoal & Antique-Gold Digital Visiting Card modal
- * with scannable vCard QR code, one-tap dial, Maps preview, high-res PNG export, WhatsApp share,
- * and clipboard copy.
+ * Interactive 4-Theme Luxury Digital Visiting Card modal (Default: Warm Sandstone / ખાદી આઇવરી)
+ * with tactile matte cotton-linen paper finish, refined single hairline border, scannable vCard QR,
+ * one-tap phone dial, Maps preview, exact theme-matched high-res PNG export, WhatsApp share, and copy.
  */
 @Composable
 fun BusinessVisitingCardModal(
@@ -110,14 +109,18 @@ fun BusinessVisitingCardModal(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
     val uiFont = homeHeritageFontFamily(isGu)
     val serifFont = heroBannerSerifFontFamily(isGu)
-    val sageAccent = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
 
+    // Warm Sandstone (ખાદી આઇવરી) is automatically pre-selected by default whenever any visiting card opens
+    var selectedTheme by remember(business.id) { mutableStateOf(VisitingCardTheme.WARM_SANDSTONE) }
     var copiedFeedback by remember { mutableStateOf(false) }
     var downloadStatus by remember { mutableStateOf<String?>(null) }
 
     val display = remember(business, isGu) { resolveBusinessCardDisplay(business, isGu) }
     val formattedOwner = remember(display.ownerLine) {
         VCardQrHelper.formatProprietorName(display.ownerLine)
+    }
+    val formattedHours = remember(display.hoursLine, isGu) {
+        VCardQrHelper.formatBusinessHours(display.hoursLine, isGu)
     }
     val cleanCategoryPill = remember(business.category, display.categoryTag, display.subtitle) {
         val rawCat = business.category.trim()
@@ -142,28 +145,40 @@ fun BusinessVisitingCardModal(
             mapUrl = mapUrl
         )
     }
-    val qrImageBitmap = remember(vCardPayload) {
+    val qrImageBitmap = remember(vCardPayload, selectedTheme) {
         VCardQrHelper.generateQrBitmap(
             payload = vCardPayload,
             sizePx = 320,
-            darkColor = android.graphics.Color.parseColor("#0B1F17"),
-            lightColor = android.graphics.Color.WHITE
+            darkColor = selectedTheme.qrDarkArgb.toInt(),
+            lightColor = selectedTheme.qrContainerBgArgb.toInt()
         )?.asImageBitmap()
     }
 
-    val vvipGoldLight = Color(0xFFF8D988)
-    val vvipGoldDeep = Color(0xFFC69320)
-    val vvipChampagne = Color(0xFFFCE196)
-    val vvipGoldBrush = remember {
-        Brush.linearGradient(colors = listOf(vvipGoldLight, vvipGoldDeep, vvipGoldLight))
-    }
-    val vvipEmeraldGradient = remember {
+    // Smoothly animated active-theme tokens
+    val animSpec = tween<Color>(durationMillis = 220)
+    val cardBgStart by animateColorAsState(Color(selectedTheme.bgStartArgb), animSpec, label = "cardBgStart")
+    val cardBgEnd by animateColorAsState(Color(selectedTheme.bgEndArgb), animSpec, label = "cardBgEnd")
+    val hairlineBorderColor by animateColorAsState(Color(selectedTheme.borderArgb), animSpec, label = "cardBorder")
+    val primaryTextColor by animateColorAsState(Color(selectedTheme.primaryTextArgb), animSpec, label = "primaryInk")
+    val secondaryTextColor by animateColorAsState(Color(selectedTheme.secondaryTextArgb), animSpec, label = "secondaryInk")
+    val accentColor by animateColorAsState(Color(selectedTheme.accentArgb), animSpec, label = "accentInk")
+    val badgeBgColor by animateColorAsState(Color(selectedTheme.badgeBgArgb), animSpec, label = "badgeBg")
+    val badgeTextColor by animateColorAsState(Color(selectedTheme.badgeTextArgb), animSpec, label = "badgeText")
+    val iconCircleColor by animateColorAsState(Color(selectedTheme.iconCircleBgArgb), animSpec, label = "iconBg")
+    val iconTintColor by animateColorAsState(Color(selectedTheme.iconTintArgb), animSpec, label = "iconTint")
+    val mapsButtonBg by animateColorAsState(Color(selectedTheme.mapsButtonBgArgb), animSpec, label = "mapsBg")
+    val mapsButtonText by animateColorAsState(Color(selectedTheme.mapsButtonTextArgb), animSpec, label = "mapsText")
+    val actionButtonPrimary by animateColorAsState(Color(selectedTheme.actionButtonArgb), animSpec, label = "actionPrimary")
+    val actionButtonSecondary by animateColorAsState(Color(selectedTheme.actionButtonSecondaryArgb), animSpec, label = "actionSecondary")
+    val qrContainerColor = Color(selectedTheme.qrContainerBgArgb)
+    val paperTextureColor = Color(selectedTheme.paperTextureArgb)
+
+    val modalHeadingTint = if (isDark) Color(selectedTheme.borderArgb) else actionButtonPrimary
+    val copyOutlineColor = if (isDark) Color(selectedTheme.borderArgb) else actionButtonPrimary
+
+    val cardGradientBrush = remember(cardBgStart, cardBgEnd) {
         Brush.linearGradient(
-            colorStops = arrayOf(
-                0.0f to Color(0xFF0D281E),
-                0.55f to Color(0xFF1B4332),
-                1.0f to Color(0xFF0B1F17)
-            ),
+            colors = listOf(cardBgStart, cardBgEnd),
             start = Offset.Zero,
             end = Offset.Infinite
         )
@@ -202,7 +217,7 @@ fun BusinessVisitingCardModal(
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.15.sp,
-                            color = sageAccent
+                            color = modalHeadingTint
                         )
                     )
                     IconButton(
@@ -217,82 +232,157 @@ fun BusinessVisitingCardModal(
                     }
                 }
 
-                // 1. VVIP Royal Metallic Emerald-Charcoal & Antique-Gold Card
+                // Interactive 4-Theme Luxury Color Switcher (Default: Warm Sandstone / ખાદી આઇવરી)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF0D281E),
-                    border = BorderStroke(1.5.dp, vvipGoldBrush),
-                    shadowElevation = 10.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isDark) Color(0xFF1F2421) else Color(0xFFF8F5EF),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFE6DFD2)
+                    ),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("visiting_card_theme_switcher")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = if (isGu) "કાર્ડ થીમ:" else "Card Theme:",
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = selectedTheme.displayLabel(language),
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = modalHeadingTint
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VisitingCardTheme.entries.forEach { themeOption ->
+                                val isSelected = themeOption == selectedTheme
+                                val ringColor = Color(themeOption.borderArgb)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                selectedTheme = themeOption
+                                                downloadStatus = null
+                                            }
+                                        )
+                                        .testTag("visiting_card_theme_${themeOption.id}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .border(
+                                                width = if (isSelected) 2.2.dp else 1.dp,
+                                                color = if (isSelected) ringColor else ringColor.copy(alpha = 0.48f),
+                                                shape = CircleShape
+                                            )
+                                            .padding(if (isSelected) 3.dp else 1.5.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(themeOption.swatchFillArgb))
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = themeOption.displayLabel(language),
+                                                tint = Color(themeOption.swatchCheckArgb),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 1. Tactile Luxury Visiting Card with Matte Cotton-Linen Paper Texture & Single Refined Hairline Border
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("visiting_card_preview_surface"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardBgStart,
+                    border = BorderStroke(1.dp, hairlineBorderColor),
+                    shadowElevation = 6.dp,
                     tonalElevation = 0.dp
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(vvipEmeraldGradient)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(cardGradientBrush)
                     ) {
-                        // Diagonal Gold Guilloche Watermark + 0.5dp Inner Hairline (5dp inset) + Royal Corner Ornaments
+                        // Subtle matte cotton-linen paper texture (~4% opacity) — zero L-brackets, zero harsh grid lines
                         Canvas(modifier = Modifier.matchParentSize()) {
                             val w = size.width
                             val h = size.height
 
-                            // Subtle warm gold corner sheen
-                            drawRect(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        vvipGoldLight.copy(alpha = 0.10f),
-                                        Color.Transparent
-                                    ),
-                                    center = Offset(w * 0.88f, h * 0.12f),
-                                    radius = w * 0.65f
-                                )
-                            )
+                            // Soft tactile cotton-linen horizontal & vertical woven micro-fibers at ~4% opacity
+                            val fiberColorH = paperTextureColor.copy(alpha = 0.04f)
+                            val fiberColorV = paperTextureColor.copy(alpha = 0.03f)
+                            val stepH = 7.dp.toPx()
+                            val stepV = 11.dp.toPx()
+                            val strokePx = 0.6.dp.toPx()
 
-                            // Delicate diagonal gold guilloche lattice watermark
-                            val wmColor = vvipGoldLight.copy(alpha = 0.055f)
-                            val wmStep = 22.dp.toPx()
-                            var x = -h
-                            while (x < w + h) {
-                                drawLine(wmColor, Offset(x, 0f), Offset(x + h, h), strokeWidth = 0.7.dp.toPx())
-                                drawLine(wmColor, Offset(x + h, 0f), Offset(x, h), strokeWidth = 0.7.dp.toPx())
-                                x += wmStep
+                            var y = 3.dp.toPx()
+                            var rowIndex = 0
+                            while (y < h) {
+                                val segStart = if (rowIndex % 2 == 0) 0f else 6.dp.toPx()
+                                drawLine(fiberColorH, Offset(segStart, y), Offset(w, y), strokeWidth = strokePx)
+                                y += stepH
+                                rowIndex++
+                            }
+                            var x = 4.dp.toPx()
+                            while (x < w) {
+                                drawLine(fiberColorV, Offset(x, 0f), Offset(x, h), strokeWidth = strokePx)
+                                x += stepV
                             }
 
-                            // 0.5dp inner antique-gold hairline inset by 5dp
-                            val inset = 5.dp.toPx()
-                            val innerRadius = 15.dp.toPx()
-                            drawRoundRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        vvipGoldLight.copy(alpha = 0.55f),
-                                        vvipGoldDeep.copy(alpha = 0.42f),
-                                        vvipGoldLight.copy(alpha = 0.55f)
-                                    )
-                                ),
-                                topLeft = Offset(inset, inset),
-                                size = Size(w - inset * 2f, h - inset * 2f),
-                                cornerRadius = CornerRadius(innerRadius, innerRadius),
-                                style = Stroke(width = 0.6.dp.toPx())
-                            )
-
-                            // Royal corner ornaments
-                            val cInset = 10.dp.toPx()
-                            val cLen = 10.dp.toPx()
-                            val ornColor = vvipGoldLight.copy(alpha = 0.68f)
-                            val ornStroke = 1.1.dp.toPx()
-                            // Top-left
-                            drawLine(ornColor, Offset(cInset, cInset + cLen), Offset(cInset, cInset), ornStroke, StrokeCap.Round)
-                            drawLine(ornColor, Offset(cInset, cInset), Offset(cInset + cLen, cInset), ornStroke, StrokeCap.Round)
-                            // Top-right
-                            drawLine(ornColor, Offset(w - cInset - cLen, cInset), Offset(w - cInset, cInset), ornStroke, StrokeCap.Round)
-                            drawLine(ornColor, Offset(w - cInset, cInset), Offset(w - cInset, cInset + cLen), ornStroke, StrokeCap.Round)
-                            // Bottom-left
-                            drawLine(ornColor, Offset(cInset, h - cInset - cLen), Offset(cInset, h - cInset), ornStroke, StrokeCap.Round)
-                            drawLine(ornColor, Offset(cInset, h - cInset), Offset(cInset + cLen, h - cInset), ornStroke, StrokeCap.Round)
-                            // Bottom-right
-                            drawLine(ornColor, Offset(w - cInset - cLen, h - cInset), Offset(w - cInset, h - cInset), ornStroke, StrokeCap.Round)
-                            drawLine(ornColor, Offset(w - cInset, h - cInset), Offset(w - cInset, h - cInset - cLen), ornStroke, StrokeCap.Round)
+                            // Delicate organic handmade paper grain dots at ~4% opacity
+                            val grainColor = paperTextureColor.copy(alpha = 0.042f)
+                            val dotR = 0.75.dp.toPx()
+                            var seed = 1337
+                            repeat(95) {
+                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                                val gx = (seed % 1000) / 1000f * w
+                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                                val gy = (seed % 1000) / 1000f * h
+                                drawCircle(grainColor, radius = dotR, center = Offset(gx, gy))
+                            }
                         }
 
                         Column(
@@ -301,7 +391,7 @@ fun BusinessVisitingCardModal(
                                 .padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
-                            // 2A. Executive Header Bar: Crown + Brand Title & Gold-Rimmed Verified Seal
+                            // 2A. Executive Header Bar: Emblem + Brand Title & Refined Verified Seal
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -315,7 +405,7 @@ fun BusinessVisitingCardModal(
                                     Icon(
                                         imageVector = Icons.Filled.WorkspacePremium,
                                         contentDescription = null,
-                                        tint = vvipGoldLight,
+                                        tint = accentColor,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
@@ -326,7 +416,7 @@ fun BusinessVisitingCardModal(
                                             lineHeight = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.35.sp,
-                                            color = vvipGoldLight
+                                            color = accentColor
                                         ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -335,8 +425,8 @@ fun BusinessVisitingCardModal(
 
                                 Surface(
                                     shape = RoundedCornerShape(99.dp),
-                                    color = Color(0xFF0A2218).copy(alpha = 0.88f),
-                                    border = BorderStroke(1.dp, vvipGoldBrush),
+                                    color = badgeBgColor,
+                                    border = BorderStroke(0.8.dp, hairlineBorderColor.copy(alpha = 0.75f)),
                                     tonalElevation = 0.dp
                                 ) {
                                     Row(
@@ -347,7 +437,7 @@ fun BusinessVisitingCardModal(
                                         Icon(
                                             imageVector = Icons.Filled.Check,
                                             contentDescription = null,
-                                            tint = vvipGoldLight,
+                                            tint = accentColor,
                                             modifier = Modifier.size(11.dp)
                                         )
                                         Text(
@@ -356,7 +446,7 @@ fun BusinessVisitingCardModal(
                                                 fontFamily = uiFont,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xFFFFF8E7)
+                                                color = badgeTextColor
                                             ),
                                             maxLines = 1,
                                             softWrap = false
@@ -365,7 +455,8 @@ fun BusinessVisitingCardModal(
                                 }
                             }
 
-                            // 2B. Business Identity Row: Luminous Gold-Ringed Emblem + Serif Name + Proprietor + Category Pill
+                            // 2B. Business Identity Row: Ringed Emblem + Serif Business Name + Category Pill
+                            // (Proprietor name is intentionally NOT duplicated here; it appears cleanly once next to the person icon below)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -373,10 +464,10 @@ fun BusinessVisitingCardModal(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(58.dp)
+                                        .size(56.dp)
                                         .clip(CircleShape)
-                                        .background(Color.White)
-                                        .border(2.dp, vvipGoldBrush, CircleShape)
+                                        .background(qrContainerColor)
+                                        .border(1.5.dp, hairlineBorderColor, CircleShape)
                                         .padding(2.dp)
                                         .clip(CircleShape),
                                     contentAlignment = Alignment.Center
@@ -404,7 +495,7 @@ fun BusinessVisitingCardModal(
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text(
                                         text = display.title,
@@ -414,31 +505,16 @@ fun BusinessVisitingCardModal(
                                             lineHeight = 23.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.15.sp,
-                                            color = Color.White
+                                            color = primaryTextColor
                                         ),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (formattedOwner.isNotBlank()) {
-                                        Text(
-                                            text = formattedOwner,
-                                            style = TextStyle(
-                                                fontFamily = uiFont,
-                                                fontSize = 13.sp,
-                                                lineHeight = 17.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                letterSpacing = 0.15.sp,
-                                                color = vvipChampagne
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                     if (cleanCategoryPill.isNotBlank()) {
                                         Surface(
                                             shape = RoundedCornerShape(99.dp),
-                                            color = Color(0xFF0A241A).copy(alpha = 0.85f),
-                                            border = BorderStroke(0.8.dp, vvipGoldLight.copy(alpha = 0.48f)),
+                                            color = badgeBgColor,
+                                            border = BorderStroke(0.75.dp, hairlineBorderColor.copy(alpha = 0.65f)),
                                             tonalElevation = 0.dp
                                         ) {
                                             Text(
@@ -447,7 +523,7 @@ fun BusinessVisitingCardModal(
                                                     fontFamily = uiFont,
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = Color(0xFFFFF8E7)
+                                                    color = badgeTextColor
                                                 ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -458,25 +534,24 @@ fun BusinessVisitingCardModal(
                                 }
                             }
 
-                            // 3A. Thin Horizontal Gold Gradient Divider
+                            // 3A. Refined Hairline Divider
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(1.dp)
+                                    .height(0.8.dp)
                                     .background(
                                         Brush.horizontalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                vvipGoldLight.copy(alpha = 0.78f),
-                                                vvipGoldDeep.copy(alpha = 0.85f),
-                                                vvipGoldLight.copy(alpha = 0.78f),
+                                                hairlineBorderColor.copy(alpha = 0.65f),
+                                                hairlineBorderColor.copy(alpha = 0.65f),
                                                 Color.Transparent
                                             )
                                         )
                                     )
                             )
 
-                            // 3B. Structured Icon-Led Contact Grid (70%) + Scannable Gold-Framed vCard QR Code (30%)
+                            // 3B. Structured Icon-Led Contact Grid (70%) + Ivory-Framed vCard QR Code (30%)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -486,13 +561,16 @@ fun BusinessVisitingCardModal(
                                     modifier = Modifier.weight(0.70f),
                                     verticalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
+                                    // Proprietor Name appears ONLY ONCE here next to the person icon
                                     if (formattedOwner.isNotBlank()) {
                                         VvipContactIconRow(
                                             icon = Icons.Filled.Person,
                                             text = formattedOwner,
                                             fontFamily = uiFont,
-                                            textColor = Color.White,
-                                            fontWeight = FontWeight.Medium
+                                            textColor = primaryTextColor,
+                                            iconCircleColor = iconCircleColor,
+                                            iconTintColor = iconTintColor,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                     if (display.mobileLine.isNotBlank()) {
@@ -500,7 +578,9 @@ fun BusinessVisitingCardModal(
                                             icon = Icons.Filled.Phone,
                                             text = display.mobileLine,
                                             fontFamily = InterFontFamily,
-                                            textColor = vvipChampagne,
+                                            textColor = if (selectedTheme.isLightPaper) primaryTextColor else accentColor,
+                                            iconCircleColor = iconCircleColor,
+                                            iconTintColor = iconTintColor,
                                             fontWeight = FontWeight.SemiBold,
                                             tabularNumbers = true,
                                             onClick = if (rawDialPhone.isNotBlank()) {
@@ -520,22 +600,26 @@ fun BusinessVisitingCardModal(
                                             icon = Icons.Filled.LocationOn,
                                             text = display.addressLine,
                                             fontFamily = uiFont,
-                                            textColor = Color(0xFFE7F1EC),
+                                            textColor = secondaryTextColor,
+                                            iconCircleColor = iconCircleColor,
+                                            iconTintColor = iconTintColor,
                                             maxLines = 2
                                         )
                                     }
-                                    if (display.hoursLine.isNotBlank()) {
+                                    if (formattedHours.isNotBlank()) {
                                         VvipContactIconRow(
                                             icon = Icons.Filled.Schedule,
-                                            text = "${if (isGu) "સમય" else "Hours"}: ${display.hoursLine}",
+                                            text = formattedHours,
                                             fontFamily = uiFont,
-                                            textColor = Color(0xFFE7F1EC),
+                                            textColor = secondaryTextColor,
+                                            iconCircleColor = iconCircleColor,
+                                            iconTintColor = iconTintColor,
                                             maxLines = 1
                                         )
                                     }
                                 }
 
-                                // Right Column (30%): Crisp White-Backed Gold-Framed Mini vCard QR Code
+                                // Right Column (30%): Clean Ivory (#FBF8F1) Container with 10dp Radius & Delicate Rim
                                 Column(
                                     modifier = Modifier.weight(0.30f),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -543,9 +627,9 @@ fun BusinessVisitingCardModal(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = Color.White,
-                                        border = BorderStroke(1.4.dp, vvipGoldBrush),
-                                        shadowElevation = 3.dp,
+                                        color = qrContainerColor,
+                                        border = BorderStroke(1.dp, hairlineBorderColor.copy(alpha = 0.85f)),
+                                        shadowElevation = 2.dp,
                                         tonalElevation = 0.dp,
                                         modifier = Modifier
                                             .size(84.dp)
@@ -574,7 +658,7 @@ fun BusinessVisitingCardModal(
                                             fontFamily = uiFont,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = vvipChampagne
+                                            color = accentColor
                                         ),
                                         textAlign = TextAlign.Center,
                                         maxLines = 1
@@ -582,12 +666,12 @@ fun BusinessVisitingCardModal(
                                 }
                             }
 
-                            // 4A. Gold-Outlined Dark Glass Google Maps Button (Preview Only — Automatically Omitted in Exported PNG)
+                            // 4A. Theme-Matched Google Maps Button (Preview Only — Omitted in Exported PNG)
                             Surface(
                                 onClick = { ContactAndExportHelpers.openExternalWebUrl(context, mapUrl) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF091D15).copy(alpha = 0.80f),
-                                border = BorderStroke(1.dp, vvipGoldBrush),
+                                color = mapsButtonBg,
+                                border = BorderStroke(0.9.dp, hairlineBorderColor.copy(alpha = 0.78f)),
                                 tonalElevation = 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -601,7 +685,7 @@ fun BusinessVisitingCardModal(
                                     Icon(
                                         imageVector = Icons.Filled.LocationOn,
                                         contentDescription = null,
-                                        tint = vvipGoldLight,
+                                        tint = accentColor,
                                         modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
@@ -612,7 +696,7 @@ fun BusinessVisitingCardModal(
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = 0.15.sp,
-                                            color = Color.White
+                                            color = mapsButtonText
                                         ),
                                         maxLines = 1
                                     )
@@ -622,7 +706,7 @@ fun BusinessVisitingCardModal(
                     }
                 }
 
-                // 4B. Primary Modal CTA: Download Clean High-Res PNG Visiting Card (Royal Sage-Green #1E4635)
+                // 4B. Primary Modal CTA: Download Exact Active-Theme High-Res PNG Visiting Card
                 Button(
                     onClick = {
                         val res = BusinessVisitingCardExporter.exportAndSaveVisitingCardPng(
@@ -634,20 +718,21 @@ fun BusinessVisitingCardModal(
                             displayOwner = formattedOwner,
                             displayPhone = display.mobileLine,
                             displayAddress = display.addressLine,
-                            displayHours = display.hoursLine,
+                            displayHours = formattedHours,
                             displayDescription = display.descriptionLine,
                             displayRatingBadge = display.ratingBadgeText,
                             displayExperienceBadge = display.experienceBadgeText,
                             language = language,
                             shareAfterSave = false,
-                            ownerPhotoUri = ownerPhotoUri
+                            ownerPhotoUri = ownerPhotoUri,
+                            theme = selectedTheme
                         )
                         downloadStatus = res.getOrElse {
                             if (isGu) "ડાઉનલોડમાં મુશ્કેલી આવી. ફરી પ્રયાસ કરો." else "Could not save card. Please try again."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RoyalSageGreen,
+                        containerColor = actionButtonPrimary,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp),
@@ -682,7 +767,7 @@ fun BusinessVisitingCardModal(
                     )
                 }
 
-                // 4C. Secondary Row: WhatsApp Share & Copy Details (Uniform Notion Typography & Sage-Green Accent)
+                // 4C. Secondary Row: Theme-Matched WhatsApp Share & Copy Details
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -690,7 +775,7 @@ fun BusinessVisitingCardModal(
                     Button(
                         onClick = { ContactAndExportHelpers.shareToWhatsApp(context, shareText) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = WhatsAppGreen,
+                            containerColor = actionButtonSecondary,
                             contentColor = Color.White
                         ),
                         shape = RoundedCornerShape(14.dp),
@@ -720,7 +805,7 @@ fun BusinessVisitingCardModal(
                             copiedFeedback = true
                         },
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, sageAccent),
+                        border = BorderStroke(1.2.dp, copyOutlineColor),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -729,7 +814,7 @@ fun BusinessVisitingCardModal(
                         Icon(
                             imageVector = if (copiedFeedback) Icons.Filled.Check else Icons.Filled.ContentCopy,
                             contentDescription = null,
-                            tint = if (copiedFeedback) VerifiedGreen else sageAccent,
+                            tint = if (copiedFeedback) VerifiedGreen else copyOutlineColor,
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(Modifier.width(5.dp))
@@ -743,7 +828,7 @@ fun BusinessVisitingCardModal(
                                 fontFamily = uiFont,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (copiedFeedback) VerifiedGreen else sageAccent
+                                color = if (copiedFeedback) VerifiedGreen else copyOutlineColor
                             ),
                             maxLines = 1
                         )
@@ -760,6 +845,8 @@ private fun VvipContactIconRow(
     text: String,
     fontFamily: FontFamily,
     textColor: Color,
+    iconCircleColor: Color,
+    iconTintColor: Color,
     fontWeight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
     tabularNumbers: Boolean = false,
@@ -784,13 +871,13 @@ private fun VvipContactIconRow(
                 .padding(top = 1.dp)
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFF8D988).copy(alpha = 0.14f)),
+                .background(iconCircleColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color(0xFFF8D988),
+                tint = iconTintColor,
                 modifier = Modifier.size(12.5.dp)
             )
         }
