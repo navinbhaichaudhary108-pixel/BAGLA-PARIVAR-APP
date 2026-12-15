@@ -110,11 +110,24 @@ fun CommunityEcosystemScreen(
     language: AppLanguage,
     records: List<CommunityRecord>,
     members: List<FamilyMember> = emptyList(),
+    isAdmin: Boolean = false,
     onSaveRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onOpenSarthiAi: () -> Unit = {},
     onBack: () -> Unit
 ) {
+    if (hubType == EcosystemHubType.FAMILY_PRIDE) {
+        FamilyPrideScreen(
+            language = language,
+            records = records,
+            members = members,
+            isAdmin = isAdmin,
+            onSaveRecord = onSaveRecord,
+            onDeleteRecord = onDeleteRecord,
+            onBack = onBack
+        )
+        return
+    }
     if (hubType == EcosystemHubType.HERITAGE_BAL_GOKUL) {
         HeritageAndBalGokulScreen(
             language = language,

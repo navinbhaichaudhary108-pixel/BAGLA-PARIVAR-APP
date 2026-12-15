@@ -1311,6 +1311,7 @@ private fun BaglaAppScaffold(
                     language = language,
                     records = communityRecords,
                     members = members,
+                    isAdmin = isAdmin,
                     onSaveRecord = onSaveCommunityRecord,
                     onDeleteRecord = onDeleteCommunityRecord,
                     onOpenSarthiAi = { showSarthiAiOverlay = true },

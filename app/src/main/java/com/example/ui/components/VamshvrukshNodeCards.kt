@@ -107,10 +107,10 @@ private val DeceasedGoldBg = Color(0xFFFDE68A)
 private val DeceasedGoldBorder = Color(0xFFD4AF37)
 private val DeceasedGoldText = Color(0xFF451A03)
 
-val LineageGlowGold = Color(0xFFB45309)
-val LineageGlowEmerald = Color(0xFF15803D)
-private val LineageBgLight = Color(0xFFFFFBEB)
-private val LineageBgDark = Color(0xFF2D2109)
+val LineageGlowGold = Color(0xFF1E4635)
+val LineageGlowEmerald = Color(0xFF1E4635)
+private val LineageBgLight = Color(0xFFE8F0EC)
+private val LineageBgDark = Color(0xFF173126)
 
 /**
  * Converts ASCII digits to Gujarati numerals when Gujarati mode is active.
