@@ -138,12 +138,17 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
+    private var pendingQrMemberRef by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 0: Install non-suppressing crash recorder & cross-device cloud photo sync loader
         CrashDiagnostics.install(this)
         CloudPhotoEncoder.install(this)
+
+        // Capture any incoming Digital Family ID Card QR deep link (baglaparivar://member/<ref>)
+        pendingQrMemberRef = extractMemberRefFromIntent(intent)
 
         // STEP 1: Initialize FirebaseApp for Firestore & Auth (no Firebase App Check)
         val firebaseReady = initializeFirebase(this)
@@ -203,12 +208,27 @@ class MainActivity : ComponentActivity() {
                             onToggleMorningReminders = { enabled ->
                                 morningReminders = enabled
                                 prefStore.saveMorningReminders(enabled)
-                            }
+                            },
+                            pendingQrMemberRef = pendingQrMemberRef,
+                            onConsumeQrMemberRef = { pendingQrMemberRef = null }
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractMemberRefFromIntent(intent)?.let { ref ->
+            pendingQrMemberRef = ref
+        }
+    }
+
+    private fun extractMemberRefFromIntent(intent: android.content.Intent?): String? {
+        val raw = intent?.dataString ?: return null
+        return com.example.domain.ContactAndExportHelpers.extractMemberRefFromQrPayload(raw)
     }
 }
 
@@ -246,7 +266,9 @@ private fun AppContent(
     lowDataMode: Boolean,
     onToggleLowDataMode: (Boolean) -> Unit,
     morningReminders: Boolean,
-    onToggleMorningReminders: (Boolean) -> Unit
+    onToggleMorningReminders: (Boolean) -> Unit,
+    pendingQrMemberRef: String? = null,
+    onConsumeQrMemberRef: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var currentUser by remember {
@@ -301,7 +323,9 @@ private fun AppContent(
                     onToggleLowDataMode = onToggleLowDataMode,
                     morningReminders = morningReminders,
                     onToggleMorningReminders = onToggleMorningReminders,
-                    onSessionSignedOut = { authSessionNonce++ }
+                    onSessionSignedOut = { authSessionNonce++ },
+                    pendingQrMemberRef = pendingQrMemberRef,
+                    onConsumeQrMemberRef = onConsumeQrMemberRef
                 )
             }
         }
@@ -322,7 +346,9 @@ private fun AppContent(
                     onOpenGoogleSignIn = {
                         LocalFamilyStore.setLocalModeEnabled(context, false)
                         localModeActive = false
-                    }
+                    },
+                    pendingQrMemberRef = pendingQrMemberRef,
+                    onConsumeQrMemberRef = onConsumeQrMemberRef
                 )
             }
         }
@@ -355,7 +381,9 @@ private fun LocalBaglaApp(
     onToggleLowDataMode: (Boolean) -> Unit,
     morningReminders: Boolean,
     onToggleMorningReminders: (Boolean) -> Unit,
-    onOpenGoogleSignIn: () -> Unit
+    onOpenGoogleSignIn: () -> Unit,
+    pendingQrMemberRef: String? = null,
+    onConsumeQrMemberRef: () -> Unit = {}
 ) {
     val localViewModel: LocalBaglaViewModel = viewModel(
         key = "local_bagla_vm",
@@ -468,6 +496,9 @@ private fun LocalBaglaApp(
         onToggleMorningReminders = onToggleMorningReminders,
         onDismissUpdate = {},
         onSaveMember = { m, done -> localViewModel.saveMember(m, done) },
+        onBulkUpdateMembers = { ids, fieldKey, newVal, done ->
+            localViewModel.bulkUpdateMembersField(ids, fieldKey, newVal, done)
+        },
         onDeleteMember = { id -> localViewModel.deleteMember(id) },
         onSaveFamilyProfile = { fp, done -> localViewModel.saveFamilyProfile(fp, done) },
         onDeleteFamilyProfile = { id -> localViewModel.deleteFamilyProfile(id) },
@@ -502,7 +533,9 @@ private fun LocalBaglaApp(
         likedBusinessIds = likedBusinessIds,
         currentYearMemberCounter = currentYearMemberCounter,
         isResettingMemberIdCounter = false,
-        onResetMemberIdCounter = { onDone -> localViewModel.resetMemberIdCounter(onDone) }
+        onResetMemberIdCounter = { onDone -> localViewModel.resetMemberIdCounter(onDone) },
+        pendingQrMemberRef = pendingQrMemberRef,
+        onConsumeQrMemberRef = onConsumeQrMemberRef
     )
 }
 
@@ -522,7 +555,9 @@ private fun AuthenticatedBaglaApp(
     onToggleLowDataMode: (Boolean) -> Unit,
     morningReminders: Boolean,
     onToggleMorningReminders: (Boolean) -> Unit,
-    onSessionSignedOut: () -> Unit
+    onSessionSignedOut: () -> Unit,
+    pendingQrMemberRef: String? = null,
+    onConsumeQrMemberRef: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -607,25 +642,26 @@ private fun AuthenticatedBaglaApp(
     val currentYearMemberCounter by viewModel.currentYearMemberCounter.collectAsStateWithLifecycle()
     val isResettingMemberIdCounter by viewModel.isResettingMemberIdCounter.collectAsStateWithLifecycle()
 
-    // Apply cloud-synced UI preferences when loaded on a new/reinstalled device
+    // Apply cloud-synced UI preferences at most once on a fresh install/device without overriding local choices
     val cloudProfile = (userProfileState as? UiState.Success)?.data
-    LaunchedEffect(
-        cloudProfile?.fontScale,
-        cloudProfile?.festivalTheme,
-        cloudProfile?.lowDataMode,
-        cloudProfile?.morningReminders
-    ) {
-        if (cloudProfile != null) {
+    val localPrefStore = remember(context) { LocalEcosystemStore(context) }
+    var cloudPrefsHydrated by remember(currentUserId) { mutableStateOf(false) }
+    var userEditedPrefsLocally by remember(currentUserId) { mutableStateOf(false) }
+    LaunchedEffect(currentUserId, cloudProfile != null) {
+        if (cloudProfile != null && !cloudPrefsHydrated && !userEditedPrefsLocally) {
+            cloudPrefsHydrated = true
             cloudProfile.fontScale?.let { rawScale ->
                 val remoteScale = rawScale.toFloat().coerceIn(0.85f, 1.35f)
                 if (kotlin.math.abs(remoteScale - fontScale) > 0.02f) {
                     onChangeFontScale(remoteScale)
                 }
             }
-            cloudProfile.festivalTheme?.let { rawTheme ->
-                val remoteTheme = FestivalTheme.fromRaw(rawTheme)
-                if (remoteTheme != festivalTheme) {
-                    onSelectFestivalTheme(remoteTheme)
+            if (!localPrefStore.hasSavedFestivalTheme()) {
+                cloudProfile.festivalTheme?.let { rawTheme ->
+                    val remoteTheme = FestivalTheme.fromRaw(rawTheme)
+                    if (remoteTheme != festivalTheme) {
+                        onSelectFestivalTheme(remoteTheme)
+                    }
                 }
             }
             cloudProfile.lowDataMode?.let { remoteLowData ->
@@ -719,23 +755,30 @@ private fun AuthenticatedBaglaApp(
         onToggleLanguage = { viewModel.toggleLanguage() },
         onToggleTheme = onToggleTheme,
         onChangeFontScale = { scale ->
+            userEditedPrefsLocally = true
             onChangeFontScale(scale)
             viewModel.syncPreferencesToCloud(fontScale = scale)
         },
         onSelectFestivalTheme = { theme ->
+            userEditedPrefsLocally = true
             onSelectFestivalTheme(theme)
             viewModel.syncPreferencesToCloud(festivalTheme = theme)
         },
         onToggleLowDataMode = { enabled ->
+            userEditedPrefsLocally = true
             onToggleLowDataMode(enabled)
             viewModel.syncPreferencesToCloud(lowDataMode = enabled)
         },
         onToggleMorningReminders = { enabled ->
+            userEditedPrefsLocally = true
             onToggleMorningReminders(enabled)
             viewModel.syncPreferencesToCloud(morningReminders = enabled)
         },
         onDismissUpdate = { viewModel.dismissUpdateBanner() },
         onSaveMember = { m, done -> viewModel.saveMember(m, done) },
+        onBulkUpdateMembers = { ids, fieldKey, newVal, done ->
+            viewModel.bulkUpdateMembersField(ids, fieldKey, newVal, done)
+        },
         onDeleteMember = { id -> viewModel.deleteMember(id) },
         onSaveFamilyProfile = { fp, done -> viewModel.saveFamilyProfile(fp, done) },
         onDeleteFamilyProfile = { id -> viewModel.deleteFamilyProfile(id) },
@@ -789,7 +832,9 @@ private fun AuthenticatedBaglaApp(
         likedBusinessIds = likedBusinessIds,
         currentYearMemberCounter = currentYearMemberCounter,
         isResettingMemberIdCounter = isResettingMemberIdCounter,
-        onResetMemberIdCounter = { onDone -> viewModel.resetMemberIdCounter(onDone) }
+        onResetMemberIdCounter = { onDone -> viewModel.resetMemberIdCounter(onDone) },
+        pendingQrMemberRef = pendingQrMemberRef,
+        onConsumeQrMemberRef = onConsumeQrMemberRef
     )
 }
 
@@ -836,6 +881,7 @@ private fun BaglaAppScaffold(
     onToggleMorningReminders: (Boolean) -> Unit,
     onDismissUpdate: () -> Unit,
     onSaveMember: (FamilyMember, () -> Unit) -> Unit,
+    onBulkUpdateMembers: (List<String>, String, String, (Result<Int>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(0)) },
     onDeleteMember: (String) -> Unit,
     onSaveFamilyProfile: (FamilyProfile, () -> Unit) -> Unit,
     onDeleteFamilyProfile: (String) -> Unit,
@@ -877,7 +923,9 @@ private fun BaglaAppScaffold(
     likedBusinessIds: Set<String> = emptySet(),
     currentYearMemberCounter: Int = 0,
     isResettingMemberIdCounter: Boolean = false,
-    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") }
+    onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") },
+    pendingQrMemberRef: String? = null,
+    onConsumeQrMemberRef: () -> Unit = {}
 ) {
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
@@ -910,6 +958,23 @@ private fun BaglaAppScaffold(
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             onClearStatusBanner()
+        }
+    }
+
+    LaunchedEffect(pendingQrMemberRef, members) {
+        val ref = pendingQrMemberRef?.trim().orEmpty()
+        if (ref.isNotBlank() && members.isNotEmpty()) {
+            val matched = members.firstOrNull { member ->
+                member.id.equals(ref, ignoreCase = true) ||
+                    member.memberCode.equals(ref, ignoreCase = true) ||
+                    com.example.domain.MemberIdGenerator.resolveDisplayCode(member, members).equals(ref, ignoreCase = true)
+            }
+            if (matched != null) {
+                showDigitalIdOverlay = false
+                digitalIdMemberId = null
+                activeMemberProfileId = matched.id
+                onConsumeQrMemberRef()
+            }
         }
     }
 
@@ -1040,7 +1105,9 @@ private fun BaglaAppScaffold(
             members = members,
             familyProfiles = familyProfiles,
             language = language,
+            isAdmin = isAdmin || isLocalMode,
             onSaveMember = onSaveMember,
+            onBulkUpdateMembers = onBulkUpdateMembers,
             onSaveEvent = onSaveEvent,
             onOpenMember = { memberId -> activeMemberProfileId = memberId },
             onOpenDigitalIdCard = { memberId ->
@@ -1383,35 +1450,30 @@ private fun BaglaAppScaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (!hideBottomNavForChatKeyboard) {
+                val themePrimary = MaterialTheme.colorScheme.primary
+                val navBarBg = MaterialTheme.colorScheme.surface
+                val inactiveNavColor = MaterialTheme.colorScheme.onSurfaceVariant
                 NavigationBar(
-                    containerColor = if (darkTheme) Color(0xFF141D18) else Color(0xFFF7F5EE)
+                    containerColor = navBarBg
                 ) {
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
-                        val vanshvrukshActiveGreen = Color(0xFF1E7E3E)
+                        val activeLabelColor = themePrimary
+                        val inactiveLabelColor = inactiveNavColor
                         val navinAiGreen = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1E7E3E)
-                        val activeLabelColor = if (darkTheme) Color(0xFFE6F4EC) else Color(0xFF1E7E3E)
-                        val inactiveLabelColor = if (darkTheme) Color(0xFFA7BDB1) else Color(0xFF55625B)
                         val navLabelFont = if (tab == MainTab.SARTHI_AI) com.example.ui.theme.InterFontFamily else botanicalUiFontFamily(isGu)
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = navinAiGreen,
                                 selectedTextColor = activeLabelColor,
-                                indicatorColor = navinAiGreen.copy(alpha = 0.14f),
+                                indicatorColor = themePrimary.copy(alpha = 0.14f),
                                 unselectedIconColor = navinAiGreen,
-                                unselectedTextColor = inactiveLabelColor
-                            )
-                            MainTab.TREE -> NavigationBarItemDefaults.colors(
-                                selectedIconColor = vanshvrukshActiveGreen,
-                                selectedTextColor = activeLabelColor,
-                                indicatorColor = vanshvrukshActiveGreen.copy(alpha = 0.14f),
-                                unselectedIconColor = inactiveLabelColor,
                                 unselectedTextColor = inactiveLabelColor
                             )
                             else -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = activeLabelColor,
                                 selectedTextColor = activeLabelColor,
-                                indicatorColor = navinAiGreen.copy(alpha = 0.12f),
+                                indicatorColor = themePrimary.copy(alpha = 0.14f),
                                 unselectedIconColor = inactiveLabelColor,
                                 unselectedTextColor = inactiveLabelColor
                             )

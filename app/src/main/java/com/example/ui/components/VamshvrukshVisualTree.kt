@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,17 +72,20 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.unit.Constraints
 import com.example.domain.TreeCoupleUnit
+import com.example.domain.VamshvrukshTreeLayoutEngine
 import kotlin.math.roundToInt
 
-private val TREE_VERTICAL_GEN_GAP = 40.dp
-private val TREE_SIBLING_GAP = 22.dp
-private val FLOATING_BAR_HEIGHT = 40.dp
-private val FLOATING_BAR_RADIUS = 20.dp
+private val FLOATING_BAR_HEIGHT = 36.dp
+private val FLOATING_BAR_RADIUS = 18.dp
+internal const val DEFAULT_INITIAL_TREE_ZOOM = 0.55f
 
 /**
- * Symmetrical Bottom Floating Bar matching the exact height (40dp) and corner radius (20dp)
- * on both Left (Legend Pill: ● પુરુષ  ○ સ્ત્રી  [સ્વ.] પૂર્વજ) and Right (Zoom Bar: - 32% + ⛶).
+ * Symmetrical Bottom Floating Bar matching the exact compact height (36dp), corner radius (18dp),
+ * and subtle floating surface styling on both Left (Legend Pill: ● પુરુષ  ○ સ્ત્રી  સ્વ. પૂર્વજ)
+ * and Right (Zoom Bar: - 55% + ⛶).
  */
 @Composable
 fun TreeBottomFloatingControls(
@@ -96,8 +100,13 @@ fun TreeBottomFloatingControls(
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val pillBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.97f)
-    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+    val pillBg = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    }
+    val pillBorder = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+    val themeAccent = MaterialTheme.colorScheme.primary
     val maleColor = if (isDark) TreeMaleBorderDark else TreeMaleBorderLight
     val femaleFill = if (isDark) TreeFemaleBgDark else TreeFemaleBgLight
     val femaleBorder = if (isDark) TreeFemaleBorderDark else TreeFemaleBorderLight
@@ -109,7 +118,7 @@ fun TreeBottomFloatingControls(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Floating Legend Pill: ● પુરુષ  ○ સ્ત્રી  [સ્વ.] પૂર્વજ (NO "તમે")
+        // Left Floating Legend Pill: ● પુરુષ  ○ સ્ત્રી  સ્વ. પૂર્વજ
         Surface(
             modifier = Modifier
                 .height(FLOATING_BAR_HEIGHT)
@@ -117,48 +126,48 @@ fun TreeBottomFloatingControls(
             shape = RoundedCornerShape(FLOATING_BAR_RADIUS),
             color = pillBg,
             border = BorderStroke(1.dp, pillBorder),
-            shadowElevation = 3.dp
+            shadowElevation = 2.dp
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp),
+                modifier = Modifier.padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                // ● પુરુષ (solid blue circle)
+                // ● પુરુષ
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(maleColor)
                     )
                     Text(
                         text = if (isGu) "પુરુષ" else "Male",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                 }
 
-                // ○ સ્ત્રી (warm cream-peach outlined circle)
+                // ○ સ્ત્રી
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(femaleFill)
-                            .border(1.5.dp, femaleBorder, CircleShape)
+                            .border(1.4.dp, femaleBorder, CircleShape)
                     )
                     Text(
                         text = if (isGu) "સ્ત્રી" else "Female",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -173,7 +182,7 @@ fun TreeBottomFloatingControls(
                     DeceasedGoldenBadge(isGu = isGu)
                     Text(
                         text = if (isGu) "પૂર્વજ" else "Late",
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -182,7 +191,7 @@ fun TreeBottomFloatingControls(
             }
         }
 
-        // Right Floating Zoom Bar: -  32%  +  ⛶ (EXACT SAME 40dp HEIGHT)
+        // Right Floating Zoom Bar: -  55%  +  ⛶ (EXACT SAME 36dp HEIGHT, 18dp RADIUS & FLOATING SURFACE)
         Surface(
             modifier = Modifier
                 .height(FLOATING_BAR_HEIGHT)
@@ -190,7 +199,7 @@ fun TreeBottomFloatingControls(
             shape = RoundedCornerShape(FLOATING_BAR_RADIUS),
             color = pillBg,
             border = BorderStroke(1.dp, pillBorder),
-            shadowElevation = 3.dp
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -199,7 +208,7 @@ fun TreeBottomFloatingControls(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onZoomOut)
                         .testTag("tree_zoom_out"),
@@ -208,8 +217,8 @@ fun TreeBottomFloatingControls(
                     Icon(
                         imageVector = Icons.Filled.Remove,
                         contentDescription = if (isGu) "ઝૂમ આઉટ" else "Zoom Out",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
+                        tint = themeAccent,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
@@ -217,13 +226,13 @@ fun TreeBottomFloatingControls(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onResetFit)
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
                         .testTag("tree_zoom_reset"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "${(scale * 100).roundToInt()}%",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -232,7 +241,7 @@ fun TreeBottomFloatingControls(
 
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onZoomIn)
                         .testTag("tree_zoom_in"),
@@ -241,14 +250,14 @@ fun TreeBottomFloatingControls(
                     Icon(
                         imageVector = Icons.Filled.Add,
                         contentDescription = if (isGu) "ઝૂમ ઇન" else "Zoom In",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
+                        tint = themeAccent,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onToggleFullScreen)
                         .testTag("tree_fullscreen_toggle"),
@@ -261,8 +270,8 @@ fun TreeBottomFloatingControls(
                         } else {
                             if (isGu) "ફુલ સ્ક્રીન" else "Full Screen"
                         },
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
+                        tint = themeAccent,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -271,9 +280,43 @@ fun TreeBottomFloatingControls(
 }
 
 /**
+ * Measures its child at 100% unconstrained base size, scales the entire child container uniformly
+ * via graphicsLayer(scaleX = scale, scaleY = scale, transformOrigin = TopStart), and reports
+ * the true scaled bounds to parent scroll containers so zooming in never clips or overlaps cards.
+ */
+@Composable
+private fun ScaledUnboundedTreeContainer(
+    scale: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+            ) {
+                content()
+            }
+        }
+    ) { measurables, _ ->
+        val placeable = measurables.first().measure(Constraints())
+        val scaledWidth = (placeable.width * scale).roundToInt().coerceAtLeast(1)
+        val scaledHeight = (placeable.height * scale).roundToInt().coerceAtLeast(1)
+        layout(scaledWidth, scaledHeight) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
+/**
  * Mode 1: "આડું" (Horizontal Branch Flow)
- * Left-to-right expandable genealogy tree with uniform 132x126dp cards, thin black orthogonal lines,
- * and symmetrical bottom floating legend + zoom bar.
+ * Left-to-right expandable genealogy tree with uniform 140x136dp cards, strict minimum spacing,
+ * unified container zoom scaling, thin black orthogonal lines, and symmetrical bottom floating controls.
  */
 @Composable
 fun HorizontalBranchFlowCanvas(
@@ -286,17 +329,18 @@ fun HorizontalBranchFlowCanvas(
     isFullScreen: Boolean,
     onToggleFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
-    currentUserMemberId: String? = null
+    currentUserMemberId: String? = null,
+    canvasHeight: Dp = 540.dp
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    var scale by remember { mutableFloatStateOf(0.85f) }
+    var scale by remember { mutableFloatStateOf(0.80f) }
     val hScroll = rememberScrollState()
     val vScroll = rememberScrollState()
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (isFullScreen) Modifier.fillMaxSize() else Modifier.height(500.dp))
+            .then(if (isFullScreen) Modifier.fillMaxSize() else Modifier.height(canvasHeight))
             .clip(RoundedCornerShape(if (isFullScreen) 0.dp else 16.dp))
             .background(if (isDark) MaterialTheme.colorScheme.surfaceContainerLowest else Color(0xFFFCFBF8))
             .border(
@@ -311,26 +355,21 @@ fun HorizontalBranchFlowCanvas(
                 .fillMaxSize()
                 .horizontalScroll(hScroll)
                 .verticalScroll(vScroll)
-                .padding(start = 16.dp, top = 16.dp, end = 40.dp, bottom = 66.dp)
+                .padding(start = 16.dp, top = 16.dp, end = 44.dp, bottom = 66.dp)
         ) {
-            Column(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0f, 0f)
-                },
-                verticalArrangement = Arrangement.spacedBy(22.dp)
-            ) {
-                roots.forEach { root ->
-                    HorizontalCoupleNodeBranch(
-                        unit = root,
-                        language = language,
-                        highlightedLineageIds = highlightedLineageIds,
-                        collapsedUnitIds = collapsedUnitIds,
-                        onToggleCollapse = onToggleCollapse,
-                        onMemberClick = onMemberClick,
-                        currentUserMemberId = currentUserMemberId
-                    )
+            ScaledUnboundedTreeContainer(scale = scale) {
+                Column(verticalArrangement = Arrangement.spacedBy(36.dp)) {
+                    roots.forEach { root ->
+                        HorizontalCoupleNodeBranch(
+                            unit = root,
+                            language = language,
+                            highlightedLineageIds = highlightedLineageIds,
+                            collapsedUnitIds = collapsedUnitIds,
+                            onToggleCollapse = onToggleCollapse,
+                            onMemberClick = onMemberClick,
+                            currentUserMemberId = currentUserMemberId
+                        )
+                    }
                 }
             }
         }
@@ -342,7 +381,7 @@ fun HorizontalBranchFlowCanvas(
             language = language,
             onZoomIn = { scale = (scale + 0.14f).coerceAtMost(1.8f) },
             onZoomOut = { scale = (scale - 0.14f).coerceAtLeast(0.32f) },
-            onResetFit = { scale = 0.85f },
+            onResetFit = { scale = 0.80f },
             onToggleFullScreen = onToggleFullScreen,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -386,7 +425,7 @@ private fun HorizontalCoupleNodeBranch(
 
             Box(
                 modifier = Modifier
-                    .width(14.dp)
+                    .width(18.dp)
                     .height(TREE_NODE_BORDER_WIDTH)
                     .background(stemColor)
             )
@@ -411,7 +450,7 @@ private fun HorizontalCoupleNodeBranch(
             }
 
             if (isCollapsed) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(99.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer
@@ -427,12 +466,12 @@ private fun HorizontalCoupleNodeBranch(
             } else {
                 Box(
                     modifier = Modifier
-                        .width(14.dp)
+                        .width(18.dp)
                         .height(TREE_NODE_BORDER_WIDTH)
                         .background(stemColor)
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     unit.children.forEachIndexed { index, child ->
                         val childHighlighted = isUnitHighlighted && child.containsAny(highlightedLineageIds)
                         val lineColor = if (childHighlighted) LineageGlowGold else normalLineColor
@@ -445,7 +484,7 @@ private fun HorizontalCoupleNodeBranch(
                         ) {
                             Canvas(
                                 modifier = Modifier
-                                    .width(18.dp)
+                                    .width(22.dp)
                                     .fillMaxHeight()
                             ) {
                                 val midY = size.height / 2f
@@ -489,10 +528,12 @@ private fun HorizontalCoupleNodeBranch(
 
 /**
  * Mode 2: "ટ્રી ફોર્મેટ" (Classic Top-Down Visual Tree)
- * - Strictly uniform 132dp x 126dp cards across all generations
- * - Crisp thin black orthogonal connecting lines matching card border stroke width (1.25dp)
- * - Left-edge generation side-markers (૧લી પેઢી, ૨જી પેઢી, ૩જી પેઢી, ૪થી પેઢી) aligned to rows
- * - Equal-height symmetrical bottom floating Legend pill and Zoom bar (- 32% + ⛶)
+ * - Uses deterministic [VamshvrukshTreeLayoutEngine] coordinates at 100% base scale
+ *   with strictly fixed 140dp x 136dp cards, >= 24dp spouse gap, >= 28dp sibling gap,
+ *   and >= 52dp vertical generation separation so cards NEVER overlap.
+ * - Renders ALL member cards and ALL connecting lines inside ONE unbounded unified container
+ *   transformed by a single graphicsLayer(scaleX, scaleY, translationX, translationY, TopCenter)
+ *   so layout proportions and connector alignment remain mathematically locked at every zoom level.
  */
 @Composable
 fun ClassicTopDownVisualTreeCanvas(
@@ -503,47 +544,70 @@ fun ClassicTopDownVisualTreeCanvas(
     isFullScreen: Boolean,
     onToggleFullScreen: () -> Unit,
     modifier: Modifier = Modifier,
-    currentUserMemberId: String? = null
+    currentUserMemberId: String? = null,
+    canvasHeight: Dp = 540.dp
 ) {
-    val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
+    val normalLineColor = if (isDark) TreeConnectorBlackDark else TreeConnectorBlackLight
 
-    var scale by remember { mutableFloatStateOf(0.55f) }
+    val layoutPlan = remember(roots, highlightedLineageIds) {
+        VamshvrukshTreeLayoutEngine.computeTopDownLayout(
+            roots = roots,
+            highlightedLineageIds = highlightedLineageIds
+        )
+    }
+
+    val treeWidthPx = with(density) { layoutPlan.totalWidthDp.dp.toPx() }
+    val treeHeightPx = with(density) { layoutPlan.totalHeightDp.dp.toPx() }
+
+    var scale by remember { mutableFloatStateOf(DEFAULT_INITIAL_TREE_ZOOM) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
-    var treeWidthPx by remember { mutableIntStateOf(0) }
-    var treeHeightPx by remember { mutableIntStateOf(0) }
     var hasAutoFitted by remember(roots) { mutableStateOf(false) }
 
-    // Auto-fit entire tree cleanly into available canvas width/height on first measurement
-    fun computeFitScale(): Float {
-        if (viewportWidthPx <= 0 || treeWidthPx <= 0) return 0.55f
-        val horizontalPadPx = with(density) { 24.dp.toPx() }
-        val bottomReservedPx = with(density) { 64.dp.toPx() }
+    // Keep default initial zoom readable (~55%) so member names are clearly legible immediately
+    fun computeReadableInitialScale(): Float {
+        if (viewportWidthPx <= 0 || treeWidthPx <= 0f) return DEFAULT_INITIAL_TREE_ZOOM
+        val horizontalPadPx = with(density) { 20.dp.toPx() }
+        val bottomReservedPx = with(density) { 56.dp.toPx() }
         val availW = (viewportWidthPx - horizontalPadPx).coerceAtLeast(120f)
-        val availH = (viewportHeightPx - bottomReservedPx - with(density) { 24.dp.toPx() }).coerceAtLeast(120f)
-        val scaleW = availW / treeWidthPx.toFloat()
-        val scaleH = if (treeHeightPx > 0) availH / treeHeightPx.toFloat() else 1f
-        return minOf(scaleW, scaleH).coerceIn(0.28f, 0.88f)
+        val availH = (viewportHeightPx - bottomReservedPx - with(density) { 16.dp.toPx() }).coerceAtLeast(120f)
+        val scaleW = availW / treeWidthPx
+        val scaleH = if (treeHeightPx > 0f) availH / treeHeightPx else 1f
+        val fitScale = minOf(scaleW, scaleH)
+        return fitScale.coerceIn(DEFAULT_INITIAL_TREE_ZOOM, 0.78f)
     }
 
-    LaunchedEffect(viewportWidthPx, viewportHeightPx, treeWidthPx, treeHeightPx, roots) {
-        if (!hasAutoFitted && viewportWidthPx > 0 && treeWidthPx > 0) {
-            scale = computeFitScale()
+    fun clampPan(rawPan: Offset, targetScale: Float): Offset {
+        if (viewportWidthPx <= 0 || viewportHeightPx <= 0) return rawPan
+        val scaledW = treeWidthPx * targetScale
+        val scaledH = treeHeightPx * targetScale
+        val marginPx = with(density) { 64.dp.toPx() }
+        val maxPanX = maxOf(scaledW / 2f + marginPx, viewportWidthPx * 0.45f)
+        val minPanY = -(scaledH - viewportHeightPx * 0.30f).coerceAtLeast(0f) - marginPx
+        val maxPanY = viewportHeightPx * 0.35f
+        return Offset(
+            x = rawPan.x.coerceIn(-maxPanX, maxPanX),
+            y = rawPan.y.coerceIn(minPanY, maxPanY)
+        )
+    }
+
+    LaunchedEffect(viewportWidthPx, viewportHeightPx, layoutPlan.totalWidthDp, layoutPlan.totalHeightDp, roots) {
+        if (!hasAutoFitted && viewportWidthPx > 0 && treeWidthPx > 0f) {
+            scale = computeReadableInitialScale()
             panOffset = Offset.Zero
             hasAutoFitted = true
         }
     }
 
-    val canvasTopPadDp = 16.dp
-    val treeInnerPadTopDp = 8.dp
+    val canvasTopPadPx = with(density) { 10.dp.roundToPx() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (isFullScreen) Modifier.fillMaxSize() else Modifier.height(500.dp))
+            .then(if (isFullScreen) Modifier.fillMaxSize() else Modifier.height(canvasHeight))
             .clip(RoundedCornerShape(if (isFullScreen) 0.dp else 16.dp))
             .clipToBounds()
             .background(if (isDark) MaterialTheme.colorScheme.surfaceContainerLowest else Color(0xFFFCFBF8))
@@ -556,13 +620,18 @@ fun ClassicTopDownVisualTreeCanvas(
                 viewportWidthPx = sz.width
                 viewportHeightPx = sz.height
             }
-            .pointerInput(Unit) {
+            .pointerInput(treeWidthPx, treeHeightPx) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(0.25f, 2.2f)
+                    val oldScale = scale
+                    val newScale = (oldScale * zoom).coerceIn(0.25f, 2.2f)
+                    val zoomRatio = if (oldScale > 0f) newScale / oldScale else 1f
                     scale = newScale
-                    panOffset = Offset(
-                        x = panOffset.x + pan.x,
-                        y = panOffset.y + pan.y
+                    panOffset = clampPan(
+                        rawPan = Offset(
+                            x = panOffset.x * zoomRatio + pan.x,
+                            y = panOffset.y * zoomRatio + pan.y
+                        ),
+                        targetScale = newScale
                     )
                 }
             }
@@ -583,239 +652,92 @@ fun ClassicTopDownVisualTreeCanvas(
             }
         }
 
-        // Pan & Zoom transformed Top-Down Visual Tree
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = canvasTopPadDp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Row(
-                modifier = Modifier
-                    .onSizeChanged { sz ->
-                        treeWidthPx = sz.width
-                        treeHeightPx = sz.height
+        // Unbounded Viewport Host -> NEVER clamps the unified tree container to viewport width!
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                // Single Unified Tree Graph Container: ALL connectors + ALL cards share one rigid zoom transform
+                Box(
+                    modifier = Modifier
+                        .requiredSize(
+                            width = layoutPlan.totalWidthDp.dp,
+                            height = layoutPlan.totalHeightDp.dp
+                        )
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = panOffset.x
+                            translationY = panOffset.y
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }
+                        .testTag("tree_unified_zoom_container")
+                ) {
+                    // Layer 1: All parent-child orthogonal lines & spouse marriage bars in exact dp coordinates
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val normalStrokePx = TREE_NODE_BORDER_WIDTH.toPx()
+                        val highlightStrokePx = 2.2.dp.toPx()
+                        layoutPlan.connectorSegments.forEach { seg ->
+                            drawLine(
+                                color = if (seg.isHighlighted) LineageGlowGold else normalLineColor,
+                                start = Offset(seg.startXDp.dp.toPx(), seg.startYDp.dp.toPx()),
+                                end = Offset(seg.endXDp.dp.toPx(), seg.endYDp.dp.toPx()),
+                                strokeWidth = if (seg.isHighlighted) highlightStrokePx else normalStrokePx,
+                                cap = StrokeCap.Square
+                            )
+                        }
                     }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = panOffset.x
-                        translationY = panOffset.y
-                        transformOrigin = TransformOrigin(0.5f, 0f)
+
+                    // Layer 2: All member cards placed at deterministic non-overlapping coordinates
+                    layoutPlan.memberCards.forEach { placed ->
+                        MemberNodeTile(
+                            member = placed.member,
+                            language = language,
+                            isHighlighted = placed.member.id in highlightedLineageIds,
+                            compact = true,
+                            onClick = { onMemberClick(placed.member) },
+                            modifier = Modifier.offset(x = placed.xDp.dp, y = placed.yDp.dp)
+                        )
                     }
-                    .padding(horizontal = 24.dp, vertical = treeInnerPadTopDp),
-                horizontalArrangement = Arrangement.spacedBy(32.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                roots.forEach { root ->
-                    TopDownTreeNodeSubtree(
-                        unit = root,
-                        language = language,
-                        highlightedLineageIds = highlightedLineageIds,
-                        onMemberClick = onMemberClick,
-                        currentUserMemberId = currentUserMemberId
-                    )
                 }
+            }
+        ) { measurables, constraints ->
+            val treePlaceable = measurables.first().measure(Constraints())
+            val vw = constraints.maxWidth
+            val vh = constraints.maxHeight
+            val centerX = (vw - treePlaceable.width) / 2
+            layout(vw, vh) {
+                treePlaceable.placeRelative(centerX, canvasTopPadPx)
             }
         }
 
-        // Symmetrical Bottom Floating Controls: Left Legend Pill + Right Zoom Bar (same 40dp height)
+        // Symmetrical Bottom Floating Controls: Left Legend Pill + Right Zoom Bar (same 36dp height)
         TreeBottomFloatingControls(
             scale = scale,
             isFullScreen = isFullScreen,
             language = language,
-            onZoomIn = { scale = (scale + 0.14f).coerceAtMost(2.2f) },
-            onZoomOut = { scale = (scale - 0.14f).coerceAtLeast(0.25f) },
+            onZoomIn = {
+                val oldScale = scale
+                val newScale = (oldScale + 0.14f).coerceAtMost(2.2f)
+                val ratio = if (oldScale > 0f) newScale / oldScale else 1f
+                scale = newScale
+                panOffset = clampPan(panOffset * ratio, newScale)
+            },
+            onZoomOut = {
+                val oldScale = scale
+                val newScale = (oldScale - 0.14f).coerceAtLeast(0.25f)
+                val ratio = if (oldScale > 0f) newScale / oldScale else 1f
+                scale = newScale
+                panOffset = clampPan(panOffset * ratio, newScale)
+            },
             onResetFit = {
-                scale = computeFitScale()
+                scale = computeReadableInitialScale()
                 panOffset = Offset.Zero
             },
             onToggleFullScreen = onToggleFullScreen,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 10.dp, vertical = 10.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
         )
-    }
-}
-
-/**
- * Recursive custom Compose Layout centering each parent over its children and drawing
- * crisp, thin black 90-degree orthogonal connector lines matching card border stroke width (1.25dp).
- */
-@Composable
-private fun TopDownTreeNodeSubtree(
-    unit: TreeCoupleUnit,
-    language: AppLanguage,
-    highlightedLineageIds: Set<String>,
-    onMemberClick: (FamilyMember) -> Unit,
-    currentUserMemberId: String? = null
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val isUnitHighlighted = unit.containsAny(highlightedLineageIds)
-    val normalLineColor = if (isDark) TreeConnectorBlackDark else TreeConnectorBlackLight
-    val density = LocalDensity.current
-    val verticalGapPx = with(density) { TREE_VERTICAL_GEN_GAP.roundToPx() }
-    val siblingGapPx = with(density) { TREE_SIBLING_GAP.roundToPx() }
-
-    var connectorGeometry by remember(unit.id, unit.children.size) {
-        mutableStateOf<TopDownConnectorGeometry?>(null)
-    }
-
-    Layout(
-        modifier = Modifier.drawBehind {
-            val geom = connectorGeometry ?: return@drawBehind
-            if (geom.childCentersX.isEmpty()) return@drawBehind
-
-            val normalStrokePx = TREE_NODE_BORDER_WIDTH.toPx()
-            val highlightStrokePx = 2.2.dp.toPx()
-            val nodeHalfHeightPx = TREE_NODE_HEIGHT.toPx() / 2f
-            val midY = geom.parentBottomY + (geom.childrenTopY - geom.parentBottomY) * 0.5f
-            val parentStartY = if (unit.spouse != null) geom.parentCenterY else geom.parentBottomY
-
-            val anyChildHighlighted = isUnitHighlighted && unit.children.any { it.containsAny(highlightedLineageIds) }
-
-            // 1. Vertical stem down from parent (or spouse horizontal bar center) to orthogonal bus midY
-            drawLine(
-                color = if (anyChildHighlighted) LineageGlowGold else normalLineColor,
-                start = Offset(geom.parentCenterX, parentStartY),
-                end = Offset(geom.parentCenterX, midY),
-                strokeWidth = if (anyChildHighlighted) highlightStrokePx else normalStrokePx,
-                cap = StrokeCap.Square
-            )
-
-            // 2. Horizontal orthogonal bus spanning all sibling children (when > 1 child or offset)
-            val minBusX = minOf(geom.parentCenterX, geom.childCentersX.min())
-            val maxBusX = maxOf(geom.parentCenterX, geom.childCentersX.max())
-            if (maxBusX - minBusX > 0.5f) {
-                drawLine(
-                    color = normalLineColor,
-                    start = Offset(minBusX, midY),
-                    end = Offset(maxBusX, midY),
-                    strokeWidth = normalStrokePx,
-                    cap = StrokeCap.Square
-                )
-            }
-
-            // 3. Crisp vertical drops into each child (top-center border for single, spouse bar midpoint for couple)
-            geom.childCentersX.forEachIndexed { idx, childX ->
-                val child = unit.children.getOrNull(idx) ?: return@forEachIndexed
-                val isPathHighlighted = isUnitHighlighted && child.containsAny(highlightedLineageIds)
-                val childTargetY = if (child.spouse != null) geom.childrenTopY + nodeHalfHeightPx else geom.childrenTopY
-                if (!isPathHighlighted) {
-                    drawLine(
-                        color = normalLineColor,
-                        start = Offset(childX, midY),
-                        end = Offset(childX, childTargetY),
-                        strokeWidth = normalStrokePx,
-                        cap = StrokeCap.Square
-                    )
-                }
-            }
-
-            // 4. Highlighted lineage orthogonal segments on top (only when active)
-            geom.childCentersX.forEachIndexed { idx, childX ->
-                val child = unit.children.getOrNull(idx) ?: return@forEachIndexed
-                val isPathHighlighted = isUnitHighlighted && child.containsAny(highlightedLineageIds)
-                val childTargetY = if (child.spouse != null) geom.childrenTopY + nodeHalfHeightPx else geom.childrenTopY
-                if (isPathHighlighted) {
-                    if (kotlin.math.abs(childX - geom.parentCenterX) > 0.5f) {
-                        drawLine(
-                            color = LineageGlowGold,
-                            start = Offset(geom.parentCenterX, midY),
-                            end = Offset(childX, midY),
-                            strokeWidth = highlightStrokePx,
-                            cap = StrokeCap.Square
-                        )
-                    }
-                    drawLine(
-                        color = LineageGlowGold,
-                        start = Offset(childX, midY),
-                        end = Offset(childX, childTargetY),
-                        strokeWidth = highlightStrokePx,
-                        cap = StrokeCap.Square
-                    )
-                }
-            }
-        },
-        content = {
-            CoupleTreeCard(
-                unit = unit,
-                language = language,
-                highlightedLineageIds = highlightedLineageIds,
-                onMemberClick = onMemberClick,
-                compactTreeNode = true,
-                currentUserMemberId = currentUserMemberId
-            )
-            unit.children.forEach { child ->
-                TopDownTreeNodeSubtree(
-                    unit = child,
-                    language = language,
-                    highlightedLineageIds = highlightedLineageIds,
-                    onMemberClick = onMemberClick,
-                    currentUserMemberId = currentUserMemberId
-                )
-            }
-        }
-    ) { measurables, _ ->
-        val unconstrained = androidx.compose.ui.unit.Constraints()
-        val parentPlaceable = measurables[0].measure(unconstrained)
-        val childPlaceables = measurables.drop(1).map { it.measure(unconstrained) }
-
-        if (childPlaceables.isEmpty()) {
-            connectorGeometry = null
-            layout(parentPlaceable.width, parentPlaceable.height) {
-                parentPlaceable.placeRelative(0, 0)
-            }
-        } else {
-            val childrenRowWidth = childPlaceables.sumOf { it.width } +
-                siblingGapPx * (childPlaceables.size - 1).coerceAtLeast(0)
-            val totalWidth = maxOf(parentPlaceable.width, childrenRowWidth)
-            val maxChildHeight = childPlaceables.maxOf { it.height }
-            val totalHeight = parentPlaceable.height + verticalGapPx + maxChildHeight
-
-            val parentX = (totalWidth - parentPlaceable.width) / 2
-            val childrenStartX = (totalWidth - childrenRowWidth) / 2
-            val childrenTopY = parentPlaceable.height + verticalGapPx
-
-            val childCenters = mutableListOf<Float>()
-            var cursorX = childrenStartX
-            childPlaceables.forEach { child ->
-                childCenters += cursorX + child.width / 2f
-                cursorX += child.width + siblingGapPx
-            }
-
-            connectorGeometry = TopDownConnectorGeometry(
-                parentCenterX = parentX + parentPlaceable.width / 2f,
-                parentCenterY = parentPlaceable.height / 2f,
-                parentBottomY = parentPlaceable.height.toFloat(),
-                childrenTopY = childrenTopY.toFloat(),
-                childCentersX = childCenters
-            )
-
-            layout(totalWidth, totalHeight) {
-                parentPlaceable.placeRelative(parentX, 0)
-                var placeX = childrenStartX
-                childPlaceables.forEach { child ->
-                    child.placeRelative(placeX, childrenTopY)
-                    placeX += child.width + siblingGapPx
-                }
-            }
-        }
-    }
-}
-
-private data class TopDownConnectorGeometry(
-    val parentCenterX: Float,
-    val parentCenterY: Float,
-    val parentBottomY: Float,
-    val childrenTopY: Float,
-    val childCentersX: List<Float>
-)
-
-private fun computeMaxTreeDepth(units: List<TreeCoupleUnit>): Int {
-    if (units.isEmpty()) return 0
-    return units.maxOf { unit ->
-        1 + computeMaxTreeDepth(unit.children)
     }
 }
 

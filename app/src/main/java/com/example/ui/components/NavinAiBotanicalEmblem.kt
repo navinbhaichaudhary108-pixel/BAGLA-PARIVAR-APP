@@ -82,6 +82,7 @@ fun NavinAiBanyanEmblem(
     size: Dp,
     showGoldenLeafAccents: Boolean = false,
     contentDescriptionText: String? = "Navin AI",
+    containerColor: Color = NavinAiEmerald,
     modifier: Modifier = Modifier
 ) {
     val outerSize = if (showGoldenLeafAccents) size * 1.28f else size
@@ -106,8 +107,8 @@ fun NavinAiBanyanEmblem(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                NavinAiEmerald.copy(alpha = 0.24f),
-                                NavinAiEmerald.copy(alpha = 0.08f),
+                                containerColor.copy(alpha = 0.22f),
+                                containerColor.copy(alpha = 0.07f),
                                 Color.Transparent
                             )
                         )
@@ -118,7 +119,7 @@ fun NavinAiBanyanEmblem(
             modifier = Modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(NavinAiEmerald),
+                .background(containerColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(

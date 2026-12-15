@@ -316,7 +316,7 @@ fun HomeScreen(
                 if (wishState is WishUiState.Success) {
                     Button(
                         onClick = { ContactAndExportHelpers.shareText(context, "Navin AI Wish", wishState.text) },
-                        colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("share_ai_wish_button")
                     ) {
                         Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -496,7 +496,7 @@ fun HomeScreen(
                         onUpdatePersonalName(draftPersonalName.trim())
                         showPersonalNameDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("save_personal_name_button")
                 ) {
                     Text(if (isGu) "સેવ કરો" else "Save")
@@ -509,9 +509,9 @@ fun HomeScreen(
             }
         )
     }
-    val screenBackground = if (darkTheme) MaterialTheme.colorScheme.background else HomeCreamBackground
-    val whiteCardBg = if (darkTheme) HomeCardDarkSurface else HomeCardWhite
-    val subtleCardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
+    val screenBackground = MaterialTheme.colorScheme.background
+    val whiteCardBg = if (darkTheme) MaterialTheme.colorScheme.surface else HomeCardWhite
+    val subtleCardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val mutedSubtitleColor = if (darkTheme) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
 
     LazyColumn(

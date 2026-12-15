@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,9 +57,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AppLanguage
@@ -71,6 +72,13 @@ import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyInsightsHelper
 import com.example.ui.components.FamilyCensusAndBookTab
+import com.example.ui.theme.HomeCardBorder
+import com.example.ui.theme.HomeCardDarkSurface
+import com.example.ui.theme.HomeCardWhite
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 
 enum class HubSection(val index: Int) {
     BLOOD_SOS(0),
@@ -86,6 +94,7 @@ private val HubMetallicGold = Color(0xFFC59B27)
 private val HubSoftGold = Color(0xFFE8C868)
 private val HubWarmCreamBlush = Color(0xFFFDF6EE)
 private val HubWhatsAppGreen = Color(0xFF128C7E)
+private val EmergencyCrimson = Color(0xFFC62828)
 
 /**
  * Global 3-tab ordering helper: places the active primary/default feature tab
@@ -97,7 +106,7 @@ internal fun orderedHubTabsFor(initialSection: HubSection): List<HubSection> = w
     HubSection.ANALYTICS -> listOf(HubSection.SOS_CENTER, HubSection.ANALYTICS, HubSection.BLOOD_SOS)
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BloodAndBusinessScreen(
     language: AppLanguage,
@@ -183,6 +192,10 @@ fun BloodAndBusinessScreen(
     }
 
     val sectionHeadingColor = if (isDark) HubSoftGold else HubRoyalMaroon
+    val sosSageAccent = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val cleanCardBg = if (isDark) HomeCardDarkSurface else HomeCardWhite
+    val cleanCardBorder = if (isDark) Color.White.copy(alpha = 0.12f) else HomeCardBorder
+    val uiFontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily
     val creamBlushBg = if (isDark) Color(0xFF28171B) else HubWarmCreamBlush
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -194,7 +207,10 @@ fun BloodAndBusinessScreen(
                         HubSection.SOS_CENTER -> if (isGu) "ઇમરજન્સી SOS સેન્ટર" else "Emergency SOS Center"
                         HubSection.ANALYTICS -> if (isGu) "પરિવાર આંકડા & PDF બુક" else "Family Analytics & PDF Book"
                     },
-                    fontWeight = FontWeight.Bold
+                    fontFamily = uiFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             navigationIcon = {
@@ -204,24 +220,24 @@ fun BloodAndBusinessScreen(
             }
         )
 
-        // Centered-Active 3-Tab Segmented Navigation Bar
-        // Blood Donor default order: [ 🚨 SOS ઈમરજન્સી ] | [ 🩸 બ્લડ ડોનર (ACTIVE) ] | [ 📊 આંકડા & બુક ]
+        // Unified 3-Column Segmented Top Tab Bar (16dp screen margins, 42dp uniform height, 12dp radius)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .testTag("hub_segmented_tab_bar"),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             orderedTabs.forEach { tab ->
                 val (label, tag) = when (tab) {
-                    HubSection.SOS_CENTER -> (if (isGu) "🚨 SOS ઈમરજન્સી" else "🚨 SOS Alert") to "hub_tab_sos"
+                    HubSection.SOS_CENTER -> (if (isGu) "🚨 SOS ઇમરજન્સી" else "🚨 SOS Alert") to "hub_tab_sos"
                     HubSection.BLOOD_SOS -> (if (isGu) "🩸 બ્લડ ડોનર" else "🩸 Blood Donor") to "hub_tab_blood"
                     HubSection.ANALYTICS -> (if (isGu) "📊 આંકડા & બુક" else "📊 Stats & Book") to "hub_tab_analytics"
                 }
                 HubSegmentedTabButton(
                     selected = activeSection == tab,
                     label = label,
+                    isGu = isGu,
                     onClick = { activeSection = tab },
                     modifier = Modifier
                         .weight(1f)
@@ -459,58 +475,100 @@ fun BloodAndBusinessScreen(
             }
 
             HubSection.SOS_CENTER -> {
-                // 4-TYPE EMERGENCY SOS CENTER + EMERGENCY HELPLINES + SOS HISTORY
+                // 4-TYPE EMERGENCY SOS CENTER + FULL-WIDTH 2x2 HELPLINE GRID + CLEAN SOS HISTORY
+                val sosCardContainer = if (isDark) Color(0xFF26181A) else Color(0xFFFFF6F6)
+                val sosCardBorder = if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.55f) else Color(0xFFFAD2D2)
+                val sosCardTitleColor = if (isDark) Color(0xFFFCA5A5) else Color(0xFF8E1B1B)
+                val sosCardSubtitleColor = if (isDark) Color(0xFFE5C4C4) else Color(0xFF6B2D2D)
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    // 1. Uniform 2x2 Emergency Action Grid Card
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sos_action_grid_card"),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = sosCardContainer),
+                            border = BorderStroke(1.dp, sosCardBorder),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
                                     text = if (isGu) "તાત્કાલિક ઇમરજન્સી SOS (કન્ફર્મેશન સાથે)" else "Emergency SOS Alert (With Confirmation)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = uiFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.5.sp
+                                    ),
+                                    color = sosCardTitleColor
                                 )
                                 Text(
                                     text = if (isGu) "ખોટા એલર્ટથી બચવા દરેક SOS પહેલા કન્ફર્મેશન પૂછવામાં આવશે. તમે ગમે ત્યારે એલર્ટ રદ (Cancel) કરી શકો છો."
                                     else "Each SOS asks for confirmation to prevent accidental alerts and can be cancelled anytime.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontFamily = uiFontFamily,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp
+                                    ),
+                                    color = sosCardSubtitleColor
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 val sosTypes = listOf(
                                     "BLOOD" to (if (isGu) "🩸 બ્લડ ઇમરજન્સી" else "🩸 Blood Emergency"),
                                     "MEDICAL" to (if (isGu) "🏥 મેડિકલ ઇમરજન્સી" else "🏥 Medical Emergency"),
                                     "ACCIDENT" to (if (isGu) "🚑 અકસ્માત ઇમરજન્સી" else "🚑 Accident Emergency"),
                                     "GENERAL" to (if (isGu) "🚨 સામાન્ય ઇમરજન્સી" else "🚨 General Emergency")
                                 )
-                                sosTypes.chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        pair.forEach { (code, label) ->
-                                            Button(
-                                                onClick = { pendingSosType = code },
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = MaterialTheme.colorScheme.error,
-                                                    contentColor = MaterialTheme.colorScheme.onError
-                                                ),
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("sos_trigger_$code")
-                                            ) {
-                                                Text(label, maxLines = 2, style = MaterialTheme.typography.labelLarge)
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    sosTypes.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            pair.forEach { (code, label) ->
+                                                Button(
+                                                    onClick = { pendingSosType = code },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = EmergencyCrimson,
+                                                        contentColor = Color.White
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    elevation = ButtonDefaults.buttonElevation(
+                                                        defaultElevation = 1.dp,
+                                                        pressedElevation = 0.dp
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(54.dp)
+                                                        .testTag("sos_trigger_$code")
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        fontFamily = uiFontFamily,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.5.sp,
+                                                        letterSpacing = 0.sp,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -519,33 +577,105 @@ fun BloodAndBusinessScreen(
                         }
                     }
 
-                    // National & Gujarat Emergency Quick Helplines
+                    // 2. Full-Width Symmetrical 2x2 Emergency Helplines Grid (1-Tap Call Cards)
                     item {
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sos_helplines_card"),
                             shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            colors = CardDefaults.cardColors(containerColor = cleanCardBg),
+                            border = BorderStroke(1.dp, cleanCardBorder),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
                                 Text(
                                     text = if (isGu) "તાત્કાલિક હેલ્પલાઇન નંબરો (1-Tap Call)" else "Emergency Helplines (1-Tap Call)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = uiFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                val helplines = listOf(
+                                    "108" to (if (isGu) "એમ્બ્યુલન્સ" else "Ambulance"),
+                                    "112" to (if (isGu) "ઇમરજન્સી" else "Emergency"),
+                                    "100" to (if (isGu) "પોલીસ" else "Police"),
+                                    "101" to (if (isGu) "ફાયર" else "Fire")
+                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    listOf(
-                                        "108" to (if (isGu) "108 એમ્બ્યુલન્સ" else "108 Ambulance"),
-                                        "112" to (if (isGu) "112 ઇમરજન્સી" else "112 Police/SOS"),
-                                        "100" to (if (isGu) "100 પોલીસ" else "100 Police"),
-                                        "101" to (if (isGu) "101 ફાયર" else "101 Fire")
-                                    ).forEach { (num, label) ->
-                                        OutlinedButton(onClick = { ContactAndExportHelpers.dialPhone(context, num) }) {
-                                            Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(label)
+                                    helplines.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            pair.forEach { (num, title) ->
+                                                Surface(
+                                                    onClick = { ContactAndExportHelpers.dialPhone(context, num) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = cleanCardBg,
+                                                    border = BorderStroke(1.dp, cleanCardBorder),
+                                                    shadowElevation = 0.5.dp,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(46.dp)
+                                                        .testTag("helpline_call_$num")
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(horizontal = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Call,
+                                                            contentDescription = if (isGu) "$num $title કૉલ કરો" else "Call $num $title",
+                                                            tint = sosSageAccent,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text(
+                                                            text = buildAnnotatedString {
+                                                                withStyle(
+                                                                    SpanStyle(
+                                                                        fontFamily = InterFontFamily,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        fontSize = 13.5.sp,
+                                                                        color = sosSageAccent,
+                                                                        fontFeatureSettings = "tnum"
+                                                                    )
+                                                                ) {
+                                                                    append(num)
+                                                                }
+                                                                append(" ")
+                                                                withStyle(
+                                                                    SpanStyle(
+                                                                        fontFamily = uiFontFamily,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        fontSize = 13.sp,
+                                                                        color = MaterialTheme.colorScheme.onSurface
+                                                                    )
+                                                                ) {
+                                                                    append(title)
+                                                                }
+                                                            },
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -553,15 +683,18 @@ fun BloodAndBusinessScreen(
                         }
                     }
 
-                    // Family Emergency Directory (Doctors / Medical / Police / Lawyers)
+                    // 3. Family Emergency Directory (Doctors / Medical / Police / Lawyers)
                     if (emergencyDoctors.isNotEmpty()) {
                         item {
                             Text(
                                 text = if (isGu) "પરિવારના ડૉક્ટર્સ અને ઇમરજન્સી સહાયકો (${emergencyDoctors.size})"
                                 else "Family Doctors & Emergency Contacts (${emergencyDoctors.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = sectionHeadingColor,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = uiFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.5.sp
+                                ),
+                                color = sosSageAccent
                             )
                         }
                         items(emergencyDoctors, key = { "ed_${it.id}" }) { doc ->
@@ -573,33 +706,45 @@ fun BloodAndBusinessScreen(
                         }
                     }
 
-                    // SOS History with Cancel option
+                    // 4. Clean SOS History Container & Records
                     item {
                         Text(
                             text = if (isGu) "SOS ઇતિહાસ (${sosHistory.size})" else "SOS Alert History (${sosHistory.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = sectionHeadingColor,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = uiFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp
+                            ),
+                            color = sosSageAccent,
+                            modifier = Modifier.testTag("sos_history_heading")
                         )
                     }
                     if (sosHistory.isEmpty()) {
                         item {
-                            EmptyHintCard(if (isGu) "કોઈ સક્રિય કે ભૂતકાળનું SOS એલર્ટ નથી." else "No active or past SOS alerts recorded.")
+                            EmptyHintCard(
+                                text = if (isGu) "કોઈ સક્રિય કે ભૂતકાળનું SOS એલર્ટ નથી." else "No active or past SOS alerts recorded.",
+                                isGu = isGu
+                            )
                         }
                     } else {
                         items(sosHistory, key = { it.id }) { alert ->
+                            val isActiveAlert = alert.status == "ACTIVE"
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sos_history_card_${alert.id}"),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (alert.status == "ACTIVE") {
-                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
-                                    }
-                                )
+                                colors = CardDefaults.cardColors(containerColor = cleanCardBg),
+                                border = BorderStroke(
+                                    width = if (isActiveAlert) 1.2.dp else 1.dp,
+                                    color = if (isActiveAlert) EmergencyCrimson.copy(alpha = 0.55f) else cleanCardBorder
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -607,35 +752,64 @@ fun BloodAndBusinessScreen(
                                     ) {
                                         Text(
                                             text = "🚨 ${alert.displayTitle(language)}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = uiFontFamily,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
-                                            color = if (alert.status == "ACTIVE") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceVariant,
+                                            color = if (isActiveAlert) EmergencyCrimson else MaterialTheme.colorScheme.surfaceVariant,
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
                                                 text = alert.status,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (alert.status == "ACTIVE") Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = InterFontFamily,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = if (isActiveAlert) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
                                     if (alert.location.isNotBlank()) {
-                                        Text("📍 ${alert.location}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            text = "📍 ${alert.location}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = uiFontFamily),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
                                     if (alert.details.isNotBlank()) {
-                                        Text(alert.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            text = alert.details,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = uiFontFamily),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    if (alert.status == "ACTIVE") {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isActiveAlert) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
                                             OutlinedButton(
-                                                onClick = { onSaveSosRecord(alert.copy(status = "CANCELLED")) {} }
+                                                onClick = { onSaveSosRecord(alert.copy(status = "CANCELLED")) {} },
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, cleanCardBorder),
+                                                modifier = Modifier.weight(1f).height(42.dp)
                                             ) {
                                                 Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text(if (isGu) "એલર્ટ રદ કરો" else "Cancel SOS")
+                                                Text(
+                                                    text = if (isGu) "એલર્ટ રદ કરો" else "Cancel SOS",
+                                                    fontFamily = uiFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1
+                                                )
                                             }
                                             Button(
                                                 onClick = {
@@ -644,11 +818,22 @@ fun BloodAndBusinessScreen(
                                                         "Emergency SOS",
                                                         "🚨 BAGLA PARIVAR SOS (${alert.category})\n${alert.title}\nLocation: ${alert.location}\n${alert.details}"
                                                     )
-                                                }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = RoyalSageGreen,
+                                                    contentColor = Color.White
+                                                ),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.weight(1f).height(42.dp)
                                             ) {
                                                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text(if (isGu) "ફરી શેર" else "Reshare")
+                                                Text(
+                                                    text = if (isGu) "ફરી શેર" else "Reshare",
+                                                    fontFamily = uiFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1
+                                                )
                                             }
                                         }
                                     }
@@ -1010,30 +1195,35 @@ private fun DonorCard(
 private fun HubSegmentedTabButton(
     selected: Boolean,
     label: String,
+    isGu: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val containerColor = when {
-        selected -> HubRoyalMaroon
-        isDark -> MaterialTheme.colorScheme.surface
-        else -> Color.White
+        selected -> RoyalSageGreen
+        isDark -> HomeCardDarkSurface
+        else -> HomeCardWhite
     }
-    val contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
-    val borderColor = if (selected) {
-        HubMetallicGold.copy(alpha = 0.85f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
+    val contentColor = when {
+        selected -> Color.White
+        isDark -> Color(0xFFE5EAE7)
+        else -> Color(0xFF1F2937)
+    }
+    val borderColor = when {
+        selected -> if (isDark) RoyalSageGreenDarkAccent.copy(alpha = 0.65f) else RoyalSageGreen
+        isDark -> Color.White.copy(alpha = 0.14f)
+        else -> HomeCardBorder
     }
 
     Surface(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(42.dp),
+        shape = RoundedCornerShape(12.dp),
         color = containerColor,
         contentColor = contentColor,
-        border = BorderStroke(if (selected) 1.3.dp else 1.dp, borderColor),
-        shadowElevation = if (selected) 2.dp else 0.dp
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = if (selected) 1.5.dp else 0.dp
     ) {
         Box(
             modifier = Modifier
@@ -1044,8 +1234,10 @@ private fun HubSegmentedTabButton(
             Text(
                 text = label,
                 color = contentColor,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
+                fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                letterSpacing = 0.sp,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
@@ -1198,15 +1390,32 @@ private fun RegisterBloodGroupDialog(
 }
 
 @Composable
-private fun EmptyHintCard(text: String) {
+private fun EmptyHintCard(
+    text: String,
+    isGu: Boolean = true
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sos_empty_history_card"),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDark) HomeCardDarkSurface else HomeCardWhite
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDark) Color.White.copy(alpha = 0.12f) else HomeCardBorder
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp)
         )

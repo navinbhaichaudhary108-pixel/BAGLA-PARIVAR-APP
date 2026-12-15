@@ -63,7 +63,11 @@ private val DiwaliLightColorScheme = BaglaLightColorScheme.copy(
     secondaryContainer = KrishnaPeacockContainer,
     onSecondaryContainer = Color(0xFF062C38),
     tertiary = KrishnaPeacock,
-    tertiaryContainer = KrishnaPeacockContainer
+    tertiaryContainer = KrishnaPeacockContainer,
+    background = Color(0xFFFCF9F0),
+    surface = Color(0xFFFFFDF7),
+    surfaceVariant = Color(0xFFF6EDD6),
+    outline = Color(0xFFD6C296)
 )
 
 private val DiwaliDarkColorScheme = BaglaDarkColorScheme.copy(
@@ -74,7 +78,11 @@ private val DiwaliDarkColorScheme = BaglaDarkColorScheme.copy(
     secondary = KrishnaDarkPeacock,
     onSecondary = Color(0xFF003544),
     secondaryContainer = Color(0xFF0B4659),
-    onSecondaryContainer = KrishnaPeacockContainer
+    onSecondaryContainer = KrishnaPeacockContainer,
+    background = Color(0xFF17130B),
+    surface = Color(0xFF221C11),
+    surfaceVariant = Color(0xFF302819),
+    outline = Color(0xFF6B5B3E)
 )
 
 // 3. શિવ થીમ — Sacred Saffron/Rudraksha & Serene Palette
@@ -88,7 +96,11 @@ private val NavratriLightColorScheme = BaglaLightColorScheme.copy(
     secondaryContainer = ShivSereneContainer,
     onSecondaryContainer = Color(0xFF172636),
     tertiary = ShivSereneSlate,
-    tertiaryContainer = ShivSereneContainer
+    tertiaryContainer = ShivSereneContainer,
+    background = Color(0xFFF8F5F3),
+    surface = Color(0xFFFFFBF9),
+    surfaceVariant = Color(0xFFEDE4DF),
+    outline = Color(0xFFCBB9B0)
 )
 
 private val NavratriDarkColorScheme = BaglaDarkColorScheme.copy(
@@ -99,7 +111,11 @@ private val NavratriDarkColorScheme = BaglaDarkColorScheme.copy(
     secondary = ShivDarkSlate,
     onSecondary = Color(0xFF17293B),
     secondaryContainer = Color(0xFF2B3E52),
-    onSecondaryContainer = ShivSereneContainer
+    onSecondaryContainer = ShivSereneContainer,
+    background = Color(0xFF151214),
+    surface = Color(0xFF201B1E),
+    surfaceVariant = Color(0xFF2E262B),
+    outline = Color(0xFF695960)
 )
 
 // 4. પ્રકૃતિ થીમ — Natural Earthy Green & Sky/Organic Palette
@@ -115,7 +131,8 @@ private val UttarayanLightColorScheme = BaglaLightColorScheme.copy(
     tertiary = PrakritiSkyAccent,
     background = PrakritiOrganicBg,
     surface = PrakritiOrganicSurface,
-    surfaceVariant = Color(0xFFE3EFE5)
+    surfaceVariant = Color(0xFFE3EFE5),
+    outline = Color(0xFFB5CEBC)
 )
 
 private val UttarayanDarkColorScheme = BaglaDarkColorScheme.copy(
@@ -129,7 +146,8 @@ private val UttarayanDarkColorScheme = BaglaDarkColorScheme.copy(
     onSecondaryContainer = Color(0xFFD2EEF5),
     background = Color(0xFF0F1912),
     surface = Color(0xFF17241B),
-    surfaceVariant = Color(0xFF223327)
+    surfaceVariant = Color(0xFF223327),
+    outline = Color(0xFF4B6653)
 )
 
 /**
@@ -142,18 +160,23 @@ fun themePreviewColors(theme: FestivalTheme): Pair<Color, Color> = when (theme) 
     FestivalTheme.UTTARAYAN -> UttarayanTeal to PrakritiSkyAccent
 }
 
+fun baglaColorSchemeFor(
+    festivalTheme: FestivalTheme,
+    darkTheme: Boolean
+) = when (festivalTheme) {
+    FestivalTheme.CLASSIC -> if (darkTheme) BaglaDarkColorScheme else BaglaLightColorScheme
+    FestivalTheme.DIWALI -> if (darkTheme) DiwaliDarkColorScheme else DiwaliLightColorScheme
+    FestivalTheme.NAVRATRI -> if (darkTheme) NavratriDarkColorScheme else NavratriLightColorScheme
+    FestivalTheme.UTTARAYAN -> if (darkTheme) UttarayanDarkColorScheme else UttarayanLightColorScheme
+}
+
 @Composable
 fun BaglaParivarTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     festivalTheme: FestivalTheme = FestivalTheme.CLASSIC,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (festivalTheme) {
-        FestivalTheme.CLASSIC -> if (darkTheme) BaglaDarkColorScheme else BaglaLightColorScheme
-        FestivalTheme.DIWALI -> if (darkTheme) DiwaliDarkColorScheme else DiwaliLightColorScheme
-        FestivalTheme.NAVRATRI -> if (darkTheme) NavratriDarkColorScheme else NavratriLightColorScheme
-        FestivalTheme.UTTARAYAN -> if (darkTheme) UttarayanDarkColorScheme else UttarayanLightColorScheme
-    }
+    val colorScheme = baglaColorSchemeFor(festivalTheme = festivalTheme, darkTheme = darkTheme)
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,

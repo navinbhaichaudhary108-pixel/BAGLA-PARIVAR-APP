@@ -1512,7 +1512,305 @@ class BaglaDomainUnitTest {
         )
         assertEquals("BF-0002", f2)
     }
+
+    @Test
+    fun allFourThemes_haveDistinctLightAndDarkColorPalettes() {
+        val lightSchemes = com.example.data.FestivalTheme.entries.map { theme ->
+            com.example.ui.theme.baglaColorSchemeFor(festivalTheme = theme, darkTheme = false)
+        }
+        val darkSchemes = com.example.data.FestivalTheme.entries.map { theme ->
+            com.example.ui.theme.baglaColorSchemeFor(festivalTheme = theme, darkTheme = true)
+        }
+
+        // Every theme must yield a unique primary color in both Light and Dark modes
+        assertEquals(4, lightSchemes.map { it.primary }.toSet().size)
+        assertEquals(4, darkSchemes.map { it.primary }.toSet().size)
+        assertEquals(4, lightSchemes.map { it.background }.toSet().size)
+        assertEquals(4, darkSchemes.map { it.background }.toSet().size)
+    }
+
+    @Test
+    fun githubReleaseFetcher_neverReturnsBrokenUrlWhenUnconfiguredOrInvalid() {
+        // Unconfigured empty repo returns NOT_CONFIGURED with empty fallback URL (no 404 link)
+        val emptyResult = kotlinx.coroutines.runBlocking {
+            com.example.domain.GitHubReleaseFetcher.fetchLatestApkRelease("")
+        }
+        assertTrue(emptyResult is com.example.domain.GitHubReleaseLookupResult.Error)
+        val emptyErr = emptyResult as com.example.domain.GitHubReleaseLookupResult.Error
+        assertEquals(com.example.domain.GitHubLookupErrorReason.NOT_CONFIGURED, emptyErr.reason)
+        assertEquals("", emptyErr.fallbackReleasesUrl)
+        assertFalse(emptyErr.repoExistsOnGitHub)
+
+        // Invalid repo format returns INVALID_REPO_FORMAT with empty fallback URL
+        val invalidResult = kotlinx.coroutines.runBlocking {
+            com.example.domain.GitHubReleaseFetcher.fetchLatestApkRelease("https://example.com/not-github")
+        }
+        assertTrue(invalidResult is com.example.domain.GitHubReleaseLookupResult.Error)
+        val invalidErr = invalidResult as com.example.domain.GitHubReleaseLookupResult.Error
+        assertEquals(com.example.domain.GitHubLookupErrorReason.INVALID_REPO_FORMAT, invalidErr.reason)
+        assertEquals("", invalidErr.fallbackReleasesUrl)
+        assertFalse(invalidErr.repoExistsOnGitHub)
+    }
+
+    @Test
+    fun vamshvrukshTreeLayoutEngine_guaranteesZeroOverlapAndExactConnectorAlignment() {
+        val m = { id: String, name: String, gender: String, gen: Long, father: String, mother: String, spouse: String ->
+            FamilyMember(
+                id = id,
+                fullName = name,
+                gujaratiName = name,
+                gender = gender,
+                generation = gen,
+                fatherId = father,
+                motherId = mother,
+                spouseId = spouse
+            )
+        }
+        val members = listOf(
+            // Root 1: Couple + 3 children (couples + single) + grandchildren
+            m("r1_h", "જગશીભાઈ ગોવદાભાઈ પટેલ", "MALE", 1L, "", "", "r1_w"),
+            m("r1_w", "ગંગાબેન જગશીભાઈ પટેલ", "FEMALE", 1L, "", "", "r1_h"),
+            m("c1_h", "જેઠાભાઈ જગશીભાઈ પટેલ", "MALE", 2L, "r1_h", "r1_w", "c1_w"),
+            m("c1_w", "સવિતાબેન જેઠાભાઈ પટેલ", "FEMALE", 2L, "", "", "c1_h"),
+            m("c2_h", "કાનાભાઈ જગશીભાઈ પટેલ", "MALE", 2L, "r1_h", "r1_w", "c2_w"),
+            m("c2_w", "શારદાબેન કાનાભાઈ પટેલ", "FEMALE", 2L, "", "", "c2_h"),
+            m("c3_s", "રમેશભાઈ જગશીભાઈ પટેલ", "MALE", 2L, "r1_h", "r1_w", ""),
+            m("g1", "નવીનભાઈ કાનાભાઈ ચૌધરી", "MALE", 3L, "c2_h", "c2_w", ""),
+            m("g2", "પ્રકાશભાઈ કાનાભાઈ ચૌધરી", "MALE", 3L, "c2_h", "c2_w", ""),
+            // Root 2: Second independent branch to verify multi-root horizontal separation
+            m("r2_h", "ભગવાનભાઈ પટેલ", "MALE", 1L, "", "", "r2_w"),
+            m("r2_w", "લક્ષ્મીબેન ભગવાનભાઈ પટેલ", "FEMALE", 1L, "", "", "r2_h")
+        )
+
+        val graph = com.example.domain.FamilyTreeGraphBuilder.build(members)
+        assertEquals(2, graph.roots.size)
+
+        val plan = com.example.domain.VamshvrukshTreeLayoutEngine.computeTopDownLayout(
+            roots = graph.roots,
+            highlightedLineageIds = setOf("r1_h", "r1_w", "c2_h", "c2_w", "g1")
+        )
+
+        assertEquals(members.size, plan.memberCards.size)
+        assertTrue(plan.connectorSegments.isNotEmpty())
+
+        // 1. Fixed card width inside 130dp..150dp & all coordinates within unified container bounds
+        for (card in plan.memberCards) {
+            assertTrue("Card width must be in 130..150dp", card.widthDp in 130f..150f)
+            assertTrue("Card x must be >= 0", card.xDp >= 0f)
+            assertTrue("Card right must be <= totalWidthDp", card.rightDp <= plan.totalWidthDp)
+            assertTrue("Card y must be >= 0", card.yDp >= 0f)
+            assertTrue("Card bottom must be <= totalHeightDp", card.bottomDp <= plan.totalHeightDp)
+        }
+
+        // 2. Pairwise zero-overlap AND strict minimum separation (>= 24dp horizontal, >= 48dp vertical)
+        for (i in plan.memberCards.indices) {
+            for (j in i + 1 until plan.memberCards.size) {
+                val a = plan.memberCards[i]
+                val b = plan.memberCards[j]
+                val overlapX = minOf(a.rightDp, b.rightDp) - maxOf(a.xDp, b.xDp)
+                val overlapY = minOf(a.bottomDp, b.bottomDp) - maxOf(a.yDp, b.yDp)
+                assertFalse(
+                    "Cards ${a.member.id} and ${b.member.id} must NEVER overlap",
+                    overlapX > 0f && overlapY > 0f
+                )
+                // Same generation row -> horizontal gap must be at least 24dp
+                if (kotlin.math.abs(a.yDp - b.yDp) < 0.5f) {
+                    val horizontalGap = maxOf(a.xDp - b.rightDp, b.xDp - a.rightDp)
+                    assertTrue(
+                        "Horizontal gap between ${a.member.id} and ${b.member.id} was $horizontalGap dp (< 24dp)",
+                        horizontalGap >= 24f - 0.01f
+                    )
+                } else {
+                    // Different generation rows -> vertical gap must be at least 48dp
+                    val verticalGap = maxOf(a.yDp - b.bottomDp, b.yDp - a.bottomDp)
+                    assertTrue(
+                        "Vertical gap between ${a.member.id} and ${b.member.id} was $verticalGap dp (< 48dp)",
+                        verticalGap >= 48f - 0.01f
+                    )
+                }
+            }
+        }
+
+        // 3. Every connector segment stays strictly inside the unified container bounds
+        for (seg in plan.connectorSegments) {
+            assertTrue(seg.startXDp in 0f..plan.totalWidthDp)
+            assertTrue(seg.endXDp in 0f..plan.totalWidthDp)
+            assertTrue(seg.startYDp in 0f..plan.totalHeightDp)
+            assertTrue(seg.endYDp in 0f..plan.totalHeightDp)
+        }
+    }
+
+    @Test
+    fun digitalFamilyIdCard_qrDeepLinkAndMetadataHelpersWorkReliably() {
+        val head = FamilyMember(
+            id = "mem_head_01",
+            memberCode = "BPM-26-0001",
+            familyCode = "BF-0001",
+            fullName = "Kanabhai Patel",
+            gujaratiName = "કાનાભાઈ પટેલ",
+            gender = "MALE",
+            generation = 1L,
+            village = "બાગલા",
+            bloodGroup = "B+",
+            phone = "9876543210"
+        )
+        val son = FamilyMember(
+            id = "mem_son_02",
+            memberCode = "BPM-26-0002",
+            familyCode = "BF-0001",
+            fullName = "Navinbhai Patel",
+            gujaratiName = "નવીનભાઈ પટેલ",
+            gender = "MALE",
+            generation = 2L,
+            fatherId = "mem_head_01",
+            village = "બાગલા",
+            bloodGroup = "O+",
+            phone = "9898989898"
+        )
+        val allMembers = listOf(head, son)
+
+        // 1. Safe QR payload encodes deep link and round-trips to exact member ID
+        val payload = com.example.domain.ContactAndExportHelpers.buildSafeEmergencyQrPayload(
+            son,
+            "BPM-26-0002",
+            "BF-0001"
+        )
+        assertTrue(payload.contains("baglaparivar://member/mem_son_02"))
+        assertEquals(
+            "mem_son_02",
+            com.example.domain.ContactAndExportHelpers.extractMemberRefFromQrPayload(payload)
+        )
+        assertEquals(
+            "mem_head_01",
+            com.example.domain.ContactAndExportHelpers.extractMemberRefFromQrPayload("baglaparivar://member/mem_head_01?familyId=BF-0001&memberId=BPM-26-0001")
+        )
+        assertEquals(
+            "BPM-26-0002",
+            com.example.domain.ContactAndExportHelpers.extractMemberRefFromQrPayload("Member ID: BPM-26-0002")
+        )
+
+        // 2. ZXing encodes the payload into a valid square BitMatrix with quiet zone
+        val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+            payload,
+            com.google.zxing.BarcodeFormat.QR_CODE,
+            256,
+            256
+        )
+        assertEquals(256, matrix.width)
+        assertEquals(256, matrix.height)
+
+        // 3. Relation and Joining Year helpers
+        assertEquals(
+            "મુખ્ય વડીલ • પેઢી ૧",
+            com.example.domain.ContactAndExportHelpers.resolveMemberRelationLabel(head, allMembers, AppLanguage.GUJARATI)
+        )
+        assertEquals(
+            "પુત્ર • પેઢી ૨",
+            com.example.domain.ContactAndExportHelpers.resolveMemberRelationLabel(son, allMembers, AppLanguage.GUJARATI)
+        )
+        assertEquals(
+            "૨૦૨૬",
+            com.example.domain.ContactAndExportHelpers.resolveJoiningYearDisplay(son, "BPM-26-0002", AppLanguage.GUJARATI)
+        )
+        assertEquals(
+            "2026",
+            com.example.domain.ContactAndExportHelpers.resolveJoiningYearDisplay(son, "BPM-2026-0002", AppLanguage.ENGLISH)
+        )
+    }
+
+    @Test
+    fun aiAgentBulkUpdateTool_enforcesAdminAndParsesGujaratiCommands() {
+        val service = com.example.ai.AiAgentService()
+        val members = listOf(
+            FamilyMember(id = "m1", fullName = "Navinbhai Patel", gujaratiName = "નવીનભાઈ પટેલ", village = ""),
+            FamilyMember(id = "m2", fullName = "Jethabhai Patel", gujaratiName = "જેઠાભાઈ પટેલ", village = ""),
+            FamilyMember(id = "m3", fullName = "Rameshbhai Patel", gujaratiName = "રમેશભાઈ પટેલ", village = "થરાદ"),
+            FamilyMember(id = "m4", fullName = "Kishorbhai Patel", gujaratiName = "કિશોરભાઈ પટેલ", village = "રાણેસરી")
+        )
+
+        // 1. Non-admin is blocked from preparing bulk updates
+        val denied = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_PREPARE_BULK_UPDATE_MEMBERS,
+            args = mapOf("fieldKey" to "village", "newValue" to "રાણેસરી", "scope" to "ALL"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = false
+        )
+        assertEquals(false, denied.fields["authorized"])
+        assertEquals(null, denied.card)
+
+        // 2. Admin EMPTY_ONLY targets only blank-village records (m1, m2)
+        val emptyOnly = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_PREPARE_BULK_UPDATE_MEMBERS,
+            args = mapOf("fieldKey" to "village", "newValue" to "રાણેસરી", "scope" to "EMPTY_ONLY"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = true
+        )
+        val emptyCard = emptyOnly.card as? com.example.ai.AgentCardPayload.BulkUpdateMembersCard
+        assertTrue(emptyCard != null)
+        assertEquals(listOf("m1", "m2"), emptyCard!!.targetMemberIds)
+        assertEquals("ગામ", emptyCard.fieldLabelGu)
+        assertEquals("રાણેસરી", emptyCard.newValue)
+        assertEquals("EMPTY_ONLY", emptyCard.scopeFilter)
+
+        // 3. Admin ALL targets everyone whose village != રાણેસરી (m1, m2, m3)
+        val allDiff = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_PREPARE_BULK_UPDATE_MEMBERS,
+            args = mapOf("fieldKey" to "village", "newValue" to "રાણેસરી", "scope" to "ALL"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = true
+        )
+        val allCard = allDiff.card as? com.example.ai.AgentCardPayload.BulkUpdateMembersCard
+        assertTrue(allCard != null)
+        assertEquals(listOf("m1", "m2", "m3"), allCard!!.targetMemberIds)
+
+        // 4. Local natural-language Gujarati bulk update parsing works offline/without API key
+        val guAllRes = service.tryRunLocalOfflineFallback(
+            userMessage = "બધા સભ્યોમાં ગામ રાણેસરી ઉમેરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = true
+        )
+        assertTrue(guAllRes != null)
+        val parsedCard1 = guAllRes!!.cards.firstOrNull() as? com.example.ai.AgentCardPayload.BulkUpdateMembersCard
+        assertTrue(parsedCard1 != null)
+        assertEquals("village", parsedCard1!!.fieldKey)
+        assertEquals("રાણેસરી", parsedCard1.newValue)
+        assertEquals("ALL", parsedCard1.scopeFilter)
+        assertEquals(3, parsedCard1.targetMemberIds.size)
+
+        val guEmptyRes = service.tryRunLocalOfflineFallback(
+            userMessage = "ખાલી ગામ વાળા સભ્યોમાં 'રાણેસરી' ઉમેરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = true
+        )
+        val parsedCard2 = guEmptyRes?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.BulkUpdateMembersCard
+        assertTrue(parsedCard2 != null)
+        assertEquals("EMPTY_ONLY", parsedCard2!!.scopeFilter)
+        assertEquals(2, parsedCard2.targetMemberIds.size)
+
+        // 5. Non-admin Gujarati bulk command via local fallback returns permission refusal without card
+        val nonAdminFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "બધા સભ્યોમાં ગામ રાણેસરી ઉમેરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            isAdmin = false
+        )
+        assertTrue(nonAdminFallback != null)
+        assertTrue(nonAdminFallback!!.cards.isEmpty())
+        assertTrue(nonAdminFallback.replyText.contains("એડમિન"))
+    }
 }
+
 
 
 

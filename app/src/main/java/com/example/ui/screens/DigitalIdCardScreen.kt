@@ -107,8 +107,8 @@ private val LuxuryCardIvory = Color(0xFFFFFCF5)
 private val LuxuryInkMuted = Color(0xFF6B5357)
 private val WhatsAppGreen = Color(0xFF15803D)
 
-private val SmartCardFixedHeight = 276.dp
-internal val SmartCardHeaderHeight = 62.dp
+private val SmartCardFixedHeight = 304.dp
+internal val SmartCardHeaderHeight = 60.dp
 internal val SmartCardCornerRadius = 16.dp
 
 /**
@@ -508,10 +508,13 @@ fun DigitalIdCardScreen(
                         if (flipRotation <= 90f) {
                             LuxuryDigitalIdFrontCard(
                                 member = selected,
+                                allMembers = members,
                                 familyCode = familyCode,
                                 memberCode = memberCode,
+                                safePayload = safePayload,
                                 theme = activeTheme,
-                                language = language
+                                language = language,
+                                onQrClick = { showQrPreviewDialog = true }
                             )
                         } else {
                             Box(
@@ -523,10 +526,8 @@ fun DigitalIdCardScreen(
                                     member = selected,
                                     familyCode = familyCode,
                                     memberCode = memberCode,
-                                    safePayload = safePayload,
                                     theme = activeTheme,
-                                    language = language,
-                                    onQrClick = { showQrPreviewDialog = true }
+                                    language = language
                                 )
                             }
                         }

@@ -76,11 +76,18 @@ import com.example.domain.RelationshipFinder
 import com.example.domain.TreeCoupleUnit
 import java.util.Calendar
 
-// Strict uniform geometry for every Vanshvruksh member card across all generations
-val TREE_NODE_WIDTH = 132.dp
-val TREE_NODE_HEIGHT = 126.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.example.domain.VamshvrukshTreeLayoutEngine
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.heightIn
+
+// Strict uniform geometry for every Vanshvruksh member card across all generations (100% base scale)
+val TREE_NODE_WIDTH = VamshvrukshTreeLayoutEngine.BASE_CARD_WIDTH_DP.dp
+val TREE_NODE_HEIGHT = VamshvrukshTreeLayoutEngine.BASE_CARD_HEIGHT_DP.dp
 val TREE_NODE_BORDER_WIDTH = 1.25.dp
-val TREE_COUPLE_CONNECTOR_WIDTH = 18.dp
+val TREE_COUPLE_CONNECTOR_WIDTH = VamshvrukshTreeLayoutEngine.BASE_SPOUSE_GAP_DP.dp
 
 // Clean, uniform Vanshvruksh color tokens (subtle blue for Male, warm cream-peach for Female)
 val TreeMaleBorderLight = Color(0xFF4A90B8)
@@ -234,91 +241,106 @@ fun MemberNodeTile(
     val cardShape = RoundedCornerShape(12.dp)
     val sizeModifier = if (compact) {
         modifier
-            .width(TREE_NODE_WIDTH)
-            .height(TREE_NODE_HEIGHT)
+            .requiredSize(width = TREE_NODE_WIDTH, height = TREE_NODE_HEIGHT)
     } else {
-        modifier.height(130.dp)
+        modifier.heightIn(min = 136.dp)
     }
 
-    Card(
-        modifier = sizeModifier
-            .clip(cardShape)
-            .clickable(onClick = onClick)
-            .testTag("tree_member_node_${member.id}"),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = BorderStroke(
-            width = if (isHighlighted) 1.8.dp else TREE_NODE_BORDER_WIDTH,
-            color = cardBorderColor
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Subtle non-intrusive [સ્વ.] corner tag for deceased ancestors (does not alter box size)
-            if (isDeceased) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 5.dp, end = 5.dp),
-                    shape = RoundedCornerShape(6.dp),
-                    color = DeceasedGoldBg,
-                    border = BorderStroke(0.8.dp, DeceasedGoldBorder)
-                ) {
-                    Text(
-                        text = if (isGu) "સ્વ." else "Late",
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = DeceasedGoldText,
-                        lineHeight = 10.sp
-                    )
+    val currentDensity = LocalDensity.current
+    val cardDensity = if (compact) {
+        // Inside the zoomable tree canvas, zoom is applied uniformly to the entire tree container;
+        // cap local fontScale slightly so elder font settings never cause text overflow inside fixed boxes.
+        Density(
+            density = currentDensity.density,
+            fontScale = currentDensity.fontScale.coerceAtMost(1.08f)
+        )
+    } else {
+        currentDensity
+    }
+
+    CompositionLocalProvider(LocalDensity provides cardDensity) {
+        Card(
+            modifier = sizeModifier
+                .clip(cardShape)
+                .clickable(onClick = onClick)
+                .testTag("tree_member_node_${member.id}"),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = bgColor),
+            border = BorderStroke(
+                width = if (isHighlighted) 1.8.dp else TREE_NODE_BORDER_WIDTH,
+                color = cardBorderColor
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Subtle non-intrusive [સ્વ.] corner tag for deceased ancestors (does not alter box size)
+                if (isDeceased) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp, end = 4.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        color = DeceasedGoldBg,
+                        border = BorderStroke(0.8.dp, DeceasedGoldBorder)
+                    ) {
+                        Text(
+                            text = if (isGu) "સ્વ." else "Late",
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = DeceasedGoldText,
+                            lineHeight = 9.5.sp
+                        )
+                    }
                 }
-            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                VamshvrukshAvatar(
-                    member = member,
-                    size = if (compact) 40.dp else 44.dp,
-                    borderColor = avatarAccentColor
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    VamshvrukshAvatar(
+                        member = member,
+                        size = if (compact) 36.dp else 44.dp,
+                        borderColor = avatarAccentColor
+                    )
 
-                Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
 
-                Text(
-                    text = member.respectfulDisplayName(language),
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = if (compact) 12.sp else 13.sp,
-                        lineHeight = if (compact) 15.sp else 17.sp
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    softWrap = true,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                val locSubtitle = member.primaryLocation()
-                val subtitle = locSubtitle.ifBlank { member.profession }
-                if (subtitle.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp
+                        text = member.respectfulDisplayName(language),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = if (compact) 11.5.sp else 13.sp,
+                            lineHeight = if (compact) 14.5.sp else 17.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
+                        softWrap = true,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    val locSubtitle = member.primaryLocation()
+                    val subtitle = locSubtitle.ifBlank { member.profession }
+                    if (subtitle.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

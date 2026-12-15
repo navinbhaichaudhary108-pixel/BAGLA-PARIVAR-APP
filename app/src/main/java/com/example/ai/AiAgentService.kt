@@ -78,6 +78,20 @@ sealed class AgentCardPayload {
         val recipientPhone: String,
         val messageText: String
     ) : AgentCardPayload()
+
+    data class BulkUpdateMembersCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val fieldKey: String,
+        val fieldLabelGu: String,
+        val fieldLabelEn: String,
+        val newValue: String,
+        val scopeFilter: String, // "EMPTY_ONLY" or "ALL"
+        val targetMemberIds: List<String>,
+        val previewMemberNames: List<String>,
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING,
+        val updatedCount: Int = 0,
+        val errorText: String = ""
+    ) : AgentCardPayload()
 }
 
 data class AgentConversationTurn(
@@ -119,7 +133,8 @@ class AiAgentService(
         history: List<AgentConversationTurn>,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ): AgentTurnResult = withContext(Dispatchers.IO) {
         val isGu = language == AppLanguage.GUJARATI
 
@@ -129,7 +144,8 @@ class AiAgentService(
                 userMessage = userMessage,
                 members = members,
                 familyProfiles = familyProfiles,
-                language = language
+                language = language,
+                isAdmin = isAdmin
             )?.let { return@withContext it }
             throw GeminiApiException(
                 httpCode = 401,
@@ -138,7 +154,7 @@ class AiAgentService(
             )
         }
 
-        val systemInstruction = buildAgentSystemInstruction(members, familyProfiles, language)
+        val systemInstruction = buildAgentSystemInstruction(members, familyProfiles, language, isAdmin)
         val toolsJson = buildToolDeclarations()
 
         // Construct multi-turn Gemini contents array (compact history window of last 8 turns)
@@ -219,7 +235,8 @@ class AiAgentService(
                         args = args,
                         members = members,
                         familyProfiles = familyProfiles,
-                        language = language
+                        language = language,
+                        isAdmin = isAdmin
                     )
                     toolOutput.card?.let { collectedCards.add(it) }
 
@@ -260,7 +277,8 @@ class AiAgentService(
                 userMessage = userMessage,
                 members = members,
                 familyProfiles = familyProfiles,
-                language = language
+                language = language,
+                isAdmin = isAdmin
             )?.let { return@withContext it }
 
             throw apiOrNetworkErr
@@ -414,7 +432,8 @@ class AiAgentService(
     private fun buildAgentSystemInstruction(
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ): String {
         val villages = members.mapNotNull { it.village.trim().ifBlank { it.city.trim() }.takeIf { v -> v.isNotBlank() } }
             .distinct()
@@ -438,6 +457,7 @@ class AiAgentService(
             appendLine("You help members execute real family actions via your registered tools.")
             appendLine(langRule)
             appendLine("Current date: $today.")
+            appendLine("Current user Admin status: ${if (isAdmin) "VERIFIED ADMIN (can prepare bulk updates)" else "REGULAR MEMBER (cannot perform bulk updates)"}.")
             appendLine("Live family database overview: ${members.size} members, ${familyProfiles.size} family profiles.")
             if (villages.isNotBlank()) appendLine("Known villages/cities: $villages.")
             if (bloodGroups.isNotBlank()) appendLine("Available blood groups: $bloodGroups.")
@@ -448,6 +468,7 @@ class AiAgentService(
             appendLine("4. ALWAYS call `create_family_event` when the user wants to announce/add a wedding, gathering, birthday, besna, or family event. Tell the user to tap 'પ્રકાશિત કરો' to publish.")
             appendLine("5. ALWAYS call `generate_member_id_card` when the user asks for a Digital ID Card for a specific member.")
             appendLine("6. ALWAYS call `draft_whatsapp_message` when the user asks to write a Gujarati WhatsApp invitation, birthday wish, festival greeting, blood request, or family notice.")
+            appendLine("7. ALWAYS call `prepare_bulk_update_members` when the user asks to update a field (such as village, city, taluka, district, state, country, branchName, or currentLocation) across multiple or all family members or members with empty fields. Never claim the update is already written; tell the Admin to tap '✅ કન્ફર્મ અને અપડેટ કરો' on the confirmation card.")
             appendLine("Keep responses concise (2-4 lines) because interactive UI cards display the full structured details.")
         }
     }
@@ -596,6 +617,29 @@ class AiAgentService(
             }
         )
 
+        // 7. prepare_bulk_update_members (Admin-only batch WriteBatch confirmation)
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_PREPARE_BULK_UPDATE_MEMBERS)
+                put("description", "Prepare an Admin Batch Confirmation Card to atomically update a single allowlisted field across multiple or all family members via Firestore WriteBatch. Does NOT write until the Admin taps Confirm.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("fieldKey", stringProp("One of: village, city, taluka, district, state, country, branchName, currentLocation"))
+                                put("newValue", stringProp("New value to set for the field (e.g., રાણેસરી, થરાદ, બનાસકાંઠા, ગુજરાત)"))
+                                put("scope", stringProp("EMPTY_ONLY to update only members with a blank value, or ALL to update all members whose current value differs"))
+                            }
+                        )
+                        put("required", JSONArray().put("fieldKey").put("newValue"))
+                    }
+                )
+            }
+        )
+
         return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
     }
 
@@ -619,7 +663,8 @@ class AiAgentService(
         args: JSONObject,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ): ToolExecutionOutput {
         val argMap = jsonObjectToStringMap(args)
         val pure = executeLocalToolFromMap(
@@ -627,7 +672,8 @@ class AiAgentService(
             args = argMap,
             members = members,
             familyProfiles = familyProfiles,
-            language = language
+            language = language,
+            isAdmin = isAdmin
         )
         return ToolExecutionOutput(
             jsonPayload = mapToJsonObject(pure.fields),
@@ -640,7 +686,8 @@ class AiAgentService(
         args: Map<String, String>,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ): PureToolExecutionOutput {
         return when (toolName) {
             TOOL_SEARCH_MEMBERS -> execSearchMembers(args, members, language)
@@ -649,6 +696,7 @@ class AiAgentService(
             TOOL_CREATE_FAMILY_EVENT -> execCreateFamilyEvent(args)
             TOOL_GENERATE_MEMBER_ID_CARD -> execGenerateMemberIdCard(args, members, familyProfiles, language)
             TOOL_DRAFT_WHATSAPP_MESSAGE -> execDraftWhatsAppMessage(args, members)
+            TOOL_PREPARE_BULK_UPDATE_MEMBERS -> execPrepareBulkUpdateMembers(args, members, isAdmin, language)
             else -> PureToolExecutionOutput(
                 fields = mapOf("error" to "Unknown tool: $toolName")
             )
@@ -940,6 +988,146 @@ class AiAgentService(
         )
     }
 
+    private fun execPrepareBulkUpdateMembers(
+        args: Map<String, String>,
+        members: List<FamilyMember>,
+        isAdmin: Boolean,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        if (!isAdmin) {
+            return PureToolExecutionOutput(
+                fields = mapOf(
+                    "authorized" to false,
+                    "readyForConfirmation" to false,
+                    "message" to if (isGu) {
+                        "બલ્ક અપડેટ કરવાની પરવાનગી માત્ર અધિકૃત એડમિન માટે છે."
+                    } else {
+                        "Bulk member updates are restricted to verified family Admins."
+                    }
+                )
+            )
+        }
+
+        val normalizedField = normalizeBulkFieldKey(args["fieldKey"].orEmpty())
+            ?: return PureToolExecutionOutput(
+                fields = mapOf(
+                    "authorized" to true,
+                    "readyForConfirmation" to false,
+                    "message" to "Unsupported field. Allowed fields: village, city, taluka, district, state, country, branchName, currentLocation."
+                )
+            )
+        val maxLen = if (normalizedField == "currentLocation") 140 else 80
+        val newValue = args["newValue"].orEmpty().trim().take(maxLen)
+        if (newValue.isBlank()) {
+            return PureToolExecutionOutput(
+                fields = mapOf(
+                    "authorized" to true,
+                    "readyForConfirmation" to false,
+                    "message" to "New value cannot be blank."
+                )
+            )
+        }
+
+        val rawScope = args["scope"].orEmpty().trim().uppercase(Locale.US)
+        val scopeFilter = if (rawScope == "EMPTY_ONLY" || rawScope == "EMPTY" || rawScope == "BLANK" || rawScope == "MISSING") {
+            "EMPTY_ONLY"
+        } else {
+            "ALL"
+        }
+
+        val targets = members.filter { m ->
+            if (m.id.isBlank()) return@filter false
+            val currentVal = readBulkFieldValue(m, normalizedField).trim()
+            if (scopeFilter == "EMPTY_ONLY") {
+                currentVal.isEmpty()
+            } else {
+                !currentVal.equals(newValue, ignoreCase = true)
+            }
+        }
+
+        val (labelGu, labelEn) = bulkFieldLabels(normalizedField)
+        if (targets.isEmpty()) {
+            return PureToolExecutionOutput(
+                fields = mapOf(
+                    "authorized" to true,
+                    "readyForConfirmation" to false,
+                    "targetCount" to 0,
+                    "fieldKey" to normalizedField,
+                    "newValue" to newValue,
+                    "message" to if (isGu) {
+                        "હાલ કોઈ સભ્યમાં $labelGu '$newValue' અપડેટ કરવાની જરૂર નથી (બધા સભ્યો પહેલેથી અપડેટેડ છે)."
+                    } else {
+                        "No members need '$labelEn' updated to '$newValue' right now."
+                    }
+                )
+            )
+        }
+
+        val card = AgentCardPayload.BulkUpdateMembersCard(
+            fieldKey = normalizedField,
+            fieldLabelGu = labelGu,
+            fieldLabelEn = labelEn,
+            newValue = newValue,
+            scopeFilter = scopeFilter,
+            targetMemberIds = targets.map { it.id },
+            previewMemberNames = targets.take(5).map { it.displayName(language) }
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "authorized" to true,
+                "readyForConfirmation" to true,
+                "updatedYet" to false,
+                "fieldKey" to normalizedField,
+                "fieldLabelGu" to labelGu,
+                "fieldLabelEn" to labelEn,
+                "newValue" to newValue,
+                "scope" to scopeFilter,
+                "targetCount" to targets.size
+            ),
+            card = card
+        )
+    }
+
+    private fun normalizeBulkFieldKey(raw: String): String? {
+        val cleaned = raw.trim().lowercase(Locale.ROOT)
+        return when {
+            cleaned == "village" || cleaned.contains("ગામ") || cleaned.contains("gam") -> "village"
+            cleaned == "city" || cleaned.contains("શહેર") || cleaned.contains("shaher") -> "city"
+            cleaned == "taluka" || cleaned.contains("તાલુક") -> "taluka"
+            cleaned == "district" || cleaned.contains("જિલ્લ") || cleaned.contains("jill") -> "district"
+            cleaned == "state" || cleaned.contains("રાજ્ય") -> "state"
+            cleaned == "country" || cleaned.contains("દેશ") -> "country"
+            cleaned == "branchname" || cleaned == "branch" || cleaned.contains("શાખા") -> "branchName"
+            cleaned == "currentlocation" || cleaned == "location" || cleaned.contains("સ્થળ") || cleaned.contains("લોકેશન") -> "currentLocation"
+            else -> null
+        }
+    }
+
+    private fun readBulkFieldValue(member: FamilyMember, fieldKey: String): String = when (fieldKey) {
+        "village" -> member.village
+        "city" -> member.city
+        "taluka" -> member.taluka
+        "district" -> member.district
+        "state" -> member.state
+        "country" -> member.country
+        "branchName" -> member.branchName
+        "currentLocation" -> member.currentLocation
+        else -> ""
+    }
+
+    private fun bulkFieldLabels(fieldKey: String): Pair<String, String> = when (fieldKey) {
+        "village" -> "ગામ" to "Village"
+        "city" -> "શહેર" to "City"
+        "taluka" -> "તાલુકો" to "Taluka"
+        "district" -> "જિલ્લો" to "District"
+        "state" -> "રાજ્ય" to "State"
+        "country" -> "દેશ" to "Country"
+        "branchName" -> "શાખા" to "Branch"
+        "currentLocation" -> "હાલનું સ્થળ" to "Current Location"
+        else -> fieldKey to fieldKey
+    }
+
     private fun buildDefaultGujaratiWhatsAppMessage(
         occasion: String,
         recipient: String,
@@ -994,6 +1182,11 @@ class AiAgentService(
             } else {
                 "Your respectful Gujarati WhatsApp message is ready to copy or send."
             }
+            is AgentCardPayload.BulkUpdateMembersCard -> if (isGu) {
+                "${first.targetMemberIds.size} સભ્યોમાં ${first.fieldLabelGu} '${first.newValue}' અપડેટ કરવાનું કાર્ડ તૈયાર છે. કૃપા કરીને નીચે કન્ફર્મ કરો."
+            } else {
+                "Ready to update ${first.fieldLabelEn} to '${first.newValue}' for ${first.targetMemberIds.size} member(s). Tap Confirm below to proceed."
+            }
             null -> if (isGu) {
                 "જય શ્રી કૃષ્ણ! હું તમારી કેવી મદદ કરી શકું?"
             } else {
@@ -1005,20 +1198,63 @@ class AiAgentService(
     /**
      * Instant offline/local fallback engine for direct family database queries.
      * Ensures blood group searches, village/name/occupation lookups, ID cards,
-     * relationship calculations, and WhatsApp drafts work reliably with zero error
-     * even when the Gemini API is unavailable or rate-limited.
+     * relationship calculations, WhatsApp drafts, and Admin bulk updates work
+     * reliably with zero error even when the Gemini API is unavailable or rate-limited.
      */
     fun tryRunLocalOfflineFallback(
         userMessage: String,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ): AgentTurnResult? {
         val raw = userMessage.trim()
         if (raw.isEmpty()) return null
         val lower = raw.lowercase(Locale.ROOT)
         val latLower = GujaratiTransliterator.transliterateToEnglish(raw).lowercase(Locale.ROOT)
         val isGu = language == AppLanguage.GUJARATI
+
+        // 0. Bulk member field update request (Admin-gated Batch Confirmation Card)
+        parseLocalBulkUpdateIntent(raw)?.let { (fieldKey, newValue, scopeFilter) ->
+            if (!isAdmin) {
+                return AgentTurnResult(
+                    replyText = if (isGu) {
+                        "બલ્ક અપડેટ કરવાની પરવાનગી માત્ર અધિકૃત એડમિન માટે છે."
+                    } else {
+                        "Bulk member updates are restricted to verified family Admins."
+                    },
+                    cards = emptyList(),
+                    modelUsed = LOCAL_OFFLINE_MODEL,
+                    toolCallsExecuted = listOf(TOOL_PREPARE_BULK_UPDATE_MEMBERS)
+                )
+            }
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_PREPARE_BULK_UPDATE_MEMBERS,
+                args = mapOf(
+                    "fieldKey" to fieldKey,
+                    "newValue" to newValue,
+                    "scope" to scopeFilter
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language,
+                isAdmin = true
+            )
+            val cards = listOfNotNull(out.card)
+            val reply = if (cards.isNotEmpty()) {
+                buildFallbackSummaryForCards(cards, isGu)
+            } else {
+                out.fields["message"]?.toString().orEmpty().ifBlank {
+                    if (isGu) "કોઈ સભ્ય અપડેટ માટે બાકી નથી." else "No members require this update."
+                }
+            }
+            return AgentTurnResult(
+                replyText = reply,
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_PREPARE_BULK_UPDATE_MEMBERS)
+            )
+        }
 
         // 1. Relationship lookup (when query asks about relation & mentions 2 distinct members)
         val asksRelation = lower.contains("સંબંધ") || lower.contains("relation") ||
@@ -1305,6 +1541,108 @@ class AiAgentService(
         return scored.sortedByDescending { it.second }.map { it.first }.distinctBy { it.id }
     }
 
+    /**
+     * Parses natural-language Gujarati/English Admin bulk-update commands such as:
+     * - "બધા સભ્યોમાં ગામ રાણેસરી ઉમેરો"
+     * - "ખાલી ગામ વાળા સભ્યોમાં રાણેસરી અપડેટ કરો"
+     * - "Set village Ranesari for all members"
+     * - "Update empty village to રાણેસરી"
+     */
+    internal fun parseLocalBulkUpdateIntent(raw: String): Triple<String, String, String>? {
+        val lower = raw.lowercase(Locale.ROOT)
+        val hasBulkAction = lower.contains("ઉમેર") || lower.contains("અપડેટ") ||
+            lower.contains("બદલ") || lower.contains("સેટ") || lower.contains("ભર") ||
+            lower.contains("રાખ") || lower.contains("update") || lower.contains("set ") ||
+            lower.contains("fill ") || lower.contains("assign ") || lower.contains("bulk") ||
+            (lower.contains("add ") && lower.contains("member"))
+        if (!hasBulkAction) return null
+
+        val hasBulkScope = lower.contains("બધા") || lower.contains("તમામ") ||
+            lower.contains("ખાલી") || lower.contains("સભ્યો") || lower.contains("all") ||
+            lower.contains("empty") || lower.contains("blank") || lower.contains("missing") ||
+            lower.contains("members") || lower.contains("bulk") ||
+            Regex("\\d+\\s*(સભ્ય|member)").containsMatchIn(lower)
+        if (!hasBulkScope) return null
+
+        val fieldKey = when {
+            lower.contains("ગામ") || lower.contains("village") -> "village"
+            lower.contains("તાલુક") || lower.contains("taluka") -> "taluka"
+            lower.contains("જિલ્લ") || lower.contains("district") -> "district"
+            lower.contains("શહેર") || lower.contains("city") -> "city"
+            lower.contains("રાજ્ય") || lower.contains("state") -> "state"
+            lower.contains("દેશ") || lower.contains("country") -> "country"
+            lower.contains("શાખા") || lower.contains("branch") -> "branchName"
+            lower.contains("લોકેશન") || lower.contains("સ્થળ") || lower.contains("location") -> "currentLocation"
+            else -> return null
+        }
+
+        val scopeFilter = if (
+            lower.contains("ખાલી") || lower.contains("નથી") ||
+            lower.contains("empty") || lower.contains("blank") || lower.contains("missing")
+        ) "EMPTY_ONLY" else "ALL"
+
+        val extractedValue = extractBulkNewValue(raw, fieldKey)
+        if (extractedValue.isBlank()) return null
+        return Triple(fieldKey, extractedValue, scopeFilter)
+    }
+
+    private fun extractBulkNewValue(raw: String, fieldKey: String): String {
+        // 1. Explicit quoted value: 'રાણેસરી' or "રાણેસરી"
+        Regex("['\"‘’“”]([^'\"‘’“”]{2,80})['\"‘’“”]").find(raw)?.let { m ->
+            val v = m.groupValues[1].trim()
+            if (v.isNotBlank()) return v
+        }
+
+        // 2. Key = value or Key : value (e.g., village = રાણેસરી, ગામ: રાણેસરી)
+        Regex("(?:ગામ|શહેર|તાલુકો|જિલ્લો|રાજ્ય|દેશ|શાખા|સ્થળ|લોકેશન|village|city|taluka|district|state|country|branch|location)\\s*[=:]\\s*([^,\\.\\n]+)", RegexOption.IGNORE_CASE)
+            .find(raw)?.let { m ->
+                val cleaned = cleanExtractedBulkValue(m.groupValues[1])
+                if (cleaned.isNotBlank()) return cleaned
+            }
+
+        // 3. Value immediately following field keyword (e.g., "ગામ રાણેસરી ઉમેરો", "village to Ranesari")
+        val fieldPattern = when (fieldKey) {
+            "village" -> "(?:ગામનું\\s*નામ|ગામ|village)"
+            "city" -> "(?:શહેર|city)"
+            "taluka" -> "(?:તાલુકો|તાલુકા|taluka)"
+            "district" -> "(?:જિલ્લો|જિલ્લા|district)"
+            "state" -> "(?:રાજ્ય|state)"
+            "country" -> "(?:દેશ|country)"
+            "branchName" -> "(?:શાખા|branch)"
+            else -> "(?:હાલનું\\s*સ્થળ|સ્થળ|લોકેશન|location)"
+        }
+        Regex("$fieldPattern\\s+(?:to|as|=|:)?\\s*([^,\\.\\n]+)", RegexOption.IGNORE_CASE)
+            .find(raw)?.let { m ->
+                val cleaned = cleanExtractedBulkValue(m.groupValues[1])
+                if (cleaned.isNotBlank()) return cleaned
+            }
+
+        // 4. Gujarati pattern where value follows "સભ્યોમાં" (e.g., "ખાલી ગામ વાળા સભ્યોમાં રાણેસરી ઉમેરો")
+        Regex("(?:સભ્યોમાં|સભ્યોને|members\\s+to)\\s+([^,\\.\\n]+)", RegexOption.IGNORE_CASE)
+            .find(raw)?.let { m ->
+                val cleaned = cleanExtractedBulkValue(m.groupValues[1])
+                if (cleaned.isNotBlank()) return cleaned
+            }
+
+        return ""
+    }
+
+    private fun cleanExtractedBulkValue(segment: String): String {
+        val stopMarkers = listOf(
+            "ઉમેરો", "ઉમેરવું", "ઉમેરી", "અપડેટ", "કરો", "કરી", "બદલો", "બદલી",
+            "સેટ", "રાખો", "ભરો", "વાળા", "સભ્યો", "માટે", "છે", "દેવું", "દો",
+            "for ", "across ", "in all", "to all", "for all", "for empty", "update", "members"
+        )
+        var s = segment.trim()
+        for (marker in stopMarkers) {
+            val idx = s.lowercase(Locale.ROOT).indexOf(marker)
+            if (idx >= 0) {
+                s = s.substring(0, idx).trim()
+            }
+        }
+        return s.trim(' ', '\'', '"', '‘', '’', '“', '”', '?', '!', '.', ',', ':', '=')
+    }
+
     companion object {
         const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
         const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
@@ -1323,6 +1661,7 @@ class AiAgentService(
         const val TOOL_CREATE_FAMILY_EVENT = "create_family_event"
         const val TOOL_GENERATE_MEMBER_ID_CARD = "generate_member_id_card"
         const val TOOL_DRAFT_WHATSAPP_MESSAGE = "draft_whatsapp_message"
+        const val TOOL_PREPARE_BULK_UPDATE_MEMBERS = "prepare_bulk_update_members"
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

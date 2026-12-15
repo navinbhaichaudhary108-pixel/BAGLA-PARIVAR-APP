@@ -172,7 +172,28 @@ class FamilyRepository(
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             if (updates.size > 1) {
-                db.collection("users").document(userId).update(updates).await()
+                val docRef = db.collection("users").document(userId)
+                try {
+                    docRef.update(updates).await()
+                } catch (updateError: Exception) {
+                    val snap = runCatching { docRef.get().await() }.getOrNull()
+                    if (snap == null || !snap.exists()) {
+                        val baseProfile = buildMap<String, Any> {
+                            put("userId", uid)
+                            put("displayName", Firebase.auth.currentUser?.displayName?.trim()?.ifBlank { "Bagla Member" }?.take(100) ?: "Bagla Member")
+                            Firebase.auth.currentUser?.email?.trim()?.takeIf { it.isNotBlank() }?.let {
+                                put("email", it.take(160))
+                            }
+                            put("preferredLanguage", "gu")
+                            put("activeFamilyId", GLOBAL_FAMILY_ID)
+                            put("createdAt", FieldValue.serverTimestamp())
+                            putAll(updates)
+                        }
+                        docRef.set(baseProfile).await()
+                    } else {
+                        throw updateError
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -417,6 +438,94 @@ class FamilyRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (isEdit) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically updates a single allowlisted field (e.g. `village`, `city`, `taluka`,
+     * `district`, `state`, `country`, `branchName`, `currentLocation`) across multiple
+     * family member documents using chunked Firestore WriteBatches (100% Spark Free plan compatible).
+     */
+    suspend fun bulkUpdateMembersFieldBatch(
+        scope: FamilyDataScope,
+        memberIds: List<String>,
+        fieldKey: String,
+        newValue: String,
+        activitySummary: String,
+        actorName: String,
+        actorRole: String
+    ): Result<Int> {
+        val allowedFieldLimits = mapOf(
+            "village" to 80,
+            "city" to 80,
+            "taluka" to 80,
+            "district" to 80,
+            "state" to 80,
+            "country" to 80,
+            "branchName" to 80,
+            "currentLocation" to 140
+        )
+        val maxLen = allowedFieldLimits[fieldKey]
+            ?: return Result.failure(IllegalArgumentException("Unsupported bulk update field: $fieldKey"))
+        val safeValue = newValue.trim().take(maxLen)
+        if (safeValue.isBlank()) {
+            return Result.failure(IllegalArgumentException("Bulk update value cannot be blank."))
+        }
+        val cleanIds = memberIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleanIds.isEmpty()) return Result.success(0)
+
+        val colRef = scope.rootDoc(db).collection("members")
+        val logRef = scope.rootDoc(db).collection("activity_logs").document()
+        val path = colRef.path
+        return try {
+            requireAuthorizedForScope(scope)
+            runCatching { db.enableNetwork() }
+            val safeRole = if (actorRole in MEMBER_ROLES) actorRole else "ADMIN"
+            val logPayload = mapOf(
+                "action" to "MEMBERS_BULK_UPDATED",
+                "summary" to activitySummary.trim().ifBlank {
+                    "Bulk updated $fieldKey = '$safeValue' for ${cleanIds.size} members"
+                }.take(400),
+                "actorName" to actorName.trim().take(120),
+                "actorRole" to safeRole,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val updateFields = mapOf(
+                fieldKey to safeValue,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            val chunks = cleanIds.chunked(400)
+            try {
+                chunks.forEachIndexed { idx, chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { memberId ->
+                        batch.update(colRef.document(memberId), updateFields)
+                    }
+                    if (idx == chunks.lastIndex) {
+                        batch.set(logRef, logPayload)
+                    }
+                    batch.commit().await()
+                }
+            } catch (sdkErr: Exception) {
+                if (sdkErr is CancellationException) throw sdkErr
+                val rest = restClient ?: throw sdkErr
+                if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
+                cleanIds.forEach { memberId ->
+                    rest.patchDocument(
+                        documentPath = "${scope.rootPath()}/members/$memberId",
+                        fields = updateFields,
+                        mergeFields = true
+                    )
+                }
+                runCatching { rest.patchDocument(logRef.path, logPayload, mergeFields = false) }
+            }
+            Result.success(cleanIds.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

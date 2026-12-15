@@ -69,9 +69,15 @@ import com.example.domain.MemberIdGenerator
 
 val AgentSageDeep = Color(0xFF1E4635)
 val AgentSageDark = Color(0xFF143125)
-val AgentParchment = Color(0xFFF7F5EE)
+val AgentSageTintDark = Color(0xFF86C5A7)
+val AgentParchment = Color(0xFFF7F8F7)
+val AgentNotionBorderLight = Color(0xFFDCE3DF)
+val AgentNotionBorderDark = Color(0xFF2E3832)
+val AgentNotionCardDark = Color(0xFF1F2421)
+val AgentNotionSubsurfaceLight = Color(0xFFF4F6F5)
+val AgentNotionSubsurfaceDark = Color(0xFF161B18)
 val AgentAntiqueGold = Color(0xFFF8D988)
-val AgentGoldBorder = Color(0xFFD6B25E)
+val AgentGoldBorder = Color(0xFFDCE3DF)
 val AgentWhatsAppGreen = Color(0xFF1D8A4E)
 
 @Composable
@@ -85,7 +91,9 @@ fun AiAgentCardRenderer(
     onConfirmAddMember: (AgentCardPayload.PrepareAddMemberCard) -> Unit,
     onCancelAddMember: (String) -> Unit,
     onConfirmCreateEvent: (AgentCardPayload.CreateEventCard) -> Unit,
-    onCancelCreateEvent: (String) -> Unit
+    onCancelCreateEvent: (String) -> Unit,
+    onConfirmBulkUpdate: (AgentCardPayload.BulkUpdateMembersCard) -> Unit = {},
+    onCancelBulkUpdate: (String) -> Unit = {}
 ) {
     when (card) {
         is AgentCardPayload.MemberSearchResults -> MemberSearchResultsActionCard(
@@ -125,6 +133,13 @@ fun AiAgentCardRenderer(
             language = language,
             isDark = isDark
         )
+        is AgentCardPayload.BulkUpdateMembersCard -> BulkUpdateMembersActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onConfirm = { onConfirmBulkUpdate(card) },
+            onCancel = { onCancelBulkUpdate(card.draftId) }
+        )
     }
 }
 
@@ -137,13 +152,15 @@ private fun MemberSearchResultsActionCard(
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
-    val surfaceBg = if (isDark) Color(0xFF1A2821) else Color.White
+    val surfaceBg = if (isDark) AgentNotionCardDark else Color.White
+    val borderColor = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
 
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_member_results_card"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = surfaceBg),
-        border = BorderStroke(1.dp, AgentGoldBorder.copy(alpha = 0.55f))
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -158,20 +175,20 @@ private fun MemberSearchResultsActionCard(
                     text = card.querySummary,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (isDark) AgentAntiqueGold else AgentSageDeep,
+                    color = headingAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = AgentSageDeep.copy(alpha = if (isDark) 0.5f else 0.12f)
+                    color = AgentSageDeep.copy(alpha = if (isDark) 0.45f else 0.1f)
                 ) {
                     Text(
                         text = if (isGu) "${card.members.size} સભ્યો" else "${card.members.size} Found",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) AgentAntiqueGold else AgentSageDeep,
+                        color = headingAccent,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -179,7 +196,7 @@ private fun MemberSearchResultsActionCard(
 
             card.members.forEachIndexed { idx, member ->
                 if (idx > 0) {
-                    HorizontalDivider(color = AgentGoldBorder.copy(alpha = 0.22f))
+                    HorizontalDivider(color = borderColor)
                 }
                 AgentMemberRowItem(
                     member = member,
@@ -230,8 +247,8 @@ private fun AgentMemberRowItem(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(AgentSageDeep.copy(alpha = 0.14f))
-                .border(1.2.dp, AgentGoldBorder, CircleShape),
+                .background(AgentSageDeep.copy(alpha = 0.12f))
+                .border(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (member.profilePhotoUri.isNotBlank()) {
@@ -245,7 +262,7 @@ private fun AgentMemberRowItem(
                 Text(
                     text = member.displayName(language).take(1).uppercase(),
                     fontWeight = FontWeight.Bold,
-                    color = if (isDark) AgentAntiqueGold else AgentSageDeep,
+                    color = if (isDark) AgentSageTintDark else AgentSageDeep,
                     fontSize = 16.sp
                 )
             }
@@ -278,7 +295,7 @@ private fun AgentMemberRowItem(
                     text = code,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                    color = if (isDark) AgentSageTintDark else AgentSageDeep
                 )
             }
         }
@@ -298,7 +315,7 @@ private fun AgentMemberRowItem(
                         Icon(
                             imageVector = Icons.Filled.Call,
                             contentDescription = if (isGu) "કૉલ કરો" else "Call",
-                            tint = AgentAntiqueGold,
+                            tint = Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -335,17 +352,18 @@ private fun RelationshipActionCard(
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val res = card.result
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_relationship_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1A2821) else Color.White),
-        border = BorderStroke(1.2.dp, AgentGoldBorder.copy(alpha = 0.7f))
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White),
+        border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = AgentSageDeep, modifier = Modifier.size(32.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.AccountTree, contentDescription = null, tint = AgentAntiqueGold, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.AccountTree, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -353,7 +371,7 @@ private fun RelationshipActionCard(
                         text = if (isGu) res.gujaratiTitle else res.englishTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                        color = headingAccent
                     )
                     Text(
                         text = "${card.person1.displayName(language)} ↔ ${card.person2.displayName(language)}",
@@ -372,7 +390,7 @@ private fun RelationshipActionCard(
             if (res.connected) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isDark) Color(0xFF13201A) else AgentParchment,
+                    color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -386,7 +404,7 @@ private fun RelationshipActionCard(
                             Text(
                                 text = if (isGu) "સામાન્ય પૂર્વજ: $anc" else "Common Ancestor: $anc",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isDark) AgentAntiqueGold else AgentSageDeep,
+                                color = headingAccent,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -407,7 +425,7 @@ private fun RelationshipActionCard(
                             if (isGu) res.gujaratiTitle else res.englishTitle
                         )
                     },
-                    border = BorderStroke(1.dp, AgentSageDeep),
+                    border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentSageDeep),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Filled.AccountTree, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -428,17 +446,18 @@ private fun PrepareAddMemberActionCard(
     onCancel: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_add_member_confirm_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1A2821) else Color.White),
-        border = BorderStroke(1.5.dp, AgentSageDeep.copy(alpha = 0.7f))
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White),
+        border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = AgentSageDeep, modifier = Modifier.size(34.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = AgentAntiqueGold, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -446,7 +465,7 @@ private fun PrepareAddMemberActionCard(
                         text = if (isGu) "નવો સભ્ય પુષ્ટિ કાર્ડ" else "Confirm New Member",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                        color = headingAccent
                     )
                     Text(
                         text = if (isGu) "Firestore માં સેવ કરતા પહેલા વિગતો ચકાસો" else "Review details before saving to Firestore",
@@ -458,7 +477,7 @@ private fun PrepareAddMemberActionCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isDark) Color(0xFF13201A) else AgentParchment,
+                color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -492,6 +511,7 @@ private fun PrepareAddMemberActionCard(
                     ) {
                         OutlinedButton(
                             onClick = onCancel,
+                            border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight),
                             modifier = Modifier.weight(1f).testTag("agent_cancel_member_btn")
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -502,7 +522,7 @@ private fun PrepareAddMemberActionCard(
                             onClick = onConfirm,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AgentSageDeep,
-                                contentColor = AgentAntiqueGold
+                                contentColor = Color.White
                             ),
                             modifier = Modifier.weight(1.3f).testTag("agent_confirm_save_member_btn")
                         ) {
@@ -540,17 +560,18 @@ private fun CreateEventActionCard(
     onCancel: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_create_event_confirm_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1A2821) else Color.White),
-        border = BorderStroke(1.5.dp, AgentGoldBorder)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White),
+        border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = AgentSageDeep, modifier = Modifier.size(34.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Event, contentDescription = null, tint = AgentAntiqueGold, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Event, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -558,7 +579,7 @@ private fun CreateEventActionCard(
                         text = card.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                        color = headingAccent
                     )
                     Text(
                         text = "${card.eventType} • ${card.date}",
@@ -571,7 +592,7 @@ private fun CreateEventActionCard(
             if (card.village.isNotBlank() || card.description.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = if (isDark) Color(0xFF13201A) else AgentParchment,
+                    color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -593,6 +614,7 @@ private fun CreateEventActionCard(
                     ) {
                         OutlinedButton(
                             onClick = onCancel,
+                            border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight),
                             modifier = Modifier.weight(1f).testTag("agent_cancel_event_btn")
                         ) {
                             Text(if (isGu) "રદ કરો" else "Cancel")
@@ -601,7 +623,7 @@ private fun CreateEventActionCard(
                             onClick = onConfirm,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = AgentSageDeep,
-                                contentColor = AgentAntiqueGold
+                                contentColor = Color.White
                             ),
                             modifier = Modifier.weight(1.3f).testTag("agent_confirm_event_btn")
                         ) {
@@ -643,16 +665,16 @@ private fun MemberIdCardAgentWidget(
 
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_digital_id_card"),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.5.dp, AgentGoldBorder),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF17261F) else Color(0xFFFFFCF5))
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White)
     ) {
         Column {
-            // Royal Sage-Green & Gold Header Band
+            // Clean Royal Sage-Green Header Band
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(AgentSageDark, AgentSageDeep)))
+                    .background(AgentSageDeep)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -665,7 +687,7 @@ private fun MemberIdCardAgentWidget(
                             text = if (isGu) "બગલા પરિવાર • ડિજિટલ ID કાર્ડ" else "BAGLA PARIVAR • DIGITAL ID CARD",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = AgentAntiqueGold
+                            color = Color.White
                         )
                         Text(
                             text = "Family ID: ${card.familyCode}  •  Member ID: ${card.memberCode}",
@@ -673,13 +695,13 @@ private fun MemberIdCardAgentWidget(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-                            color = Color.White.copy(alpha = 0.92f)
+                            color = Color.White.copy(alpha = 0.88f)
                         )
                     }
                     Icon(
                         imageVector = Icons.Filled.Badge,
                         contentDescription = null,
-                        tint = AgentAntiqueGold,
+                        tint = Color.White,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -696,8 +718,8 @@ private fun MemberIdCardAgentWidget(
                     modifier = Modifier
                         .size(62.dp)
                         .clip(CircleShape)
-                        .background(AgentSageDeep.copy(alpha = 0.14f))
-                        .border(2.dp, AgentGoldBorder, CircleShape),
+                        .background(AgentSageDeep.copy(alpha = 0.12f))
+                        .border(1.5.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     if (m.profilePhotoUri.isNotBlank()) {
@@ -712,7 +734,7 @@ private fun MemberIdCardAgentWidget(
                             text = m.displayName(language).take(1).uppercase(),
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = AgentSageDeep
+                            color = if (isDark) AgentSageTintDark else AgentSageDeep
                         )
                     }
                 }
@@ -740,13 +762,13 @@ private fun MemberIdCardAgentWidget(
                             text = "📞 $mobile",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                            color = if (isDark) AgentSageTintDark else AgentSageDeep
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = AgentGoldBorder.copy(alpha = 0.35f))
+            HorizontalDivider(color = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight)
 
             Row(
                 modifier = Modifier
@@ -767,7 +789,7 @@ private fun MemberIdCardAgentWidget(
                             Toast.makeText(context, it.localizedMessage ?: "Export failed", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AgentSageDeep, contentColor = AgentAntiqueGold),
+                    colors = ButtonDefaults.buttonColors(containerColor = AgentSageDeep, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).testTag("agent_id_download_png")
                 ) {
@@ -789,7 +811,7 @@ private fun MemberIdCardAgentWidget(
                             Toast.makeText(context, it.localizedMessage ?: "PDF export failed", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    border = BorderStroke(1.dp, AgentSageDeep),
+                    border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentSageDeep),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.weight(1f).testTag("agent_id_download_pdf")
                 ) {
@@ -800,6 +822,7 @@ private fun MemberIdCardAgentWidget(
 
                 OutlinedButton(
                     onClick = onOpenFullCard,
+                    border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("agent_id_open_full")
                 ) {
@@ -818,12 +841,13 @@ private fun WhatsAppDraftActionCard(
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
 
     Card(
         modifier = Modifier.fillMaxWidth().testTag("agent_whatsapp_draft_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1A2821) else Color.White),
-        border = BorderStroke(1.2.dp, AgentWhatsAppGreen.copy(alpha = 0.55f))
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White),
+        border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -835,7 +859,7 @@ private fun WhatsAppDraftActionCard(
                     text = if (isGu) "📲 WhatsApp સંદેશ ડ્રાફ્ટ" else "📲 WhatsApp Message Draft",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isDark) AgentAntiqueGold else AgentSageDeep
+                    color = headingAccent
                 )
                 if (card.recipientName.isNotBlank()) {
                     Text(
@@ -848,7 +872,7 @@ private fun WhatsAppDraftActionCard(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (isDark) Color(0xFF111E17) else AgentParchment,
+                color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -873,12 +897,12 @@ private fun WhatsAppDraftActionCard(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    border = BorderStroke(1.dp, AgentSageDeep),
+                    border = BorderStroke(1.dp, if (isDark) AgentNotionBorderDark else AgentSageDeep),
                     modifier = Modifier.weight(1f).testTag("agent_wa_copy_btn")
                 ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(if (isGu) "📋 કોપી કરો" else "Copy", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (isGu) "કોપી કરો" else "Copy", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
@@ -894,7 +918,173 @@ private fun WhatsAppDraftActionCard(
                 ) {
                     Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text(if (isGu) "📲 WhatsApp પર મોકલો" else "Send WhatsApp", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text(if (isGu) "WhatsApp મોકલો" else "Send WhatsApp", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BulkUpdateMembersActionCard(
+    card: AgentCardPayload.BulkUpdateMembersCard,
+    language: AppLanguage,
+    isDark: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val isGu = language == AppLanguage.GUJARATI
+    val headingAccent = if (isDark) AgentSageTintDark else AgentSageDeep
+    val borderColor = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val count = card.targetMemberIds.size
+    val questionTitle = if (isGu) {
+        "$count સભ્યોમાં ${card.fieldLabelGu} '${card.newValue}' ઉમેરવું છે?"
+    } else {
+        "Update ${card.fieldLabelEn} to '${card.newValue}' for $count member(s)?"
+    }
+    val scopeBadge = when (card.scopeFilter) {
+        "EMPTY_ONLY" -> if (isGu) "ખાલી રેકોર્ડ્સ" else "Empty Only"
+        else -> if (isGu) "તમામ સભ્યો" else "All Matching"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("agent_bulk_update_confirm_card"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = if (isDark) AgentNotionCardDark else Color.White),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(shape = CircleShape, color = AgentSageDeep, modifier = Modifier.size(36.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = questionTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = headingAccent
+                    )
+                    Text(
+                        text = if (isGu) {
+                            "Admin Batch Confirmation • Firestore WriteBatch"
+                        } else {
+                            "Admin Batch Confirmation • Firestore WriteBatch"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
+                border = BorderStroke(1.dp, borderColor),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DetailKVRow(
+                        label = if (isGu) "ફિલ્ડ" else "Field",
+                        value = if (isGu) card.fieldLabelGu else card.fieldLabelEn
+                    )
+                    DetailKVRow(
+                        label = if (isGu) "નવી વિગત" else "New Value",
+                        value = card.newValue
+                    )
+                    DetailKVRow(
+                        label = if (isGu) "કુલ સભ્યો" else "Records Affected",
+                        value = "$count ($scopeBadge)"
+                    )
+                    if (card.previewMemberNames.isNotEmpty()) {
+                        val extra = (count - card.previewMemberNames.size).coerceAtLeast(0)
+                        val previewText = buildString {
+                            append(card.previewMemberNames.joinToString(", "))
+                            if (extra > 0) {
+                                append(if (isGu) " +$extra વધુ" else " +$extra more")
+                            }
+                        }
+                        HorizontalDivider(
+                            color = borderColor,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                        Text(
+                            text = previewText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (card.errorText.isNotBlank()) {
+                StatusPillBanner(
+                    text = card.errorText,
+                    bgColor = MaterialTheme.colorScheme.errorContainer,
+                    textColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+
+            when (card.status) {
+                AgentDraftStatus.PENDING -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCancel,
+                            border = BorderStroke(1.dp, borderColor),
+                            modifier = Modifier.weight(0.85f).height(48.dp).testTag("agent_cancel_bulk_update_btn")
+                        ) {
+                            Text(if (isGu) "રદ કરો" else "Cancel", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = onConfirm,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AgentSageDeep,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.weight(1.45f).height(48.dp).testTag("agent_confirm_bulk_update_btn")
+                        ) {
+                            Text(
+                                text = if (isGu) "✅ કન્ફર્મ અને અપડેટ કરો" else "✅ Confirm & Update",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                AgentDraftStatus.CONFIRMED -> {
+                    val doneCount = if (card.updatedCount > 0) card.updatedCount else count
+                    StatusPillBanner(
+                        text = if (isGu) {
+                            "✅ $doneCount સભ્યોમાં ${card.fieldLabelGu} '${card.newValue}' સફળતાપૂર્વક અપડેટ થઈ ગયું"
+                        } else {
+                            "✅ Updated ${card.fieldLabelEn} to '${card.newValue}' for $doneCount member(s)"
+                        },
+                        bgColor = AgentWhatsAppGreen.copy(alpha = 0.14f),
+                        textColor = AgentWhatsAppGreen
+                    )
+                }
+                AgentDraftStatus.CANCELLED -> {
+                    StatusPillBanner(
+                        text = if (isGu) "બલ્ક અપડેટ રદ કરવામાં આવ્યું" else "Bulk update cancelled",
+                        bgColor = MaterialTheme.colorScheme.surfaceVariant,
+                        textColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

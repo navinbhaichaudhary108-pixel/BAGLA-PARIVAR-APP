@@ -427,6 +427,22 @@ object ContactAndExportHelpers {
     }
 
     /**
+     * Extracts the member ID or Member Code reference from a scanned QR payload or
+     * `baglaparivar://member/<ref>` deep-link URI so scanning opens the exact member's profile.
+     */
+    fun extractMemberRefFromQrPayload(rawPayload: String): String? {
+        val trimmed = rawPayload.trim()
+        if (trimmed.isBlank()) return null
+        val uriRegex = Regex("""baglaparivar://member/([^\s?&]+)""", RegexOption.IGNORE_CASE)
+        uriRegex.find(trimmed)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }?.let {
+            return it
+        }
+        val memberIdLine = Regex("""Member\s*ID:\s*([A-Z0-9-]+)""", RegexOption.IGNORE_CASE)
+            .find(trimmed)?.groupValues?.getOrNull(1)?.trim()
+        return memberIdLine?.takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Exports a multi-page native Android PDF for Family Book Directory (respecting privacy settings)
      * and launches the system share sheet via FileProvider.
      */
@@ -630,6 +646,64 @@ object ContactAndExportHelpers {
             parts.size <= 2 -> cleaned
             else -> "${parts.first()} ${parts.last()}"
         }
+    }
+
+    /**
+     * Resolves the respectful family relationship label ("સંબંધ") for the Digital Family ID Card
+     * using real family links (generation, parents, spouse) without altering any database schema.
+     */
+    fun resolveMemberRelationLabel(
+        member: FamilyMember,
+        allMembers: List<FamilyMember> = emptyList(),
+        language: AppLanguage = AppLanguage.GUJARATI
+    ): String {
+        val isGu = language == AppLanguage.GUJARATI
+        val gen = member.generation.toInt().coerceAtLeast(1)
+        val isMale = member.gender.equals("MALE", ignoreCase = true)
+        val hasParents = member.fatherId.isNotBlank() || member.motherId.isNotBlank() ||
+            member.fatherName.isNotBlank()
+        val hasChildren = allMembers.any { it.fatherId == member.id || it.motherId == member.id }
+        val hasSpouse = member.spouseId.isNotBlank() || allMembers.any { it.spouseId == member.id }
+
+        val roleText = when {
+            gen == 1 -> if (isGu) "મુખ્ય વડીલ" else "Family Elder"
+            hasChildren && !hasParents -> if (isGu) "પરિવાર વડીલ" else "Senior Member"
+            hasParents -> if (isMale) {
+                if (isGu) "પુત્ર" else "Son"
+            } else {
+                if (isGu) "પુત્રી" else "Daughter"
+            }
+            hasSpouse && !isMale -> if (isGu) "પરિવાર ગૃહિણી" else "Spouse"
+            else -> if (isGu) "પરિવાર સભ્ય" else "Family Member"
+        }
+        val genSuffix = if (isGu) "પેઢી ${toGujaratiDigitsInternal(gen)}" else "Gen $gen"
+        return "$roleText • $genSuffix"
+    }
+
+    /**
+     * Resolves the member's joining year ("જોડાવાનું વર્ષ") from their permanent Member ID code
+     * (e.g., BPM-26-... -> 2026) or member record timestamp without modifying existing IDs.
+     */
+    fun resolveJoiningYearDisplay(
+        member: FamilyMember,
+        memberCode: String = "",
+        language: AppLanguage = AppLanguage.GUJARATI
+    ): String {
+        val codeCandidate = memberCode.ifBlank { member.memberCode }.trim().uppercase()
+        val bpm4YearMatch = Regex("""^BPM-(\d{4})-""").find(codeCandidate)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val bpm2YearMatch = Regex("""^BPM-(\d{2})-""").find(codeCandidate)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val bfYearMatch = Regex("""^BF-(\d{4})-""").find(codeCandidate)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val createdMillis = member.createdAt?.toDate()?.time ?: 0L
+        val year = when {
+            bpm4YearMatch != null -> bpm4YearMatch
+            bpm2YearMatch != null -> 2000 + bpm2YearMatch
+            bfYearMatch != null -> bfYearMatch
+            createdMillis > 1_577_836_800_000L -> { // >= 2020-01-01
+                Calendar.getInstance(IST_TIME_ZONE).apply { timeInMillis = createdMillis }.get(Calendar.YEAR)
+            }
+            else -> Calendar.getInstance(IST_TIME_ZONE).get(Calendar.YEAR)
+        }.coerceIn(2020, 2099)
+        return if (language == AppLanguage.GUJARATI) toGujaratiDigitsInternal(year) else year.toString()
     }
 
     private fun toGujaratiDigitsInternal(value: Int): String {
@@ -1007,15 +1081,18 @@ object ContactAndExportHelpers {
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
         val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = "નોંધાયેલ નથી"
+        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        val forestGreen = Color.rgb(27, 77, 62)
+        val antiqueGold = Color.rgb(197, 155, 39)
+        val antiqueGoldBright = Color.rgb(232, 200, 104)
 
-        // 1. Unified Header: Logo + ✨ બગલા પરિવાર • BAGLA PARIVAR ✨ + ડિજિટલ પરિવાર ઓળખપત્ર + એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો
+        // 1. Unified Header: Logo + બગલા પરિવાર • Bagla Parivar + ડિજિટલ પરિવાર ઓળખપત્ર + Family ID / Member ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerLine1 = "✨ બગલા પરિવાર • BAGLA PARIVAR ✨",
+            headerLine1 = "બગલા પરિવાર • Bagla Parivar",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
             headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
             familyCode = familyCode,
@@ -1023,21 +1100,20 @@ object ContactAndExportHelpers {
             theme = theme
         )
 
-        // 2. Left Column: Double Golden Ring Member Photograph + Short Name underneath (NO "ચકાસાયેલ સભ્ય")
-        val avatarCx = 178f
-        val avatarCy = 398f
-        val avatarR = 112f
+        // 2. Left Column: Double Antique Gold Ring Member Photo + Active Status Pill + Joining Year
+        val avatarCx = 166f
+        val avatarCy = 362f
+        val avatarR = 104f
 
-        // Outer Metallic Gold Ring + Ivory Gap + Inner Bright Gold Ring
-        canvas.drawCircle(avatarCx, avatarCy, avatarR + 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(197, 155, 39)
+        canvas.drawCircle(avatarCx, avatarCy, avatarR + 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = antiqueGold
             style = Paint.Style.STROKE
-            strokeWidth = 7f
+            strokeWidth = 6.5f
         })
         canvas.drawCircle(avatarCx, avatarCy, avatarR + 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(232, 200, 104)
+            color = antiqueGoldBright
             style = Paint.Style.STROKE
-            strokeWidth = 4.5f
+            strokeWidth = 4f
         })
         canvas.drawCircle(avatarCx, avatarCy, avatarR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(251, 240, 217)
@@ -1068,91 +1144,148 @@ object ContactAndExportHelpers {
             val initial = member.gujaratiName.ifBlank { member.fullName }.trim().firstOrNull()?.uppercase() ?: "B"
             val initPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.headerStartArgb
-                textSize = 78f
+                textSize = 72f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(initial, avatarCx, avatarCy + 26f, initPaint)
+            canvas.drawText(initial, avatarCx, avatarCy + 24f, initPaint)
         }
 
-        // Member Short Name below Double Golden Ring Photo
-        val shortName = resolveIdCardShortName(member, AppLanguage.GUJARATI)
-        val shortNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.primaryInkArgb
-            textSize = 27f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+        // Active Member Status Pill (Forest Green + Antique Gold border — NO VVIP)
+        val statusLabel = if (member.isDeceased) {
+            if (isGu) "● પૂર્વજ સભ્ય" else "● Late Ancestor"
+        } else {
+            if (isGu) "● સક્રિય સભ્ય" else "● Active Member"
         }
-        canvas.drawText(shortName.take(22), avatarCx, avatarCy + avatarR + 58f, shortNamePaint)
+        val statusRect = RectF(avatarCx - 114f, avatarCy + avatarR + 30f, avatarCx + 114f, avatarCy + avatarR + 80f)
+        canvas.drawRoundRect(statusRect, 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (member.isDeceased) Color.rgb(120, 74, 18) else forestGreen
+        })
+        canvas.drawRoundRect(statusRect, 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = antiqueGoldBright
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        })
+        canvas.drawText(
+            statusLabel,
+            statusRect.centerX(),
+            statusRect.centerY() + 9f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 23f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+        )
 
-        // 3. Right Column: Strict Exact Vertical Order directly below header:
-        //    1. સભ્યનું પૂરું નામ -> 2. પરિવાર શાખા -> 3. પેઢી -> 4. ગામ -> 5. મોબાઈલ નંબર
-        val infoX = 356f
-        val infoMaxW = width - infoX - 48f
+        // Joining Year ("જોડાવાનું વર્ષ") cleanly beneath status badge
+        val joinYearDisplay = resolveJoiningYearDisplay(member, memberCode, language)
+        val joinLabel = if (isGu) "જોડાવાનું વર્ષ: $joinYearDisplay" else "Joined: $joinYearDisplay"
+        canvas.drawText(
+            joinLabel,
+            avatarCx,
+            statusRect.bottom + 42f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.labelInkArgb
+                textSize = 22f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+        )
 
-        // 1. સભ્યનું પૂરું નામ (Large, bold, prominent Gujarati text)
-        val fullNameText = member.respectfulDisplayName(AppLanguage.GUJARATI)
+        // 3. Right Area: Full Name on Top + Structured Details (Left) + Clean Scannable QR Code (Bottom-Right, ZERO caption text)
+        val infoX = 326f
+        val infoRight = width - 44f
+        val fullNameText = member.respectfulDisplayName(if (isGu) AppLanguage.GUJARATI else AppLanguage.ENGLISH)
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
-            textSize = 46f
+            textSize = 42f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText(fullNameText.take(28), infoX, 272f, namePaint)
+        drawWrappedText(
+            canvas = canvas,
+            text = fullNameText,
+            x = infoX,
+            startY = 260f,
+            maxWidth = infoRight - infoX,
+            lineHeight = 46f,
+            maxLines = 1,
+            paint = namePaint
+        )
 
-        // Fine Metallic Accent Divider below Name
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
-                infoX, 0f, width - 48f, 0f,
+                infoX, 0f, infoRight, 0f,
                 theme.outerBorderArgb,
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             )
-            strokeWidth = 3f
+            strokeWidth = 3.2f
         }
-        canvas.drawLine(infoX, 298f, width - 48f, 298f, dividerPaint)
+        canvas.drawLine(infoX, 286f, infoRight, 286f, dividerPaint)
 
+        // Clean Scannable Real ZXing QR Code on Bottom-Right — STRICTLY NO TEXT BELOW QR CODE
+        val qrBoxSize = 236f
+        val qrLeft = infoRight - qrBoxSize
+        val qrTop = 342f
+        val qrBox = RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize)
+        canvas.drawRoundRect(qrBox, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        drawGoldCornerBrackets(canvas, qrBox, antiqueGold, strokeWidth = 5f, cornerLen = 30f, inset = 6f)
+
+        val safePayload = buildSafeEmergencyQrPayload(member, memberCode, familyCode)
+        drawScannableQrToCanvas(
+            canvas = canvas,
+            payload = safePayload,
+            left = qrBox.left + 20f,
+            top = qrBox.top + 20f,
+            sidePx = qrBoxSize - 40f
+        )
+
+        // Details Column (Left of QR): સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ, Family ID & Member ID
+        val detailMaxW = qrLeft - infoX - 24f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
-            textSize = 26f
+            textSize = 23f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
-            textSize = 31f
+            textSize = 27f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bloodPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(153, 27, 27)
+            textSize = 28f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        val branchValue = member.branchName.trim().ifBlank { notRecorded }
-        val generationValue = if (isGu) {
-            "પેઢી ${toGujaratiDigitsInternal(member.generation.toInt())}"
-        } else {
-            "પેઢી ${toGujaratiDigitsInternal(member.generation.toInt())} (Gen ${member.generation})"
-        }
-        val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
+        val relationValue = resolveMemberRelationLabel(member, emptyList(), language)
+        val bloodValue = member.bloodGroup.trim().takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) } ?: notRecorded
         val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
+        val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
 
         val rows = listOf(
-            "પરિવાર શાખા:" to branchValue,
-            "પેઢી:" to generationValue,
-            "ગામ:" to villageValue,
-            "મોબાઈલ નંબર:" to mobileValue
+            Triple(if (isGu) "સંબંધ:" else "Relation:", relationValue, valuePaint),
+            Triple(if (isGu) "બ્લડ ગ્રુપ:" else "Blood Group:", bloodValue, bloodPaint),
+            Triple(if (isGu) "મોબાઇલ નંબર:" else "Mobile:", mobileValue, valuePaint),
+            Triple(if (isGu) "ગામ:" else "Village:", villageValue, valuePaint)
         )
 
-        var rowY = 368f
-        val valueX = infoX + 236f
-        rows.forEach { (lbl, value) ->
+        var rowY = 354f
+        val valueX = infoX + 190f
+        rows.forEach { (lbl, value, vPaint) ->
             canvas.drawText(lbl, infoX, rowY, labelPaint)
             drawWrappedText(
                 canvas = canvas,
                 text = value,
                 x = valueX,
                 startY = rowY,
-                maxWidth = infoMaxW - 236f,
-                lineHeight = 36f,
+                maxWidth = (detailMaxW - 190f).coerceAtLeast(180f),
+                lineHeight = 32f,
                 maxLines = 1,
-                paint = valuePaint
+                paint = vPaint
             )
-            rowY += 86f
+            rowY += 76f
         }
 
         drawDoubleThemeBorder(canvas, width, height, theme)
@@ -1169,15 +1302,20 @@ object ContactAndExportHelpers {
         language: AppLanguage,
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
-        val notRecorded = "નોંધાયેલ નથી"
+        val isGu = language == AppLanguage.GUJARATI
+        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        val forestGreenDark = Color.rgb(20, 61, 47)
+        val forestGreenLight = Color.rgb(30, 86, 67)
+        val antiqueGold = Color.rgb(197, 155, 39)
+        val antiqueGoldBright = Color.rgb(232, 200, 104)
 
-        // 1. Unified Header: Identical Maroon Banner on Front & Back (NO "वसुधैव कुटुम्बकम्")
+        // 1. Unified Header: Identical Royal Maroon + Antique Gold Header on Back Side
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
             width = width,
             height = height,
-            headerLine1 = "✨ બગલા પરિવાર • BAGLA PARIVAR ✨",
+            headerLine1 = "બગલા પરિવાર • Bagla Parivar",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
             headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
             familyCode = familyCode,
@@ -1185,137 +1323,238 @@ object ContactAndExportHelpers {
             theme = theme
         )
 
-        // 2. Left Section: Centered "સરનામું" + Compactly Spaced Address Fields
-        val leftX = 56f
-        val addressMaxW = width - 392f
+        // 2. Decorative Subtle Banyan Tree ("વડલાનું વૃક્ષ") Heritage Silhouette on Back Right
+        drawDecorativeBanyanTreeToCanvas(
+            canvas = canvas,
+            centerX = width - 172f,
+            baseY = 532f,
+            scale = 1.0f,
+            canopyColor = if (theme.isDarkSurface) Color.argb(46, 232, 200, 104) else Color.argb(36, 27, 77, 62),
+            trunkColor = if (theme.isDarkSurface) Color.argb(54, 197, 155, 39) else Color.argb(42, 120, 74, 18)
+        )
 
+        val leftX = 52f
+        val contentW = width - 104f
+
+        // 3. પરિવાર સંકલ્પ (Family Pledge)
         val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accentInkArgb
-            textSize = 34f
+            color = if (theme.isDarkSurface) antiqueGoldBright else forestGreenDark
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("સરનામું", leftX + addressMaxW / 2f, 242f, sectionTitlePaint)
-
-        val sectionLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.outerBorderArgb
-            alpha = 180
-            strokeWidth = 3f
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 23f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawLine(leftX, 258f, leftX + addressMaxW, 258f, sectionLinePaint)
-
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
-            textSize = 24f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.primaryInkArgb
-            textSize = 28f
+            textSize = 22f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        val permanentAddr = member.permanentAddress.ifBlank { member.address }.trim().ifBlank { notRecorded }
-        val currentAddr = member.currentAddress.trim().ifBlank { notRecorded }
-        val pinCodeValue = member.pinCode.trim().ifBlank { notRecorded }
+        var curY = 236f
+        canvas.drawText(if (isGu) "પરિવાર સંકલ્પ" else "Family Pledge", leftX, curY, sectionTitlePaint)
+        curY += 32f
+        val pledgeText = "એકતા, સંસ્કાર, સેવા અને પરસ્પર સહકારથી બગલા પરિવારના ગૌરવ અને વારસાને આગળ વધારવાનો સંકલ્પ."
+        curY = drawWrappedText(canvas, pledgeText, leftX, curY, contentW - 140f, 30f, 2, bodyPaint) + 12f
 
-        var curY = 296f
-        canvas.drawText("૧. કાયમી સરનામું:", leftX, curY, labelPaint)
-        curY = drawWrappedText(canvas, permanentAddr, leftX, curY + 34f, addressMaxW, 34f, 2, valuePaint) + 12f
+        // Fine Antique Gold Divider
+        canvas.drawLine(
+            leftX, curY - 6f, width - 52f, curY - 6f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGold
+                alpha = 150
+                strokeWidth = 2f
+            }
+        )
+        curY += 24f
 
-        canvas.drawText("૨. હાલનું સરનામું:", leftX, curY, labelPaint)
-        curY = drawWrappedText(canvas, currentAddr, leftX, curY + 34f, addressMaxW, 34f, 2, valuePaint) + 12f
+        // 4. સરનામું (Address)
+        val permAddr = member.permanentAddress.ifBlank { member.address }.trim()
+        val currAddr = member.currentAddress.trim()
+        val pinVal = member.pinCode.trim()
+        val combinedAddress = buildList {
+            if (permAddr.isNotBlank()) add(permAddr)
+            if (currAddr.isNotBlank() && !currAddr.equals(permAddr, ignoreCase = true)) {
+                add(if (isGu) "હાલ: $currAddr" else "Current: $currAddr")
+            }
+            if (pinVal.isNotBlank()) add(if (isGu) "પિન: $pinVal" else "PIN: $pinVal")
+        }.joinToString(" • ").ifBlank { notRecorded }
 
-        canvas.drawText("૩. પિનકોડ નંબર:", leftX, curY, labelPaint)
-        drawWrappedText(canvas, pinCodeValue, leftX + 216f, curY, addressMaxW - 216f, 34f, 1, valuePaint)
+        canvas.drawText(if (isGu) "સરનામું:" else "Address:", leftX, curY, labelPaint)
+        curY = drawWrappedText(
+            canvas = canvas,
+            text = combinedAddress,
+            x = leftX + 124f,
+            startY = curY,
+            maxWidth = contentW - 124f,
+            lineHeight = 30f,
+            maxLines = 2,
+            paint = bodyPaint
+        ) + 14f
 
-        // 3. Right Section: Crisp High-Contrast QR Code + Unique Family ID (No overlap with address)
-        val qrBoxSize = 266f
-        val qrLeft = width - qrBoxSize - 56f
-        val qrTop = 262f
-        val qrBox = RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize)
-        canvas.drawRoundRect(qrBox, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        canvas.drawRoundRect(qrBox, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.outerBorderArgb
+        // 5. પરિવારની સેવાઓ (Family Services Pill Strip)
+        canvas.drawText(if (isGu) "પરિવારની સેવાઓ:" else "Family Services:", leftX, curY, sectionTitlePaint)
+        val servicesText = "વંશવૃક્ષ  •  બ્લડ બેંક  •  બિઝનેસ ડિરેક્ટરી  •  પરિવાર પ્રસંગો"
+        drawWrappedText(
+            canvas = canvas,
+            text = servicesText,
+            x = leftX + 216f,
+            startY = curY,
+            maxWidth = contentW - 216f,
+            lineHeight = 28f,
+            maxLines = 1,
+            paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.accentInkArgb
+                textSize = 22f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+        )
+
+        // 6. Centered Forest Green & Antique Gold Sanskrit Motto Banner:
+        //    वसुधैव कुटुम्बकम्  (Devanagari ONLY)
+        //    સમગ્ર વિશ્વ એક પરિવાર છે.  (Gujarati Meaning)
+        val bannerRect = RectF(52f, height - 174f, width - 52f, height - 38f)
+        val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                bannerRect.left, bannerRect.top, bannerRect.right, bannerRect.bottom,
+                forestGreenDark,
+                forestGreenLight,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRoundRect(bannerRect, 22f, 22f, bannerPaint)
+        canvas.drawRoundRect(bannerRect, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = antiqueGold
             style = Paint.Style.STROKE
-            strokeWidth = 4.5f
+            strokeWidth = 4f
         })
+        canvas.drawRoundRect(
+            RectF(bannerRect.left + 8f, bannerRect.top + 8f, bannerRect.right - 8f, bannerRect.bottom - 8f),
+            16f, 16f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGoldBright
+                alpha = 180
+                style = Paint.Style.STROKE
+                strokeWidth = 1.6f
+            }
+        )
 
-        val safePayload = buildSafeEmergencyQrPayload(member, memberCode, familyCode)
-        drawDeterministicQrMatrix(canvas, safePayload, qrBox.left + 24f, qrBox.top + 24f, qrBoxSize - 48f)
+        val sanskritTypeface = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.tiro_devanagari_sanskrit)
+        }.getOrNull() ?: Typeface.SERIF
 
-        val qrFamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.labelInkArgb
-            textSize = 19.5f
+        val sanskritPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(248, 224, 155)
+            textSize = 42f
+            typeface = Typeface.create(sanskritTypeface, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("वसुधैव कुटुम्बकम्", bannerRect.centerX(), bannerRect.top + 66f, sanskritPaint)
+
+        val meaningPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(255, 253, 248)
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("Family ID: $familyCode", qrBox.centerX(), qrBox.bottom + 34f, qrFamPaint)
-
-        val qrIdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accentInkArgb
-            textSize = 20.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("Member ID: $memberCode", qrBox.centerX(), qrBox.bottom + 64f, qrIdPaint)
-
-        val qrCaptionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.labelInkArgb
-            textSize = 17.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("પ્રોફાઈલ QR કોડ", qrBox.centerX(), qrBox.bottom + 94f, qrCaptionPaint)
+        canvas.drawText("સમગ્ર વિશ્વ એક પરિવાર છે.", bannerRect.centerX(), bannerRect.top + 110f, meaningPaint)
 
         drawDoubleThemeBorder(canvas, width, height, theme)
     }
 
-    private fun drawDeterministicQrMatrix(
+    private fun drawGoldCornerBrackets(
+        canvas: Canvas,
+        box: RectF,
+        color: Int,
+        strokeWidth: Float,
+        cornerLen: Float,
+        inset: Float
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            this.strokeWidth = strokeWidth
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val l = box.left + inset
+        val t = box.top + inset
+        val r = box.right - inset
+        val b = box.bottom - inset
+        canvas.drawLine(l, t, l + cornerLen, t, paint)
+        canvas.drawLine(l, t, l, t + cornerLen, paint)
+        canvas.drawLine(r - cornerLen, t, r, t, paint)
+        canvas.drawLine(r, t, r, t + cornerLen, paint)
+        canvas.drawLine(l, b, l + cornerLen, b, paint)
+        canvas.drawLine(l, b - cornerLen, l, b, paint)
+        canvas.drawLine(r - cornerLen, b, r, b, paint)
+        canvas.drawLine(r, b - cornerLen, r, b, paint)
+    }
+
+    private fun drawDecorativeBanyanTreeToCanvas(
+        canvas: Canvas,
+        centerX: Float,
+        baseY: Float,
+        scale: Float,
+        canopyColor: Int,
+        trunkColor: Int
+    ) {
+        val trunkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = trunkColor
+            style = Paint.Style.STROKE
+            strokeWidth = 10f * scale
+            strokeCap = Paint.Cap.ROUND
+        }
+        val rootPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = trunkColor
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f * scale
+            strokeCap = Paint.Cap.ROUND
+        }
+        val canopyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = canopyColor
+            style = Paint.Style.FILL
+        }
+        // Layered banyan canopy
+        canvas.drawCircle(centerX, baseY - 122f * scale, 52f * scale, canopyPaint)
+        canvas.drawCircle(centerX - 54f * scale, baseY - 102f * scale, 42f * scale, canopyPaint)
+        canvas.drawCircle(centerX + 54f * scale, baseY - 102f * scale, 42f * scale, canopyPaint)
+        canvas.drawCircle(centerX - 88f * scale, baseY - 78f * scale, 30f * scale, canopyPaint)
+        canvas.drawCircle(centerX + 88f * scale, baseY - 78f * scale, 30f * scale, canopyPaint)
+        // Main trunk & branches
+        canvas.drawLine(centerX, baseY, centerX, baseY - 82f * scale, trunkPaint)
+        canvas.drawLine(centerX, baseY - 58f * scale, centerX - 46f * scale, baseY - 88f * scale, trunkPaint)
+        canvas.drawLine(centerX, baseY - 58f * scale, centerX + 46f * scale, baseY - 88f * scale, trunkPaint)
+        // Banyan aerial prop roots
+        canvas.drawLine(centerX - 46f * scale, baseY - 72f * scale, centerX - 42f * scale, baseY, rootPaint)
+        canvas.drawLine(centerX + 46f * scale, baseY - 72f * scale, centerX + 42f * scale, baseY, rootPaint)
+        canvas.drawLine(centerX - 78f * scale, baseY - 62f * scale, centerX - 72f * scale, baseY, rootPaint)
+        canvas.drawLine(centerX + 78f * scale, baseY - 62f * scale, centerX + 72f * scale, baseY, rootPaint)
+        // Ground horizon line
+        canvas.drawLine(centerX - 105f * scale, baseY, centerX + 105f * scale, baseY, rootPaint)
+    }
+
+    /**
+     * Draws a real ISO-18004 camera-scannable QR code Bitmap using ZXing (`VCardQrHelper.generateQrBitmap`).
+     */
+    private fun drawScannableQrToCanvas(
         canvas: Canvas,
         payload: String,
         left: Float,
         top: Float,
         sidePx: Float
     ) {
-        val count = 21
-        val matrix = Array(count) { BooleanArray(count) }
-        fun drawFinder(r0: Int, c0: Int) {
-            for (r in 0..6) {
-                for (c in 0..6) {
-                    val border = r == 0 || r == 6 || c == 0 || c == 6
-                    val center = r in 2..4 && c in 2..4
-                    matrix[r0 + r][c0 + c] = border || center
-                }
-            }
-        }
-        drawFinder(0, 0)
-        drawFinder(0, count - 7)
-        drawFinder(count - 7, 0)
-        var seed = payload.hashCode().toLong() xor 0x5DEECE66DL
-        for (r in 0 until count) {
-            for (c in 0 until count) {
-                val inFinder = (r < 8 && c < 8) || (r < 8 && c >= count - 8) || (r >= count - 8 && c < 8)
-                if (!inFinder) {
-                    seed = (seed * 6364136223846793005L + 1442695040888963407L)
-                    matrix[r][c] = ((seed ushr 33) and 1L) == 1L
-                }
-            }
-        }
-        val paint = Paint().apply { color = Color.rgb(31, 18, 20) }
-        val cell = sidePx / count
-        for (r in 0 until count) {
-            for (c in 0 until count) {
-                if (matrix[r][c]) {
-                    canvas.drawRect(
-                        left + c * cell,
-                        top + r * cell,
-                        left + (c + 1) * cell,
-                        top + (r + 1) * cell,
-                        paint
-                    )
-                }
-            }
+        val qrBmp = VCardQrHelper.generateQrBitmap(
+            payload = payload,
+            sizePx = sidePx.toInt().coerceAtLeast(240),
+            darkColor = Color.rgb(31, 18, 20),
+            lightColor = Color.WHITE
+        )
+        if (qrBmp != null) {
+            val dst = RectF(left, top, left + sidePx, top + sidePx)
+            canvas.drawBitmap(qrBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            qrBmp.recycle()
         }
     }
 

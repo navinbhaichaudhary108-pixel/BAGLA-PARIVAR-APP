@@ -91,7 +91,8 @@ class AiAgentViewModel(
         rawInput: String,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
-        language: AppLanguage
+        language: AppLanguage,
+        isAdmin: Boolean = false
     ) {
         val text = rawInput.trim()
         if (text.isEmpty() || _uiState.value.isThinking) return
@@ -103,7 +104,8 @@ class AiAgentViewModel(
                 userMessage = text,
                 members = members,
                 familyProfiles = familyProfiles,
-                language = language
+                language = language,
+                isAdmin = isAdmin
             )
             if (localResult != null) {
                 val userMsg = AiAgentMessage(isUser = true, text = text)
@@ -160,7 +162,8 @@ class AiAgentViewModel(
                     history = priorTurns,
                     members = members,
                     familyProfiles = familyProfiles,
-                    language = language
+                    language = language,
+                    isAdmin = isAdmin
                 )
                 val agentMsg = AiAgentMessage(
                     isUser = false,
@@ -321,6 +324,74 @@ class AiAgentViewModel(
         updateDraftCard(draftId) { card ->
             if (card is AgentCardPayload.CreateEventCard && card.draftId == draftId) {
                 card.copy(status = AgentDraftStatus.CANCELLED)
+            } else card
+        }
+    }
+
+    /**
+     * Executes an Admin-confirmed BulkUpdateMembersCard atomically via Firestore WriteBatch.
+     */
+    fun confirmBulkUpdateDraft(
+        draft: AgentCardPayload.BulkUpdateMembersCard,
+        isAdmin: Boolean,
+        onBulkUpdateMembers: (List<String>, String, String, (Result<Int>) -> Unit) -> Unit,
+        language: AppLanguage
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        if (!isAdmin) {
+            val deniedMsg = if (isGu) {
+                "બલ્ક અપડેટ કરવાની પરવાનગી માત્ર અધિકૃત એડમિન માટે છે."
+            } else {
+                "Bulk member updates are restricted to verified family Admins."
+            }
+            updateDraftCard(draft.draftId) { card ->
+                if (card is AgentCardPayload.BulkUpdateMembersCard && card.draftId == draft.draftId) {
+                    card.copy(errorText = deniedMsg)
+                } else card
+            }
+            return
+        }
+        onBulkUpdateMembers(draft.targetMemberIds, draft.fieldKey, draft.newValue) { result ->
+            result.onSuccess { count ->
+                updateDraftCard(draft.draftId) { card ->
+                    if (card is AgentCardPayload.BulkUpdateMembersCard && card.draftId == draft.draftId) {
+                        card.copy(
+                            status = AgentDraftStatus.CONFIRMED,
+                            updatedCount = count,
+                            errorText = ""
+                        )
+                    } else card
+                }
+                val confirmNotice = AiAgentMessage(
+                    isUser = false,
+                    text = if (isGu) {
+                        "✅ સફળતાપૂર્વક $count સભ્યોમાં ${draft.fieldLabelGu} '${draft.newValue}' અપડેટ થઈ ગયું છે!"
+                    } else {
+                        "✅ Successfully updated ${draft.fieldLabelEn} to '${draft.newValue}' across $count member(s)!"
+                    }
+                )
+                val updated = _uiState.value.messages + confirmNotice
+                _uiState.value = _uiState.value.copy(messages = updated)
+                saveTextHistory(updated)
+            }.onFailure { err ->
+                val errText = err.localizedMessage?.takeIf { it.isNotBlank() } ?: if (isGu) {
+                    "બલ્ક અપડેટ નિષ્ફળ ગયું. કૃપા કરીને ફરી પ્રયાસ કરો."
+                } else {
+                    "Bulk update failed. Please try again."
+                }
+                updateDraftCard(draft.draftId) { card ->
+                    if (card is AgentCardPayload.BulkUpdateMembersCard && card.draftId == draft.draftId) {
+                        card.copy(errorText = errText)
+                    } else card
+                }
+            }
+        }
+    }
+
+    fun cancelBulkUpdateDraft(draftId: String) {
+        updateDraftCard(draftId) { card ->
+            if (card is AgentCardPayload.BulkUpdateMembersCard && card.draftId == draftId) {
+                card.copy(status = AgentDraftStatus.CANCELLED, errorText = "")
             } else card
         }
     }

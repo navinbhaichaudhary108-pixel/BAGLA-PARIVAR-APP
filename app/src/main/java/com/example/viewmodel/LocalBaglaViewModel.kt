@@ -226,6 +226,52 @@ class LocalBaglaViewModel(
         onComplete()
     }
 
+    fun bulkUpdateMembersField(
+        memberIds: List<String>,
+        fieldKey: String,
+        newValue: String,
+        onComplete: (Result<Int>) -> Unit = {}
+    ) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val targetSet = memberIds.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val safeVal = newValue.trim().take(if (fieldKey == "currentLocation") 140 else 80)
+        if (targetSet.isEmpty() || safeVal.isBlank()) {
+            onComplete(Result.success(0))
+            return
+        }
+        var updatedCount = 0
+        val updatedList = _members.value.map { m ->
+            if (m.id !in targetSet) return@map m
+            val next = when (fieldKey) {
+                "village" -> m.copy(village = safeVal)
+                "city" -> m.copy(city = safeVal)
+                "taluka" -> m.copy(taluka = safeVal)
+                "district" -> m.copy(district = safeVal)
+                "state" -> m.copy(state = safeVal)
+                "country" -> m.copy(country = safeVal)
+                "branchName" -> m.copy(branchName = safeVal)
+                "currentLocation" -> m.copy(currentLocation = safeVal)
+                else -> return@map m
+            }
+            updatedCount++
+            next
+        }
+        if (updatedCount > 0) {
+            _members.value = updatedList
+            store.saveMembers(updatedList)
+            logLocalActivity(
+                action = "MEMBERS_BULK_UPDATED",
+                summary = "Updated $fieldKey = '$safeVal' for $updatedCount members"
+            )
+            _statusBanner.value = if (isGu) {
+                "✅ $updatedCount સભ્યોમાં '$safeVal' સફળતાપૂર્વક અપડેટ થઈ ગયું."
+            } else {
+                "✅ Updated '$safeVal' across $updatedCount member(s) locally."
+            }
+        }
+        onComplete(Result.success(updatedCount))
+    }
+
     fun deleteMember(memberId: String) {
         val isGu = _language.value == AppLanguage.GUJARATI
         val deletedCode = _members.value.firstOrNull { it.id == memberId }?.memberCode?.trim().orEmpty()

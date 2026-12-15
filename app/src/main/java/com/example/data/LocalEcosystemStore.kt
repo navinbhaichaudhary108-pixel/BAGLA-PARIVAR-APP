@@ -20,6 +20,8 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putFloat(KEY_FONT_SCALE, scale.coerceIn(0.85f, 1.35f)).apply()
     }
 
+    fun hasSavedFestivalTheme(): Boolean = prefs.contains(KEY_FESTIVAL_THEME)
+
     fun loadFestivalTheme(): FestivalTheme =
         FestivalTheme.fromRaw(prefs.getString(KEY_FESTIVAL_THEME, FestivalTheme.CLASSIC.name))
 
@@ -50,15 +52,17 @@ class LocalEcosystemStore(context: Context) {
     fun clearGeminiApiKey() = secureApiKeyStore.clearGeminiApiKey()
 
     // --- GITHUB REPOSITORY SLUG (FOR DIRECT GITHUB RELEASES APK DOWNLOAD) ---
-    fun loadGitHubRepo(): String =
-        prefs.getString(KEY_GITHUB_REPO, DEFAULT_GITHUB_REPO)
-            .orEmpty()
-            .trim()
-            .ifBlank { DEFAULT_GITHUB_REPO }
+    fun loadGitHubRepo(): String {
+        val raw = prefs.getString(KEY_GITHUB_REPO, "").orEmpty().trim()
+        if (raw.isBlank() || raw.equals(LEGACY_PLACEHOLDER_GITHUB_REPO, ignoreCase = true)) {
+            return ""
+        }
+        return raw
+    }
 
     fun saveGitHubRepo(repoInput: String) {
         val cleaned = repoInput.trim()
-        if (cleaned.isEmpty()) {
+        if (cleaned.isEmpty() || cleaned.equals(LEGACY_PLACEHOLDER_GITHUB_REPO, ignoreCase = true)) {
             prefs.edit().remove(KEY_GITHUB_REPO).apply()
         } else {
             prefs.edit().putString(KEY_GITHUB_REPO, cleaned).apply()
@@ -324,6 +328,7 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
-        const val DEFAULT_GITHUB_REPO = "baglaparivar/android"
+        private const val LEGACY_PLACEHOLDER_GITHUB_REPO = "baglaparivar/android"
+        const val DEFAULT_GITHUB_REPO = ""
     }
 }

@@ -74,6 +74,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -767,9 +769,9 @@ fun ApkPortalAndAdminScreen(
 
                     HorizontalDivider()
 
-                    // Renamed Theme Section ("થીમ") — Clean 2x2 Grid with Color Preview Dots
+                    // Bilingual Theme Section ("થીમ (Theme)") — Clean 2x2 Grid with Color Preview Dots
                     Text(
-                        text = if (isGu) "થીમ" else "Theme",
+                        text = if (isGu) "થીમ (Theme)" else "Theme",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -785,14 +787,15 @@ fun ApkPortalAndAdminScreen(
                                     val isSelected = festivalTheme == theme
                                     val (dotPrimary, dotAccent) = themePreviewColors(theme)
                                     Surface(
+                                        onClick = { onSelectFestivalTheme(theme) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(54.dp)
-                                            .clickable { onSelectFestivalTheme(theme) }
+                                            .semantics { selected = isSelected }
                                             .testTag("festival_theme_${theme.name.lowercase()}"),
                                         shape = RoundedCornerShape(14.dp),
                                         color = if (isSelected) {
-                                            dotPrimary.copy(alpha = 0.14f)
+                                            dotPrimary.copy(alpha = if (darkTheme) 0.24f else 0.14f)
                                         } else {
                                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                         },
@@ -824,7 +827,7 @@ fun ApkPortalAndAdminScreen(
                                                 if (isSelected) {
                                                     Icon(
                                                         imageVector = Icons.Filled.Check,
-                                                        contentDescription = null,
+                                                        contentDescription = if (isGu) "પસંદ કરેલ થીમ" else "Selected theme",
                                                         tint = Color.White,
                                                         modifier = Modifier.size(13.dp)
                                                     )
@@ -834,7 +837,11 @@ fun ApkPortalAndAdminScreen(
                                                 text = theme.label(language),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) dotPrimary else MaterialTheme.colorScheme.onSurface,
+                                                color = if (isSelected) {
+                                                    if (darkTheme) MaterialTheme.colorScheme.primary else dotPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
@@ -908,7 +915,7 @@ fun ApkPortalAndAdminScreen(
                             )
                             Column {
                                 Text(
-                                    text = if (isGu) "⚙️ એડવાન્સ અને બેકઅપ સેટિંગ્સ" else "⚙️ Advanced & Backup Settings",
+                                    text = if (isGu) "એડવાન્સ અને બેકઅપ સેટિંગ્સ" else "Advanced & Backup Settings",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )

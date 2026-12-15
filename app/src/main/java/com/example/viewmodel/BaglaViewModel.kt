@@ -719,6 +719,71 @@ class BaglaViewModel(
         }
     }
 
+    /**
+     * Admin-only atomic batch update of a single allowlisted field across multiple members
+     * using Firestore WriteBatch (100% Spark Free plan compatible).
+     */
+    fun bulkUpdateMembersField(
+        memberIds: List<String>,
+        fieldKey: String,
+        newValue: String,
+        onComplete: (Result<Int>) -> Unit = {}
+    ) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        if (rejectReadOnlyIfNeeded()) {
+            onComplete(
+                Result.failure(
+                    IllegalStateException(
+                        if (isGu) "હાલ ફક્ત વાંચવા માટેનો મોડ સક્રિય છે." else "Read-only mode is active."
+                    )
+                )
+            )
+            return
+        }
+        if (!isAdmin.value) {
+            val msg = if (isGu) {
+                "બલ્ક અપડેટ કરવાની પરવાનગી માત્ર અધિકૃત એડમિન માટે છે."
+            } else {
+                "Bulk member updates are restricted to verified family Admins."
+            }
+            _statusBanner.value = msg
+            onComplete(Result.failure(SecurityException(msg)))
+            return
+        }
+        val cleanIds = memberIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val safeVal = newValue.trim()
+        if (cleanIds.isEmpty() || safeVal.isBlank()) {
+            onComplete(Result.success(0))
+            return
+        }
+
+        viewModelScope.launch {
+            val scope = currentScope()
+            val summary = "AI Agent Batch Update: $fieldKey = '$safeVal' (${cleanIds.size} members)"
+            val result = familyRepository.bulkUpdateMembersFieldBatch(
+                scope = scope,
+                memberIds = cleanIds,
+                fieldKey = fieldKey,
+                newValue = safeVal,
+                activitySummary = summary,
+                actorName = currentUserName,
+                actorRole = currentUserRole.value.name
+            )
+            result.onSuccess { count ->
+                syncService.clearWriteError()
+                syncService.triggerImmediateRestRefreshIfActive()
+                _statusBanner.value = if (isGu) {
+                    "✅ $count સભ્યોમાં '$safeVal' સફળતાપૂર્વક અપડેટ થઈ ગયું."
+                } else {
+                    "✅ Updated '$safeVal' across $count family member(s)."
+                }
+            }.onFailure { err ->
+                handleWriteFailure(err, "Bulk Update Members")
+            }
+            onComplete(result)
+        }
+    }
+
     fun approveMember(memberId: String, status: String) {
         if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {

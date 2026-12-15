@@ -18,16 +18,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -69,27 +73,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ai.AgentCardPayload
 import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
-import com.example.ui.components.AgentAntiqueGold
-import com.example.ui.components.AgentGoldBorder
+import com.example.ui.components.AgentNotionBorderDark
+import com.example.ui.components.AgentNotionBorderLight
+import com.example.ui.components.AgentNotionCardDark
+import com.example.ui.components.AgentNotionSubsurfaceDark
+import com.example.ui.components.AgentNotionSubsurfaceLight
 import com.example.ui.components.AgentParchment
-import com.example.ui.components.AgentSageDark
 import com.example.ui.components.AgentSageDeep
+import com.example.ui.components.AgentSageTintDark
 import com.example.ui.components.AiAgentCardRenderer
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.viewmodel.AiAgentMessage
 import com.example.viewmodel.AiAgentViewModel
 
@@ -103,36 +113,36 @@ private data class AgentQuickStarter(
 
 private val AGENT_QUICK_STARTERS = listOf(
     AgentQuickStarter(
-        chipLabelGu = "➕ સભ્ય ઉમેરો",
-        chipLabelEn = "➕ Add Member",
+        chipLabelGu = "+ સભ્ય ઉમેરો",
+        chipLabelEn = "+ Add Member",
         promptGu = "નવો સભ્ય ઉમેરો",
         promptEn = "Add a new family member",
         tag = "agent_chip_add_member"
     ),
     AgentQuickStarter(
-        chipLabelGu = "🩸 બ્લડ ગ્રુપ શોધો",
-        chipLabelEn = "🩸 Find Blood Group",
+        chipLabelGu = "બ્લડ ગ્રુપ શોધો",
+        chipLabelEn = "Find Blood Group",
         promptGu = "O+ બ્લડ ગ્રુપ વાળા બધા સભ્યો બતાવો",
         promptEn = "Show all members with O+ blood group",
         tag = "agent_chip_blood"
     ),
     AgentQuickStarter(
-        chipLabelGu = "🌳 સંબંધ શોધો",
-        chipLabelEn = "🌳 Find Relation",
+        chipLabelGu = "સંબંધ શોધો",
+        chipLabelEn = "Find Relation",
         promptGu = "બે પરિવાર સભ્યો વચ્ચેનો સંબંધ શોધો",
         promptEn = "Find family relationship between two members",
         tag = "agent_chip_relation"
     ),
     AgentQuickStarter(
-        chipLabelGu = "🪪 ID કાર્ડ બનાવો",
-        chipLabelEn = "🪪 Make ID Card",
+        chipLabelGu = "ID કાર્ડ",
+        chipLabelEn = "ID Card",
         promptGu = "મારું બગલા પરિવાર ડિજિટલ ID કાર્ડ બનાવો",
         promptEn = "Generate Bagla Parivar Digital ID Card",
         tag = "agent_chip_id_card"
     ),
     AgentQuickStarter(
-        chipLabelGu = "📲 WhatsApp મેસેજ",
-        chipLabelEn = "📲 WhatsApp Msg",
+        chipLabelGu = "WhatsApp મેસેજ",
+        chipLabelEn = "WhatsApp Msg",
         promptGu = "બગલા પરિવારના સ્નેહ મિલન માટે આદરપૂર્વકનો ગુજરાતી WhatsApp આમંત્રણ મેસેજ લખો",
         promptEn = "Draft a respectful Gujarati WhatsApp invitation for Bagla Parivar Sneh Milan",
         tag = "agent_chip_whatsapp"
@@ -141,8 +151,8 @@ private val AGENT_QUICK_STARTERS = listOf(
 
 /**
  * Completely standalone "AI Agent" ("સ્માર્ટ પરિવાર સહાયક") screen for BAGLA PARIVAR.
- * Styled in Royal Heritage Organic Sage-Green (#1E4635), Warm Parchment (#F7F5EE),
- * and Antique Gold (#F8D988). Never shares state or UI with "Navin AI".
+ * Styled in the app's clean Notion-inspired Royal Sage-Green (#1E4635) and crisp white card aesthetic.
+ * Never shares state or UI with "Navin AI".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,7 +161,9 @@ fun AiAgentScreen(
     members: List<FamilyMember>,
     familyProfiles: List<FamilyProfile>,
     language: AppLanguage,
+    isAdmin: Boolean = false,
     onSaveMember: (FamilyMember, () -> Unit) -> Unit,
+    onBulkUpdateMembers: (List<String>, String, String, (Result<Int>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(0)) },
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
     onOpenMember: (String) -> Unit,
     onOpenDigitalIdCard: (String) -> Unit,
@@ -165,7 +177,14 @@ fun AiAgentScreen(
     val uiState by agentViewModel.uiState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val screenBg = if (isDark) Color(0xFF0F1813) else AgentParchment
+
+    val screenBg = if (isDark) Color(0xFF121614) else AgentParchment
+    val cardBg = if (isDark) AgentNotionCardDark else Color.White
+    val cardBorder = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val inputTextColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420)
+    val placeholderColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF6B7B74)
+    val inputContainerColor = if (isDark) Color(0xFF1A201D) else Color(0xFFF8FAF9)
+    val uiFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
 
     var inputText by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -197,7 +216,8 @@ fun AiAgentScreen(
                     rawInput = spoken,
                     members = members,
                     familyProfiles = familyProfiles,
-                    language = language
+                    language = language,
+                    isAdmin = isAdmin
                 )
             }
         }
@@ -231,22 +251,25 @@ fun AiAgentScreen(
             rawInput = clean,
             members = members,
             familyProfiles = familyProfiles,
-            language = language
+            language = language,
+            isAdmin = isAdmin
         )
     }
 
+    // Only apply Top & Horizontal insets on Scaffold so bottom IME + navigationBars are handled ONCE
+    // by the root Column below — eliminating the double-IME blank gap bug when the keyboard opens.
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = screenBg,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         topBar = {
             Column {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AgentSageDeep,
                         titleContentColor = Color.White,
-                        navigationIconContentColor = AgentAntiqueGold,
-                        actionIconContentColor = AgentAntiqueGold
+                        navigationIconContentColor = Color.White,
+                        actionIconContentColor = Color.White
                     ),
                     navigationIcon = {
                         IconButton(
@@ -266,15 +289,14 @@ fun AiAgentScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = AgentSageDark,
-                                border = BorderStroke(1.2.dp, AgentAntiqueGold.copy(alpha = 0.8f)),
+                                color = Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.SmartToy,
                                         contentDescription = "AI Agent",
-                                        tint = AgentAntiqueGold,
+                                        tint = Color.White,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -282,13 +304,15 @@ fun AiAgentScreen(
                             Column {
                                 Text(
                                     text = "AI Agent",
+                                    fontFamily = InterFontFamily,
                                     fontSize = 17.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = AgentAntiqueGold,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = if (isGu) "સ્માર્ટ પરિવાર સહાયક • Auto Actions" else "Smart Family Agent • Auto Actions",
+                                    text = if (isGu) "સ્માર્ટ પરિવાર સહાયક" else "Smart Family Assistant",
+                                    fontFamily = uiFont,
                                     fontSize = 11.5.sp,
                                     color = Color.White.copy(alpha = 0.88f),
                                     maxLines = 1,
@@ -311,7 +335,7 @@ fun AiAgentScreen(
                         }
                     }
                 )
-                HorizontalDivider(thickness = 1.5.dp, color = AgentAntiqueGold.copy(alpha = 0.65f))
+                HorizontalDivider(thickness = 1.dp, color = Color.Black.copy(alpha = 0.08f))
             }
         }
     ) { innerPadding ->
@@ -319,44 +343,47 @@ fun AiAgentScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
-            // 1. Quick-Action Starter Chips Bar
+            // 1. Sleek Notion-Style Quick-Action Pills
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isDark) Color(0xFF14211B) else Color(0xFFEFECE1))
+                    .background(if (isDark) Color(0xFF161B18) else Color(0xFFF2F5F3))
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AGENT_QUICK_STARTERS.forEach { starter ->
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (isDark) Color(0xFF1D3026) else Color.White,
-                        border = BorderStroke(1.dp, AgentGoldBorder.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(20.dp),
+                        color = cardBg,
+                        border = BorderStroke(1.dp, cardBorder),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable(enabled = !uiState.isThinking) {
                                 agentViewModel.sendCommand(
                                     rawInput = if (isGu) starter.promptGu else starter.promptEn,
                                     members = members,
                                     familyProfiles = familyProfiles,
-                                    language = language
+                                    language = language,
+                                    isAdmin = isAdmin
                                 )
                             }
                             .testTag(starter.tag)
                     ) {
                         Text(
                             text = if (isGu) starter.chipLabelGu else starter.chipLabelEn,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isDark) AgentAntiqueGold else AgentSageDeep,
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = inputTextColor,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
             }
+            HorizontalDivider(thickness = 1.dp, color = cardBorder)
 
             // 2. Missing API Key Notice (only if neither in-app key nor BuildConfig key is present)
             if (uiState.missingApiKey) {
@@ -384,7 +411,7 @@ fun AiAgentScreen(
                 }
             }
 
-            // 3. Conversation & Interactive Tool Cards Stream
+            // 3. Conversation & Interactive Tool Cards Stream (expands cleanly above the keyboard)
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -398,13 +425,15 @@ fun AiAgentScreen(
                         AgentWelcomeHeroCard(
                             isGu = isGu,
                             isDark = isDark,
+                            isAdmin = isAdmin,
                             memberCount = members.size,
                             onRunSample = { prompt ->
                                 agentViewModel.sendCommand(
                                     rawInput = prompt,
                                     members = members,
                                     familyProfiles = familyProfiles,
-                                    language = language
+                                    language = language,
+                                    isAdmin = isAdmin
                                 )
                             }
                         )
@@ -430,33 +459,47 @@ fun AiAgentScreen(
                         },
                         onCancelCreateEvent = { draftId ->
                             agentViewModel.cancelCreateEventDraft(draftId)
+                        },
+                        onConfirmBulkUpdate = { draft ->
+                            agentViewModel.confirmBulkUpdateDraft(
+                                draft = draft,
+                                isAdmin = isAdmin,
+                                onBulkUpdateMembers = onBulkUpdateMembers,
+                                language = language
+                            )
+                        },
+                        onCancelBulkUpdate = { draftId ->
+                            agentViewModel.cancelBulkUpdateDraft(draftId)
                         }
                     )
                 }
 
                 if (uiState.isThinking) {
                     item(key = "agent_thinking_indicator") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (isDark) Color(0xFF1A2A22) else Color.White)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = cardBg,
+                            border = BorderStroke(1.dp, cardBorder)
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.2.dp,
-                                color = AgentSageDeep
-                            )
-                            Text(
-                                text = uiState.activeStepLabel.ifBlank {
-                                    if (isGu) "AI Agent કાર્ય કરી રહ્યું છે..." else "AI Agent is working..."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isDark) AgentAntiqueGold else AgentSageDeep
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.2.dp,
+                                    color = AgentSageDeep
+                                )
+                                Text(
+                                    text = uiState.activeStepLabel.ifBlank {
+                                        if (isGu) "AI Agent કાર્ય કરી રહ્યું છે..." else "AI Agent is working..."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isDark) AgentSageTintDark else AgentSageDeep
+                                )
+                            }
                         }
                     }
                 }
@@ -489,84 +532,103 @@ fun AiAgentScreen(
                 }
             }
 
-            // 4. Bottom Command Bar with Gujarati Voice-to-Action Mic & Send Button
+            // 4. Bottom Message Input Bar — anchored cleanly directly above the soft keyboard
             Surface(
-                color = if (isDark) Color(0xFF13201A) else Color.White,
-                tonalElevation = 3.dp,
-                shadowElevation = 6.dp
+                color = cardBg,
+                shadowElevation = 2.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Gujarati Voice-to-Action Microphone Button
-                    Surface(
-                        shape = CircleShape,
-                        color = AgentSageDeep,
-                        border = BorderStroke(1.2.dp, AgentAntiqueGold.copy(alpha = 0.8f)),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(thickness = 1.dp, color = cardBorder)
+                    Row(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = !uiState.isThinking) { launchGujaratiVoiceCommand() }
-                            .testTag("ai_agent_voice_mic_btn")
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Mic,
-                                contentDescription = if (isGu) "ગુજરાતી વૉઇસ કમાન્ડ" else "Gujarati Voice Command",
-                                tint = AgentAntiqueGold,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        // Gujarati Voice-to-Action Microphone Button
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight,
+                            border = BorderStroke(1.dp, cardBorder),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = !uiState.isThinking) { launchGujaratiVoiceCommand() }
+                                .testTag("ai_agent_voice_mic_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = if (isGu) "ગુજરાતી વૉઇસ કમાન્ડ" else "Gujarati Voice Command",
+                                    tint = if (isDark) AgentSageTintDark else AgentSageDeep,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
-                    }
 
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = {
-                            Text(
-                                text = if (isGu) "બોલો અથવા લખો (દા.ત. થરાદના O+ સભ્યો)..." else "Ask AI Agent to search, add, or draft...",
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = false,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AgentSageDeep,
-                            unfocusedBorderColor = AgentGoldBorder.copy(alpha = 0.65f),
-                            focusedContainerColor = if (isDark) Color(0xFF1A2A22) else AgentParchment,
-                            unfocusedContainerColor = if (isDark) Color(0xFF1A2A22) else AgentParchment
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { submitCurrentPrompt() }),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("ai_agent_command_input")
-                    )
+                        OutlinedTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            textStyle = TextStyle(
+                                color = inputTextColor,
+                                fontFamily = uiFont,
+                                fontSize = 14.5.sp,
+                                lineHeight = 20.sp
+                            ),
+                            placeholder = {
+                                Text(
+                                    text = if (isGu) "બોલો અથવા લખો (દા.ત. થરાદના O+ સભ્યો)..." else "Ask AI Agent to search, add, or update...",
+                                    fontFamily = uiFont,
+                                    fontSize = 13.5.sp,
+                                    color = placeholderColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = false,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(22.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = inputTextColor,
+                                unfocusedTextColor = inputTextColor,
+                                cursorColor = AgentSageDeep,
+                                focusedBorderColor = AgentSageDeep,
+                                unfocusedBorderColor = cardBorder,
+                                focusedContainerColor = inputContainerColor,
+                                unfocusedContainerColor = inputContainerColor,
+                                focusedPlaceholderColor = placeholderColor,
+                                unfocusedPlaceholderColor = placeholderColor
+                            ),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitCurrentPrompt() }),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 46.dp)
+                                .testTag("ai_agent_command_input")
+                        )
 
-                    Surface(
-                        shape = CircleShape,
-                        color = if (inputText.isNotBlank() && !uiState.isThinking) AgentSageDeep else AgentSageDeep.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(enabled = inputText.isNotBlank() && !uiState.isThinking) { submitCurrentPrompt() }
-                            .testTag("ai_agent_send_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (isGu) "મોકલો" else "Send",
-                                tint = AgentAntiqueGold,
-                                modifier = Modifier.size(21.dp)
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (inputText.isNotBlank() && !uiState.isThinking) {
+                                AgentSageDeep
+                            } else {
+                                AgentSageDeep.copy(alpha = 0.35f)
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = inputText.isNotBlank() && !uiState.isThinking) { submitCurrentPrompt() }
+                                .testTag("ai_agent_send_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = if (isGu) "મોકલો" else "Send",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -579,86 +641,116 @@ fun AiAgentScreen(
 private fun AgentWelcomeHeroCard(
     isGu: Boolean,
     isDark: Boolean,
+    isAdmin: Boolean,
     memberCount: Int,
     onRunSample: (String) -> Unit
 ) {
+    val cardBg = if (isDark) AgentNotionCardDark else Color.White
+    val borderColor = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val textPrimary = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420)
+    val textMuted = if (isDark) Color(0xFFA7B5AE) else Color(0xFF56665F)
+    val sampleBg = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight
+    val uiFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.2.dp, AgentGoldBorder.copy(alpha = 0.8f)),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, borderColor),
+        colors = CardDefaults.cardColors(containerColor = cardBg)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(AgentSageDeep, AgentSageDark)))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Surface(
                     shape = CircleShape,
-                    color = AgentAntiqueGold.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, AgentAntiqueGold),
+                    color = AgentSageDeep,
                     modifier = Modifier.size(42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.SmartToy, contentDescription = null, tint = AgentAntiqueGold, modifier = Modifier.size(24.dp))
+                        Icon(
+                            imageVector = Icons.Filled.SmartToy,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = if (isGu) "જય શ્રી કૃષ્ણ! હું છું AI Agent" else "Jai Shri Krishna! Meet AI Agent",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = AgentAntiqueGold
+                        fontFamily = uiFont,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textPrimary
                     )
                     Text(
-                        text = if (isGu) "બગલા પરિવારના $memberCount સભ્યો સાથે સીધા Auto Actions" else "Live Auto Actions across $memberCount Bagla Parivar members",
+                        text = if (isGu) {
+                            "બગલા પરિવારના $memberCount સભ્યો સાથે સ્માર્ટ સહાયક"
+                        } else {
+                            "Smart assistant across $memberCount Bagla Parivar members"
+                        },
+                        fontFamily = uiFont,
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.88f)
+                        color = textMuted
                     )
                 }
             }
 
             Text(
                 text = if (isGu) {
-                    "તમે ગુજરાતીમાં બોલીને કે લખીને સભ્યો શોધી શકો, સંબંધ જાણી શકો, નવા સભ્ય કે પ્રસંગ સેવ કરી શકો, ડિજિટલ ID કાર્ડ બનાવી શકો અને WhatsApp આમંત્રણ તૈયાર કરી શકો."
+                    "ગુજરાતીમાં બોલીને કે લખીને સભ્યો શોધો, સંબંધ જાણો, નવા સભ્ય કે પ્રસંગ સેવ કરો, ડિજિટલ ID કાર્ડ બનાવો અને WhatsApp આમંત્રણ તૈયાર કરો."
                 } else {
-                    "Speak in Gujarati or type to search members, check exact relationships, save new members or events with confirmation, generate Digital ID cards, and draft WhatsApp messages."
+                    "Speak in Gujarati or type to search members, check relationships, save new members or events, generate Digital ID cards, and draft WhatsApp messages."
                 },
+                fontFamily = uiFont,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
-                color = Color.White.copy(alpha = 0.94f)
+                color = textMuted
             )
 
-            val examples = if (isGu) {
-                listOf(
-                    "થરાદના O+ બ્લડ ગ્રુપ વાળા સભ્યો બતાવો",
-                    "લગ્ન પ્રસંગ માટે ગુજરાતી WhatsApp આમંત્રણ લખો"
-                )
-            } else {
-                listOf(
-                    "Show members with O+ blood group",
-                    "Draft a respectful Gujarati wedding invitation for WhatsApp"
-                )
+            val examples = remember(isGu, isAdmin) {
+                if (isGu) {
+                    buildList {
+                        add("થરાદના O+ બ્લડ ગ્રુપ વાળા સભ્યો બતાવો")
+                        add("લગ્ન પ્રસંગ માટે ગુજરાતી WhatsApp આમંત્રણ લખો")
+                        if (isAdmin) {
+                            add("ખાલી ગામ વાળા સભ્યોમાં ગામ 'રાણેસરી' ઉમેરો")
+                        }
+                    }
+                } else {
+                    buildList {
+                        add("Show members with O+ blood group")
+                        add("Draft a respectful Gujarati wedding invitation for WhatsApp")
+                        if (isAdmin) {
+                            add("Update empty village to 'Ranesari' for all members")
+                        }
+                    }
+                }
             }
             examples.forEach { sample ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.12f),
-                    border = BorderStroke(0.8.dp, AgentAntiqueGold.copy(alpha = 0.45f)),
+                    color = sampleBg,
+                    border = BorderStroke(1.dp, borderColor),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onRunSample(sample) }
                 ) {
                     Text(
-                        text = "✨ \"$sample\"",
+                        text = "\"$sample\"",
+                        fontFamily = uiFont,
                         fontSize = 12.5.sp,
-                        color = AgentAntiqueGold,
+                        color = if (isDark) AgentSageTintDark else AgentSageDeep,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -674,11 +766,17 @@ private fun AgentMessageBubbleWithCards(
     onOpenMember: (String) -> Unit,
     onOpenDigitalIdCard: (String) -> Unit,
     onHighlightPathInTree: (Set<String>, String) -> Unit,
-    onConfirmAddMember: (com.example.ai.AgentCardPayload.PrepareAddMemberCard) -> Unit,
+    onConfirmAddMember: (AgentCardPayload.PrepareAddMemberCard) -> Unit,
     onCancelAddMember: (String) -> Unit,
-    onConfirmCreateEvent: (com.example.ai.AgentCardPayload.CreateEventCard) -> Unit,
-    onCancelCreateEvent: (String) -> Unit
+    onConfirmCreateEvent: (AgentCardPayload.CreateEventCard) -> Unit,
+    onCancelCreateEvent: (String) -> Unit,
+    onConfirmBulkUpdate: (AgentCardPayload.BulkUpdateMembersCard) -> Unit,
+    onCancelBulkUpdate: (String) -> Unit
 ) {
+    val cardBorder = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val replyBg = if (isDark) AgentNotionCardDark else Color.White
+    val replyInk = if (isDark) Color(0xFFF1F5F3) else Color(0xFF1A2420)
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.isUser) Alignment.End else Alignment.Start,
@@ -686,13 +784,13 @@ private fun AgentMessageBubbleWithCards(
     ) {
         Surface(
             shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (message.isUser) 18.dp else 4.dp,
-                bottomEnd = if (message.isUser) 4.dp else 18.dp
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (message.isUser) 16.dp else 4.dp,
+                bottomEnd = if (message.isUser) 4.dp else 16.dp
             ),
-            color = if (message.isUser) AgentSageDeep else (if (isDark) Color(0xFF1A2A22) else Color.White),
-            border = if (message.isUser) null else BorderStroke(1.dp, AgentGoldBorder.copy(alpha = 0.45f)),
+            color = if (message.isUser) AgentSageDeep else replyBg,
+            border = if (message.isUser) null else BorderStroke(1.dp, cardBorder),
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -700,7 +798,7 @@ private fun AgentMessageBubbleWithCards(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
                     lineHeight = 21.sp,
-                    color = if (message.isUser) Color.White else MaterialTheme.colorScheme.onSurface
+                    color = if (message.isUser) Color.White else replyInk
                 )
             }
         }
@@ -716,7 +814,9 @@ private fun AgentMessageBubbleWithCards(
                 onConfirmAddMember = onConfirmAddMember,
                 onCancelAddMember = onCancelAddMember,
                 onConfirmCreateEvent = onConfirmCreateEvent,
-                onCancelCreateEvent = onCancelCreateEvent
+                onCancelCreateEvent = onCancelCreateEvent,
+                onConfirmBulkUpdate = onConfirmBulkUpdate,
+                onCancelBulkUpdate = onCancelBulkUpdate
             )
         }
     }
