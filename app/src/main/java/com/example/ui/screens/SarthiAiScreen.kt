@@ -440,6 +440,26 @@ fun SarthiAiScreen(
         launchVoiceInput(bcp47)
     })
 
+    val latestSendAudioFallback by rememberUpdatedState<(ByteArray, String, String) -> Unit>({ bytes, mime, bcp47 ->
+        livePartialTranscript = ""
+        voiceNotice = null
+        stopSpeaking()
+        aiViewModel.transcribeAndSendVoiceAudio(
+            audioBytes = bytes,
+            mimeType = mime,
+            bcp47Locale = bcp47,
+            members = members,
+            events = events,
+            language = language,
+            familyProfiles = familyProfiles,
+            businesses = businesses,
+            communityRecords = communityRecords,
+            onErrorNotice = { notice ->
+                voiceNotice = notice
+            }
+        )
+    })
+
     val voiceBridge = remember(context) {
         NavinVoiceConversationBridge(
             context = context,
@@ -449,6 +469,8 @@ fun SarthiAiScreen(
                 }
 
                 override fun onTtsStart(utteranceId: String) {
+                    liveVoiceListening = false
+                    livePartialTranscript = ""
                     speakingMsgId = utteranceId
                 }
 
@@ -483,30 +505,35 @@ fun SarthiAiScreen(
                     latestSendQuery(text)
                 }
 
+                override fun onAudioRecorded(audioBytes: ByteArray, mimeType: String, bcp47Locale: String) {
+                    livePartialTranscript = ""
+                    latestSendAudioFallback(audioBytes, mimeType, bcp47Locale)
+                }
+
                 override fun onRecognitionError(errorCode: Int, recoverable: Boolean) {
                     livePartialTranscript = ""
                     if (!latestLiveVoiceActive) return
                     voiceNotice = when {
                         recoverable -> if (latestIsGu) {
-                            "અવાજ સંભળાયો નહીં — ફરી બોલવા 'હવે બોલો' ટૅપ કરો."
+                            "અવાજ સંભળાયો નહીં — ફરી બોલવા '🎙️ હવે બોલો' ટૅપ કરો."
                         } else {
-                            "Didn't catch that — tap 'Speak Now' to speak again."
+                            "Didn't catch that — tap '🎙️ Speak Now' to speak again."
                         }
                         errorCode == SpeechRecognizer.ERROR_NETWORK ||
                             errorCode == SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> if (latestIsGu) {
-                            "વૉઇસ માટે ઇન્ટરનેટ જરૂરી છે — કનેક્શન તપાસી 'હવે બોલો' ટૅપ કરો."
+                            "વૉઇસ માટે ઇન્ટરનેટ જરૂરી છે — કનેક્શન તપાસી '🎙️ હવે બોલો' ટૅપ કરો."
                         } else {
-                            "Internet connection needed for voice recognition — tap 'Speak Now' to retry."
+                            "Internet connection needed for voice recognition — tap '🎙️ Speak Now' to retry."
                         }
                         errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> if (latestIsGu) {
-                            "માઈકની પરવાનગી જરૂરી છે — 'હવે બોલો' ટૅપ કરીને પરવાનગી આપો."
+                            "માઈકની પરવાનગી જરૂરી છે — '🎙️ હવે બોલો' ટૅપ કરીને પરવાનગી આપો."
                         } else {
-                            "Microphone permission required — tap 'Speak Now' to allow."
+                            "Microphone permission required — tap '🎙️ Speak Now' to allow."
                         }
                         else -> if (latestIsGu) {
-                            "વૉઇસ સેવા વ્યસ્ત છે — ફરી બોલવા 'હવે બોલો' ટૅપ કરો."
+                            "ફરી બોલવા માટે '🎙️ હવે બોલો' ટૅપ કરો."
                         } else {
-                            "Voice recognizer busy — tap 'Speak Now' to try again."
+                            "Tap '🎙️ Speak Now' to try again."
                         }
                     }
                 }
@@ -528,11 +555,19 @@ fun SarthiAiScreen(
         }
     }
 
+    fun stopContinuousListening() {
+        liveVoiceListening = false
+        livePartialTranscript = ""
+        voiceBridge.stopListening()
+    }
+
     fun speakMessage(msg: AiChatMessage) {
         if (!voiceBridge.isTtsReady()) {
             voiceNotice = if (isGu) "વોઇસ સ્પીકર તૈયાર નથી." else "Text-to-Speech engine not ready."
             return
         }
+        // Immediately pause/cancel the microphone while Navin AI speaks its reply
+        stopContinuousListening()
         val bcp47 = when {
             liveVoiceActive -> liveVoiceLang.bcp47
             isGu -> "gu-IN"
@@ -548,14 +583,8 @@ fun SarthiAiScreen(
         }
     }
 
-    fun stopContinuousListening() {
-        liveVoiceListening = false
-        livePartialTranscript = ""
-        voiceBridge.stopListening()
-    }
-
     fun startContinuousListening() {
-        if (!liveVoiceActive || uiState.busy) return
+        if (!liveVoiceActive || uiState.busy || speakingMsgId != null) return
         val hasAudioPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
@@ -564,6 +593,12 @@ fun SarthiAiScreen(
             launchVoiceInput(liveVoiceLang.bcp47)
             return
         }
+        // If audio-to-Gemini fallback recording is currently running, tapping stops & submits audio
+        if (voiceBridge.isRecordingAudioFallback()) {
+            voiceBridge.finishAudioFallbackAndSubmit()
+            return
+        }
+        if (liveVoiceListening) return
         stopSpeaking()
         livePartialTranscript = ""
         voiceNotice = null
@@ -590,6 +625,10 @@ fun SarthiAiScreen(
 
     fun requestListenNowWithPermission() {
         if (uiState.busy) return
+        if (voiceBridge.isRecordingAudioFallback()) {
+            voiceBridge.finishAudioFallbackAndSubmit()
+            return
+        }
         val hasPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
@@ -605,6 +644,7 @@ fun SarthiAiScreen(
     fun toggleLiveVoiceMode() {
         if (liveVoiceActive) {
             liveVoiceActive = false
+            pendingAutoListenAfterTts = false
             stopContinuousListening()
             stopSpeaking()
             voiceNotice = null
@@ -632,19 +672,19 @@ fun SarthiAiScreen(
             if (!liveVoiceMuted && ttsReady) {
                 speakMessage(latestAi)
             } else if (liveVoiceMuted) {
-                delay(450L)
-                if (liveVoiceActive && !uiState.busy) {
+                delay(400L)
+                if (liveVoiceActive && !uiState.busy && speakingMsgId == null) {
                     startContinuousListening()
                 }
             }
         }
     }
 
-    // Automatically resume listening after TTS finishes speaking in hands-free Live Voice loop
+    // Automatically resume listening 400ms after TTS UtteranceProgressListener.onDone() finishes
     LaunchedEffect(pendingAutoListenAfterTts, liveVoiceActive, uiState.busy) {
         if (pendingAutoListenAfterTts && liveVoiceActive && !uiState.busy) {
             pendingAutoListenAfterTts = false
-            delay(500L)
+            delay(400L)
             if (liveVoiceActive && !uiState.busy && speakingMsgId == null) {
                 startContinuousListening()
             }

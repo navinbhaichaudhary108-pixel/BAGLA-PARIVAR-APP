@@ -109,10 +109,10 @@ fun NavinLiveVoicePanel(
     val softSageAccent = Color(0xFFE8F0EC)
     val mintHighlight = Color(0xFF86C5A7)
     val statusText = when (stage) {
-        LiveVoiceStage.LISTENING -> if (isGu) "🎙️ સાંભળી રહ્યા છીએ... નિરાંતે બોલો" else "🎙️ Listening... Speak naturally"
-        LiveVoiceStage.THINKING -> if (isGu) "✨ Navin AI જવાબ તૈયાર કરી રહ્યા છે..." else "✨ Navin AI is thinking..."
-        LiveVoiceStage.SPEAKING -> if (isGu) "🔊 Navin AI બોલી રહ્યા છે..." else "🔊 Navin AI is speaking..."
-        LiveVoiceStage.READY -> if (isGu) "🎙️ લાઈવ વાતચીત ચાલુ છે — બોલવા માટે ટૅપ કરો" else "🎙️ Live Voice active — Tap to speak"
+        LiveVoiceStage.LISTENING -> if (isGu) "🔴 સાંભળી રહ્યું છે... બોલો" else "🔴 Listening... Speak now"
+        LiveVoiceStage.THINKING -> if (isGu) "⏳ જવાબ તૈયાર થાય છે..." else "⏳ Preparing reply..."
+        LiveVoiceStage.SPEAKING -> if (isGu) "🔊 Navin AI બોલી રહ્યું છે..." else "🔊 Navin AI is speaking..."
+        LiveVoiceStage.READY -> if (isGu) "🎙️ લાઈવ વાતચીત ચાલુ છે — બોલવા ટૅપ કરો" else "🎙️ Live Voice active — Tap to speak"
     }
 
     Surface(
@@ -301,63 +301,49 @@ fun NavinLiveVoicePanel(
                     )
                 }
 
-                if (stage == LiveVoiceStage.SPEAKING) {
-                    FilledTonalButton(
-                        onClick = onStopSpeaking,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color(0xFFDC2626),
-                            contentColor = Color.White
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .testTag("navin_live_voice_stop_speak")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Stop,
-                            contentDescription = "Stop Speaking",
-                            modifier = Modifier.size(18.dp)
+                FilledTonalButton(
+                    onClick = {
+                        if (stage == LiveVoiceStage.SPEAKING) {
+                            onStopSpeaking()
+                        } else {
+                            onTapListenNow()
+                        }
+                    },
+                    enabled = stage != LiveVoiceStage.THINKING,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = when (stage) {
+                            LiveVoiceStage.LISTENING -> Color(0xFFFEF2F2)
+                            LiveVoiceStage.SPEAKING -> Color(0xFFD8EDE2)
+                            else -> softSageAccent
+                        },
+                        contentColor = when (stage) {
+                            LiveVoiceStage.LISTENING -> Color(0xFFB91C1C)
+                            else -> Color(0xFF1E4635)
+                        },
+                        disabledContainerColor = Color.White.copy(alpha = 0.22f),
+                        disabledContentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .testTag(
+                            if (stage == LiveVoiceStage.SPEAKING) "navin_live_voice_stop_speak"
+                            else "navin_live_voice_listen_now"
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isGu) "બોલવાનું રોકો" else "Stop Speaking",
-                            style = TextStyle(fontFamily = uiFont, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 1
-                        )
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onTapListenNow,
-                        enabled = stage != LiveVoiceStage.THINKING,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = softSageAccent,
-                            contentColor = Color(0xFF1E4635)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .testTag("navin_live_voice_listen_now")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Mic,
-                            contentDescription = "Speak Now",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = when (stage) {
-                                LiveVoiceStage.LISTENING -> if (isGu) "સાંભળી રહ્યા છીએ..." else "Listening..."
-                                LiveVoiceStage.THINKING -> if (isGu) "જવાબ આવે છે..." else "Thinking..."
-                                else -> if (isGu) "હવે બોલો" else "Speak Now"
-                            },
-                            style = TextStyle(fontFamily = uiFont, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 1
-                        )
-                    }
+                ) {
+                    Text(
+                        text = when (stage) {
+                            LiveVoiceStage.LISTENING -> if (isGu) "🔴 સાંભળી રહ્યું છે... બોલો" else "🔴 Listening... Speak"
+                            LiveVoiceStage.THINKING -> if (isGu) "⏳ જવાબ તૈયાર થાય છે..." else "⏳ Preparing reply..."
+                            LiveVoiceStage.SPEAKING -> if (isGu) "🔊 Navin AI બોલી રહ્યું છે..." else "🔊 Navin AI is speaking..."
+                            LiveVoiceStage.READY -> if (isGu) "🎙️ હવે બોલો" else "🎙️ Speak Now"
+                        },
+                        style = TextStyle(fontFamily = uiFont, fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -45,9 +45,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BrightGold
-import com.example.ui.theme.DeepMaroon
-import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 
 internal data class CreatorFaqItem(
     val id: String,
@@ -96,7 +95,7 @@ internal val CREATOR_FAQ_ITEMS = listOf(
 )
 
 /**
- * Compact Cream-and-Gold Privacy Assurance Strip for the App Creator Trust Hub.
+ * Compact Royal Sage-Green Privacy Assurance Strip for the App Creator Trust Hub.
  */
 @Composable
 internal fun CreatorPrivacyAssuranceStrip(
@@ -104,10 +103,10 @@ internal fun CreatorPrivacyAssuranceStrip(
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val stripBg = if (isDark) Color(0xFF281C18) else Color(0xFFFFFBF2)
-    val stripTextColor = if (isDark) Color(0xFFF8E7C1) else Color(0xFF4A0E17)
-    val goldAccent = Color(0xFFC59B27)
-    val royalMaroon = Color(0xFF4A0E17)
+    val accentSage = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val stripBg = if (isDark) Color(0xFF1C2923) else Color(0xFFE8F0EC)
+    val stripBorder = if (isDark) Color(0xFF334B40) else RoyalSageGreen.copy(alpha = 0.28f)
+    val stripTextColor = if (isDark) Color(0xFFE2F2EA) else RoyalSageGreen
 
     Surface(
         modifier = modifier
@@ -115,7 +114,7 @@ internal fun CreatorPrivacyAssuranceStrip(
             .testTag("creator_privacy_seal_strip"),
         shape = RoundedCornerShape(16.dp),
         color = stripBg,
-        border = BorderStroke(1.2.dp, goldAccent.copy(alpha = 0.78f))
+        border = BorderStroke(1.dp, stripBorder)
     ) {
         Row(
             modifier = Modifier
@@ -126,14 +125,14 @@ internal fun CreatorPrivacyAssuranceStrip(
         ) {
             Surface(
                 shape = CircleShape,
-                color = goldAccent.copy(alpha = 0.22f),
+                color = accentSage.copy(alpha = if (isDark) 0.22f else 0.14f),
                 modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.Lock,
                         contentDescription = if (isGu) "સુરક્ષિત ડેટા" else "Secure Family Data",
-                        tint = if (isDark) BrightGold else royalMaroon,
+                        tint = accentSage,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -157,7 +156,7 @@ internal fun CreatorPrivacyAssuranceStrip(
 }
 
 /**
- * Collapsible "❓ વારંવાર પૂછાતા પ્રશ્નો (FAQ)" Accordion Card.
+ * Collapsible "❓ વારંવાર પૂછાતા પ્રશ્નો (FAQ)" Accordion Card styled in crisp White & Royal Sage-Green.
  */
 @Composable
 internal fun CreatorFaqAccordionCard(
@@ -167,17 +166,19 @@ internal fun CreatorFaqAccordionCard(
     var sectionExpanded by remember { mutableStateOf(false) }
     var expandedQuestionId by remember { mutableStateOf<String?>(null) }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val goldAccent = Color(0xFFC59B27)
-    val royalMaroon = Color(0xFF4A0E17)
-    val warmCreamBg = if (isDark) MaterialTheme.colorScheme.surface else Color(0xFFFFFBF2)
+    val accentSage = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val cardBg = if (isDark) Color(0xFF1F2421) else Color.White
+    val borderColor = if (isDark) Color(0xFF33443B) else Color(0xFFE2E8E4)
+    val badgeBg = if (isDark) Color(0xFF26352E) else Color(0xFFE8F0EC)
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("creator_faq_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = warmCreamBg),
-        border = BorderStroke(1.2.dp, goldAccent.copy(alpha = 0.62f))
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, borderColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 1.dp else 1.5.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -191,14 +192,14 @@ internal fun CreatorFaqAccordionCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = royalMaroon.copy(alpha = if (isDark) 0.42f else 0.10f),
+                    color = badgeBg,
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.HelpOutline,
                             contentDescription = null,
-                            tint = if (isDark) BrightGold else royalMaroon,
+                            tint = accentSage,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -208,7 +209,7 @@ internal fun CreatorFaqAccordionCard(
                         text = if (isGu) "❓ વારંવાર પૂછાતા પ્રશ્નો (FAQ)" else "❓ Frequently Asked Questions (FAQ)",
                         style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) BrightGold else royalMaroon
+                        color = accentSage
                     )
                     Text(
                         text = if (isGu) {
@@ -223,7 +224,7 @@ internal fun CreatorFaqAccordionCard(
                 Icon(
                     imageVector = if (sectionExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     contentDescription = if (sectionExpanded) "Collapse FAQ" else "Expand FAQ",
-                    tint = if (isDark) BrightGold else royalMaroon
+                    tint = accentSage
                 )
             }
 
@@ -238,20 +239,21 @@ internal fun CreatorFaqAccordionCard(
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HorizontalDivider(color = goldAccent.copy(alpha = 0.30f))
+                    HorizontalDivider(color = borderColor)
                     CREATOR_FAQ_ITEMS.forEach { item ->
                         val itemOpen = expandedQuestionId == item.id
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (isDark) {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (itemOpen) 0.72f else 0.42f)
+                                Color(0xFF252D28)
+                            } else if (itemOpen) {
+                                Color(0xFFF3F8F5)
                             } else {
                                 Color.White
                             },
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = if (itemOpen) goldAccent.copy(alpha = 0.85f)
-                                else goldAccent.copy(alpha = 0.40f)
+                                color = if (itemOpen) accentSage.copy(alpha = 0.65f) else borderColor
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -274,13 +276,13 @@ internal fun CreatorFaqAccordionCard(
                                         text = if (isGu) item.questionGu else item.questionEn,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isDark) MaterialTheme.colorScheme.onSurface else royalMaroon,
+                                        color = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420),
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
                                         imageVector = if (itemOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                                         contentDescription = null,
-                                        tint = if (isDark) BrightGold else royalMaroon,
+                                        tint = accentSage,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -301,7 +303,7 @@ internal fun CreatorFaqAccordionCard(
 }
 
 /**
- * Bottom "📲 બગલા પરિવાર એપ શેર કરો" Royal Maroon-and-Gold Share CTA button.
+ * Bottom "📲 બગલા પરિવાર એપ શેર કરો" unified Royal Sage-Green (#1E4635) Share CTA button.
  */
 @Composable
 internal fun CreatorShareAppButton(
@@ -315,17 +317,16 @@ internal fun CreatorShareAppButton(
             .fillMaxWidth()
             .height(54.dp)
             .testTag("creator_share_app_button"),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.5.dp, Color(0xFFC59B27)),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF4A0E17),
+            containerColor = RoyalSageGreen,
             contentColor = Color.White
         )
     ) {
         Icon(
             imageVector = Icons.Filled.Share,
             contentDescription = null,
-            tint = BrightGold,
+            tint = Color.White,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(10.dp))

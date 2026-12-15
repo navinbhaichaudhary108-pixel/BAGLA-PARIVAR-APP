@@ -1,0 +1,850 @@
+package com.example.ui.screens
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextSnippet
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.example.data.CommunityRecord
+import com.example.domain.ContactAndExportHelpers
+import com.example.ui.theme.RoyalSageGreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URL
+
+internal object DadaMemorialCardExporter {
+
+    private fun renderMemorialCardBitmap(
+        context: Context,
+        name: String,
+        subtitle: String,
+        dateAndVillage: String,
+        biography: String,
+        photoUri: String
+    ): Bitmap {
+        val width = 1080
+        val height = 1440
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Soft warm alabaster canvas background
+        canvas.drawColor(android.graphics.Color.parseColor("#F5F7F6"))
+
+        // Main crisp white card with subtle rounded frame and golden inner hairline
+        val cardRect = RectF(56f, 56f, width - 56f, height - 56f)
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            setShadowLayer(24f, 0f, 8f, android.graphics.Color.argb(30, 30, 70, 53))
+        }
+        canvas.drawRoundRect(cardRect, 44f, 44f, cardPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = android.graphics.Color.parseColor("#DCE5E0")
+        }
+        canvas.drawRoundRect(cardRect, 44f, 44f, borderPaint)
+
+        val goldInnerRect = RectF(84f, 84f, width - 84f, height - 84f)
+        val goldInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            color = android.graphics.Color.argb(145, 197, 160, 89)
+        }
+        canvas.drawRoundRect(goldInnerRect, 30f, 30f, goldInnerPaint)
+
+        // Top dark-green pill badge
+        val pillWidth = 560f
+        val pillHeight = 68f
+        val pillLeft = (width - pillWidth) / 2f
+        val pillTop = 136f
+        val pillRect = RectF(pillLeft, pillTop, pillLeft + pillWidth, pillTop + pillHeight)
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1E4635")
+        }
+        canvas.drawRoundRect(pillRect, 34f, 34f, pillPaint)
+
+        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 31f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ", width / 2f, pillTop + 45f, pillTextPaint)
+
+        // Subtle golden floral halo around circular portrait
+        val cx = width / 2f
+        val cy = 408f
+        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(38, 197, 160, 89)
+        }
+        canvas.drawCircle(cx, cy, 174f, haloPaint)
+
+        val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(90, 197, 160, 89)
+        }
+        for (i in 0 until 12) {
+            val angle = Math.toRadians(i * 30.0)
+            val px = cx + (158f * Math.cos(angle)).toFloat()
+            val py = cy + (158f * Math.sin(angle)).toFloat()
+            canvas.drawCircle(px, py, 12f, petalPaint)
+        }
+
+        // Circular portrait with thin gold border
+        val radius = 140f
+        val photoBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#E8F0EC")
+        }
+        canvas.drawCircle(cx, cy, radius, photoBgPaint)
+
+        val decodedPhoto = loadBitmapSafely(context, photoUri)
+        if (decodedPhoto != null) {
+            canvas.save()
+            val clipPath = Path().apply { addCircle(cx, cy, radius - 4f, Path.Direction.CW) }
+            canvas.clipPath(clipPath)
+            val srcSize = minOf(decodedPhoto.width, decodedPhoto.height)
+            val srcLeft = (decodedPhoto.width - srcSize) / 2
+            val srcTop = (decodedPhoto.height - srcSize) / 2
+            val srcRect = Rect(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize)
+            val dstRect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+            canvas.drawBitmap(decodedPhoto, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+            decodedPhoto.recycle()
+        } else {
+            val fallbackTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.parseColor("#1E4635")
+                textSize = 96f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("🙏", cx, cy + 32f, fallbackTextPaint)
+        }
+
+        val goldRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            color = android.graphics.Color.parseColor("#C5A059")
+        }
+        canvas.drawCircle(cx, cy, radius, goldRingPaint)
+
+        // Grandfather's Name
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1A2420")
+            textSize = 54f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(name, cx, 646f, namePaint)
+
+        // Subtitle
+        val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#55625B")
+            textSize = 33f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(subtitle, cx, 704f, subtitlePaint)
+
+        // Combined Date & Village Pill
+        val datePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#E8F0EC")
+        }
+        val dateTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1E4635")
+            textSize = 30f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val datePillWidth = (dateTextPaint.measureText(dateAndVillage) + 88f).coerceAtMost(840f)
+        val datePillRect = RectF(cx - datePillWidth / 2f, 742f, cx + datePillWidth / 2f, 808f)
+        canvas.drawRoundRect(datePillRect, 33f, 33f, datePillPaint)
+        canvas.drawText(dateAndVillage, cx, 786f, dateTextPaint)
+
+        // Thin golden divider
+        val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(140, 197, 160, 89)
+            strokeWidth = 2.5f
+        }
+        canvas.drawLine(240f, 862f, width - 240f, 862f, divPaint)
+
+        // Tribute Paragraph (multiline centered)
+        val bioTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#2A3530")
+            textSize = 34f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val bioWidth = width - 240
+        val bioLayout = StaticLayout.Builder
+            .obtain(biography, 0, biography.length, bioTextPaint, bioWidth)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(14f, 1.0f)
+            .setMaxLines(7)
+            .build()
+        canvas.save()
+        canvas.translate(120f, 908f)
+        bioLayout.draw(canvas)
+        canvas.restore()
+
+        // Footer seal
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#1E4635")
+            textSize = 28f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("બગલા પરિવાર • દાદાની સ્મૃતિ", cx, height - 134f, footerPaint)
+
+        return bitmap
+    }
+
+    private fun loadBitmapSafely(context: Context, uriString: String): Bitmap? {
+        return ContactAndExportHelpers.decodeSafeImageBitmap(
+            context = context,
+            rawUri = uriString,
+            allowRemoteHttps = true
+        )
+    }
+
+    suspend fun saveToGallery(
+        context: Context,
+        name: String,
+        subtitle: String,
+        dateAndVillage: String,
+        biography: String,
+        photoUri: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri)
+            val fileName = "BaglaParivar_Dada_Memorial_${System.currentTimeMillis()}.png"
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/BAGLA_PARIVAR")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not create MediaStore entry")
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    } ?: error("Could not open output stream")
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    context.contentResolver.update(uri, values, null, null)
+                } else {
+                    val dir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                        "BAGLA_PARIVAR"
+                    )
+                    if (!dir.exists()) dir.mkdirs()
+                    val file = File(dir, fileName)
+                    FileOutputStream(file).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
+                }
+                fileName
+            } finally {
+                bmp.recycle()
+            }
+        }
+    }
+
+    suspend fun shareMemorialImage(
+        context: Context,
+        name: String,
+        subtitle: String,
+        dateAndVillage: String,
+        biography: String,
+        photoUri: String,
+        caption: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri)
+            val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
+            val outFile = File(cacheDir, "dada_memorial_ecard.png")
+            try {
+                FileOutputStream(outFile).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                }
+            } finally {
+                bmp.recycle()
+            }
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, contentUri)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            withContext(Dispatchers.Main) {
+                context.startActivity(Intent.createChooser(intent, name))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DadaMemorialShareDialog(
+    isGu: Boolean,
+    isBusy: Boolean,
+    onShareCardImage: () -> Unit,
+    onDownloadCardImage: () -> Unit,
+    onShareTextOnly: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isGu) "શ્રદ્ધાંજલિ ઈ-કાર્ડ શેર / ડાઉનલોડ" else "Share / Download E-Card",
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isGu) {
+                        "દાદાનું સુંદર શ્રદ્ધાંજલિ ઈ-કાર્ડ ફોટો સ્વરૂપે WhatsApp પર શેર કરો અથવા ગેલેરીમાં સેવ કરો."
+                    } else {
+                        "Share Dada's memorial e-card as an image or save it directly to your gallery."
+                    },
+                    fontSize = 13.5.sp,
+                    color = Color(0xFF4D5D56)
+                )
+                Button(
+                    onClick = onShareCardImage,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isGu) "ઈ-કાર્ડ ફોટો શેર કરો" else "Share E-Card Image", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onDownloadCardImage,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, RoyalSageGreen),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalSageGreen),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isGu) "ગેલેરીમાં ડાઉનલોડ કરો" else "Download to Gallery", fontWeight = FontWeight.SemiBold)
+                }
+                Surface(
+                    onClick = onShareTextOnly,
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF3F6F4),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Filled.TextSnippet, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isGu) "માત્ર લખાણ શેર કરો" else "Share Tribute Text Only",
+                            color = RoyalSageGreen,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "બંધ કરો" else "Close")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun EditDadaMemorialProfileDialog(
+    initial: CommunityRecord?,
+    defaultName: String,
+    defaultDate: String,
+    defaultSubtitle: String,
+    defaultVillage: String,
+    defaultBio: String,
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (CommunityRecord) -> Unit
+) {
+    val context = LocalContext.current
+    var guName by remember(initial?.id) {
+        mutableStateOf(
+            initial?.gujaratiTitle
+                ?.takeIf { it.isNotBlank() && it != "પૂજ્ય સ્વ. દાદાશ્રી" }
+                ?: defaultName
+        )
+    }
+    var enName by remember(initial?.id) {
+        mutableStateOf(
+            initial?.title
+                ?.takeIf { it.isNotBlank() && it != "Beloved Late Dada" }
+                ?: "Jagshibhai Govdabhai Patel"
+        )
+    }
+    var subtitle by remember(initial?.id) { mutableStateOf(initial?.subtitle?.ifBlank { defaultSubtitle } ?: defaultSubtitle) }
+    var dateText by remember(initial?.id) { mutableStateOf(initial?.eventDate?.ifBlank { defaultDate } ?: defaultDate) }
+    var village by remember(initial?.id) { mutableStateOf(initial?.location?.ifBlank { defaultVillage } ?: defaultVillage) }
+    var biography by remember(initial?.id) { mutableStateOf(initial?.details?.ifBlank { defaultBio } ?: defaultBio) }
+    var photoUri by remember(initial?.id) { mutableStateOf(initial?.photoUri.orEmpty()) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri.toString()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isGu) "દાદાની સ્મૃતિ વિગત સુધારો" else "Edit Dada Memorial",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = guName,
+                    onValueChange = { guName = it },
+                    label = { Text(if (isGu) "દાદાનું નામ (ગુજરાતી) *" else "Dada's Name (Gujarati) *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = enName,
+                    onValueChange = { enName = it },
+                    label = { Text(if (isGu) "English નામ (વૈકલ્પિક)" else "English Name (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = subtitle,
+                    onValueChange = { subtitle = it },
+                    label = { Text(if (isGu) "પરિચય પંક્તિ" else "Tribute Subtitle") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = { dateText = it },
+                    label = { Text(if (isGu) "સ્વર્ગવાસ તારીખ" else "Remembrance Date") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = village,
+                    onValueChange = { village = it },
+                    label = { Text(if (isGu) "ગામ" else "Village") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = biography,
+                    onValueChange = { biography = it },
+                    label = { Text(if (isGu) "જીવન ઝાંખી અને શ્રદ્ધાંજલિ" else "Life Tribute & Biography") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = {
+                        picker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (photoUri.isBlank()) {
+                            if (isGu) "દાદાનો ફોટો પસંદ કરો" else "Pick Dada's Photo"
+                        } else {
+                            if (isGu) "ફોટો પસંદ થયો ✓" else "Photo Selected ✓"
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val safeGu = guName.trim().ifBlank { DEFAULT_DADA_NAME_GU }
+                    val safeEn = enName.trim().ifBlank { safeGu }
+                    val updated = (initial ?: CommunityRecord(
+                        moduleType = "HERITAGE_STORY",
+                        category = DADA_MEMORIAL_PROFILE_CATEGORY
+                    )).copy(
+                        moduleType = "HERITAGE_STORY",
+                        category = DADA_MEMORIAL_PROFILE_CATEGORY,
+                        title = safeEn,
+                        gujaratiTitle = safeGu,
+                        subtitle = subtitle.trim().ifBlank { DEFAULT_DADA_SUBTITLE_GU },
+                        location = village.trim().ifBlank { DEFAULT_DADA_VILLAGE_GU },
+                        eventDate = dateText.trim().ifBlank { DEFAULT_DADA_DATE_GU },
+                        details = biography.trim(),
+                        photoUri = photoUri,
+                        status = "ACTIVE",
+                        verified = true,
+                        consentGiven = true
+                    )
+                    onSave(updated)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
+            ) {
+                Text(if (isGu) "સેવ કરો" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "રદ કરો" else "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AddDadaTributeDialog(
+    isGu: Boolean,
+    defaultAuthorName: String = "",
+    initialMessage: String = "",
+    onDismiss: () -> Unit,
+    onSave: (CommunityRecord) -> Unit
+) {
+    var authorName by remember { mutableStateOf(defaultAuthorName) }
+    var relation by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf(initialMessage) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isGu) "🙏 શ્રદ્ધાંજલિ / સ્મૃતિ લખો" else "🙏 Add Prayer or Memory",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = authorName,
+                    onValueChange = { authorName = it },
+                    label = { Text(if (isGu) "તમારું નામ *" else "Your Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = relation,
+                    onValueChange = { relation = it },
+                    label = { Text(if (isGu) "સંબંધ (ઉદા. પૌત્ર, પુત્ર, પરિવારજન)" else "Relation (e.g. Grandson, Family)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text(if (isGu) "યાદગાર સ્મૃતિ કે પ્રાર્થના *" else "Your Memory or Prayer *") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (authorName.isNotBlank() && message.isNotBlank()) {
+                        onSave(
+                            CommunityRecord(
+                                moduleType = "HERITAGE_STORY",
+                                category = DADA_MEMORIAL_TRIBUTE_CATEGORY,
+                                title = authorName.trim(),
+                                gujaratiTitle = authorName.trim(),
+                                subtitle = relation.trim(),
+                                eventDate = ContactAndExportHelpers.todayIsoDate(),
+                                details = message.trim(),
+                                status = "ACTIVE",
+                                verified = true,
+                                consentGiven = true
+                            )
+                        )
+                    }
+                },
+                enabled = authorName.isNotBlank() && message.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
+            ) {
+                Text(if (isGu) "અર્પણ કરો" else "Submit")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "રદ કરો" else "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AddDadaGalleryPhotoDialog(
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (CommunityRecord) -> Unit
+) {
+    val context = LocalContext.current
+    var caption by remember { mutableStateOf("") }
+    var yearOrOccasion by remember { mutableStateOf("") }
+    var photoUri by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri.toString()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isGu) "ફોટો ગેલેરીમાં યાદ ઉમેરો" else "Add Photo to Gallery",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (photoUri.isBlank()) {
+                            if (isGu) "ફોટો પસંદ કરો *" else "Choose Photo *"
+                        } else {
+                            if (isGu) "ફોટો પસંદ થયો ✓" else "Photo Selected ✓"
+                        }
+                    )
+                }
+                OutlinedTextField(
+                    value = caption,
+                    onValueChange = { caption = it },
+                    label = { Text(if (isGu) "ફોટોની વિગત / શીર્ષક *" else "Photo Caption *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = yearOrOccasion,
+                    onValueChange = { yearOrOccasion = it },
+                    label = { Text(if (isGu) "વર્ષ અથવા પ્રસંગ (વૈકલ્પિક)" else "Year or Occasion (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (photoUri.isNotBlank() && caption.isNotBlank()) {
+                        onSave(
+                            CommunityRecord(
+                                moduleType = "HERITAGE_STORY",
+                                category = DADA_MEMORIAL_PHOTO_CATEGORY,
+                                title = caption.trim(),
+                                gujaratiTitle = caption.trim(),
+                                subtitle = yearOrOccasion.trim(),
+                                eventDate = ContactAndExportHelpers.todayIsoDate(),
+                                photoUri = photoUri,
+                                status = "ACTIVE",
+                                verified = true,
+                                consentGiven = true
+                            )
+                        )
+                    }
+                },
+                enabled = photoUri.isNotBlank() && caption.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
+            ) {
+                Text(if (isGu) "ઉમેરો" else "Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "રદ કરો" else "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AddDadaLifeMilestoneDialog(
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (CommunityRecord) -> Unit
+) {
+    var yearLabel by remember { mutableStateOf("") }
+    var milestoneTitle by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isGu) "જીવન સફર પ્રસંગ ઉમેરો" else "Add Life Milestone",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = yearLabel,
+                    onValueChange = { yearLabel = it },
+                    label = { Text(if (isGu) "વર્ષ / સમયગાળો (ઉદા. ૧૯૫૫) *" else "Year / Era *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = milestoneTitle,
+                    onValueChange = { milestoneTitle = it },
+                    label = { Text(if (isGu) "પ્રસંગનું શીર્ષક *" else "Milestone Title *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it },
+                    label = { Text(if (isGu) "વિગતવાર વર્ણન" else "Details") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (yearLabel.isNotBlank() && milestoneTitle.isNotBlank()) {
+                        onSave(
+                            CommunityRecord(
+                                moduleType = "HERITAGE_STORY",
+                                category = DADA_MEMORIAL_MILESTONE_CATEGORY,
+                                title = milestoneTitle.trim(),
+                                gujaratiTitle = milestoneTitle.trim(),
+                                eventDate = yearLabel.trim(),
+                                details = details.trim(),
+                                status = "ACTIVE",
+                                verified = true,
+                                consentGiven = true
+                            )
+                        )
+                    }
+                },
+                enabled = yearLabel.isNotBlank() && milestoneTitle.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
+            ) {
+                Text(if (isGu) "સેવ કરો" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "રદ કરો" else "Cancel")
+            }
+        }
+    )
+}

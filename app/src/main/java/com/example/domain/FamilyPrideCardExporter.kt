@@ -509,18 +509,11 @@ object FamilyPrideCardExporter {
     }
 
     private fun loadAvatarBitmap(context: Context, uriString: String): Bitmap? {
-        if (uriString.isBlank()) return null
-        return runCatching {
-            when {
-                uriString.startsWith("http://") || uriString.startsWith("https://") -> {
-                    URL(uriString).openStream().use { BitmapFactory.decodeStream(it) }
-                }
-                else -> {
-                    val uri = Uri.parse(uriString)
-                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                }
-            }
-        }.getOrNull()
+        return ContactAndExportHelpers.decodeSafeImageBitmap(
+            context = context,
+            rawUri = uriString,
+            allowRemoteHttps = true
+        )
     }
 
     fun departmentEmojiFor(category: String): String {

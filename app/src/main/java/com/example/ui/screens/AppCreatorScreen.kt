@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -89,12 +93,16 @@ import com.example.domain.ContactAndExportHelpers
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private const val CREATOR_NAME_DISPLAY = "Navin Chaudhari"
 private const val CREATOR_EMAIL = "navinbhaichaudhary108@gmail.com"
+private const val OFFICIAL_APK_RELEASE_URL =
+    "https://github.com/navinbhaichaudhary108-pixel/BAGLA-PARIVAR-APP/releases/latest"
 private const val DEFAULT_WHATSAPP_GREETING_GU =
     "જય શ્રી કૃષ્ણ, બગલા પરિવાર એપ બાબતે મદદ/માહિતી માટે સંપર્ક કરું છું."
 private const val DEFAULT_WHATSAPP_GREETING_EN =
@@ -565,6 +573,33 @@ fun AppCreatorScreen(
                                 textAlign = TextAlign.Center
                             )
 
+                            // Subtle Gold-Bordered Grandfather Dedication Badge
+                            Surface(
+                                color = LuxuryMetallicGold.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, LuxurySoftGold.copy(alpha = 0.72f)),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.96f)
+                                    .padding(top = 2.dp)
+                                    .testTag("creator_dada_dedication_badge")
+                            ) {
+                                Text(
+                                    text = if (isGu) {
+                                        "મારા દાદાશ્રી સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલની પાવન સ્મૃતિમાં સમર્પિત 🙏"
+                                    } else {
+                                        "Dedicated to the loving memory of my grandfather Late Jagshibhai Govdabhai Patel 🙏"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFFFF4D6),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+
                             // Fine Subtle Gold Divider Line
                             HorizontalDivider(
                                 modifier = Modifier
@@ -634,16 +669,16 @@ fun AppCreatorScreen(
                         Text(
                             text = if (isGu) {
                                 "જય શ્રી કૃષ્ણ!\n\n" +
-                                    "બગલા પરિવારના દરેક સભ્યને ડિજિટલ રીતે એક તાંતણે જોડવા, આપણા પરિવારનો ગૌરવશાળી વારસો અને વંશવૃક્ષ આવનારી પેઢી માટે સુરક્ષિત રાખવા, તેમજ સુખ-દુઃખના પ્રસંગોએ પરિવારના સૌ સભ્યો એકબીજાને મદદરૂપ થઈ શકે તેવા શુભ આશયથી આ એપ તૈયાર કરવામાં આવી છે.\n\n" +
+                                    "મારા પરમ પૂજ્ય દાદાશ્રી સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલની પાવન સ્મૃતિ અને તેમના સંસ્કારોને જીવંત રાખવાના શુભ સંકલ્પ સાથે આ એપ તૈયાર કરવામાં આવી છે. બગલા પરિવારના દરેક સભ્યને ડિજિટલ રીતે એક તાંતણે જોડવા, આપણા પરિવારનો ગૌરવશાળી વારસો અને વંશવૃક્ષ આવનારી પેઢી માટે સુરક્ષિત રાખવા, તેમજ સુખ-દુઃખના પ્રસંગોએ પરિવારના સૌ સભ્યો એકબીજાને મદદરૂપ થઈ શકે તે જ આ એપનો મુખ્ય ઉદ્દેશ્ય છે.\n\n" +
                                     "આપ સૌ વડીલોના આશીર્વાદ અને પરિવારના સહકારથી આપણો પરિવાર હંમેશા એક અને સમૃદ્ધ રહે તેવી પ્રાર્થના."
                             } else {
                                 "Jay Shree Krishna!\n\n" +
-                                    "This app was created with love and devotion to unite all members of the Bagla Parivar digitally, preserve our proud family heritage and lineage for future generations, and help every family member stay connected and support one another in times of joy and need.\n\n" +
+                                    "This app has been lovingly created in sacred memory of my beloved grandfather, Late Jagshibhai Govdabhai Patel, with a heartfelt resolve to keep his values alive. Its core purpose is to digitally unite every member of the Bagla Parivar, preserve our proud heritage and family tree for future generations, and help all family members support one another in moments of joy and need.\n\n" +
                                     "With the blessings of our elders and cooperation of every member, may our family always remain united and prosperous."
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 14.5.sp,
-                                lineHeight = 23.sp
+                                lineHeight = 23.5.sp
                             ),
                             color = cardTextPrimary
                         )
@@ -769,16 +804,22 @@ fun AppCreatorScreen(
                 }
             }
 
-            // 3. Smart Feedback & Correction Form ("સમસ્યા અથવા સૂચન લખો") — Soft Warm Cream & Gold Border
+            // 3. Smart Feedback & Correction Form ("સમસ્યા અથવા સૂચન લખો") — Unified Crisp White & Royal Sage-Green (#1E4635)
             item {
+                val formCardBg = if (isDark) Color(0xFF1F2421) else Color.White
+                val formBorder = if (isDark) Color(0xFF33443B) else Color(0xFFE2E8E4)
+                val accentSage = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+                val softSageBg = if (isDark) Color(0xFF23332B) else Color(0xFFE8F0EC)
+                val formTitleInk = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420)
+
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("creator_feedback_form_card"),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = warmCreamCardBg),
-                    border = BorderStroke(1.2.dp, LuxuryMetallicGold.copy(alpha = 0.60f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = formCardBg),
+                    border = BorderStroke(1.dp, formBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 1.dp else 1.5.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -788,7 +829,7 @@ fun AppCreatorScreen(
                             text = if (isGu) "સમસ્યા અથવા સૂચન લખો" else "Write Feedback or Correction",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                            color = accentSage
                         )
 
                         // Auto-filled Name Field
@@ -831,10 +872,10 @@ fun AppCreatorScreen(
                             text = if (isGu) "વિષય પસંદ કરો:" else "Select Topic:",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = cardTextPrimary
+                            color = formTitleInk
                         )
 
-                        // Strict Symmetrical 2x2 Equal Width & Equal Height Topic Grid
+                        // Strict Symmetrical 2x2 Equal Width & Equal Height Topic Grid (Royal Sage-Green #1E4635 Active Pill)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 CREATOR_ISSUE_OPTIONS[0] to CREATOR_ISSUE_OPTIONS[1],
@@ -853,21 +894,21 @@ fun AppCreatorScreen(
                                                     attachedPhotoUri = null
                                                 }
                                             },
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             color = if (isSelected) {
-                                                LuxuryRoyalMaroon
+                                                RoyalSageGreen
                                             } else if (isDark) {
-                                                Color(0xFF28191C)
+                                                Color(0xFF252D28)
                                             } else {
                                                 Color.White
                                             },
                                             border = BorderStroke(
-                                                width = if (isSelected) 1.5.dp else 1.2.dp,
-                                                color = LuxuryMetallicGold.copy(alpha = if (isSelected) 0.95f else 0.72f)
+                                                width = if (isSelected) 1.2.dp else 1.dp,
+                                                color = if (isSelected) RoyalSageGreen else formBorder
                                             ),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(52.dp)
+                                                .height(50.dp)
                                                 .testTag("creator_issue_chip_${option.id}")
                                         ) {
                                             Box(
@@ -883,8 +924,7 @@ fun AppCreatorScreen(
                                                         lineHeight = 16.sp
                                                     ),
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                                    color = if (isSelected) Color.White
-                                                    else if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                                    color = if (isSelected) Color.White else formTitleInk,
                                                     textAlign = TextAlign.Center,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
@@ -902,12 +942,12 @@ fun AppCreatorScreen(
                                 text = if (isGu) "તમારો સંદેશ / વિગત *" else "Your Message / Details *",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = formTitleInk
                             )
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (isDark) MaterialTheme.colorScheme.surface else Color.White,
-                                border = BorderStroke(1.1.dp, LuxuryMetallicGold.copy(alpha = 0.65f)),
+                                color = if (isDark) Color(0xFF171E1A) else Color.White,
+                                border = BorderStroke(1.dp, formBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -941,9 +981,9 @@ fun AppCreatorScreen(
                                             textStyle = TextStyle(
                                                 fontSize = 15.sp,
                                                 lineHeight = 22.sp,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = formTitleInk
                                             ),
-                                            cursorBrush = SolidColor(LuxuryRoyalMaroon),
+                                            cursorBrush = SolidColor(RoyalSageGreen),
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .testTag("creator_feedback_message_input")
@@ -955,8 +995,8 @@ fun AppCreatorScreen(
                                         attachedPhotoUri?.let { uri ->
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                                border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.7f)),
+                                                color = softSageBg,
+                                                border = BorderStroke(1.dp, accentSage.copy(alpha = 0.35f)),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
@@ -976,7 +1016,7 @@ fun AppCreatorScreen(
                                                         text = if (isGu) "ફોટો જોડાયો ✓" else "Photo attached ✓",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        color = accentSage,
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     IconButton(
@@ -986,6 +1026,7 @@ fun AppCreatorScreen(
                                                         Icon(
                                                             imageVector = Icons.Filled.Close,
                                                             contentDescription = if (isGu) "ફોટો દૂર કરો" else "Remove Photo",
+                                                            tint = accentSage,
                                                             modifier = Modifier.size(18.dp)
                                                         )
                                                     }
@@ -994,9 +1035,7 @@ fun AppCreatorScreen(
                                         }
                                     }
 
-                                    HorizontalDivider(
-                                        color = LuxuryMetallicGold.copy(alpha = 0.30f)
-                                    )
+                                    HorizontalDivider(color = formBorder)
 
                                     // Embedded Message Box Utility Bar: "🎙️ બોલીને લખો" + Optional "📷 ફોટો જોડો"
                                     Row(
@@ -1007,8 +1046,8 @@ fun AppCreatorScreen(
                                         Surface(
                                             onClick = { launchVoiceDictation() },
                                             shape = RoundedCornerShape(50),
-                                            color = LuxuryRoyalMaroon.copy(alpha = if (isDark) 0.36f else 0.09f),
-                                            border = BorderStroke(1.dp, LuxuryRoyalMaroon.copy(alpha = 0.35f)),
+                                            color = softSageBg,
+                                            border = BorderStroke(1.dp, accentSage.copy(alpha = 0.35f)),
                                             modifier = Modifier
                                                 .height(38.dp)
                                                 .testTag("creator_voice_to_text_button")
@@ -1021,14 +1060,14 @@ fun AppCreatorScreen(
                                                 Icon(
                                                     imageVector = Icons.Filled.Mic,
                                                     contentDescription = if (isGu) "બોલીને લખો" else "Speak to Type",
-                                                    tint = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                                    tint = accentSage,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
                                                     text = if (isGu) "🎙️ બોલીને લખો" else "🎙️ Speak",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                                                    color = accentSage
                                                 )
                                             }
                                         }
@@ -1043,8 +1082,8 @@ fun AppCreatorScreen(
                                                     )
                                                 },
                                                 shape = RoundedCornerShape(50),
-                                                color = if (isDark) Color(0xFF2D2418) else Color(0xFFFFF8E8),
-                                                border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.80f)),
+                                                color = formCardBg,
+                                                border = BorderStroke(1.dp, accentSage.copy(alpha = 0.45f)),
                                                 modifier = Modifier
                                                     .height(38.dp)
                                                     .testTag("creator_attach_photo_button")
@@ -1057,14 +1096,14 @@ fun AppCreatorScreen(
                                                     Icon(
                                                         imageVector = Icons.Filled.AddPhotoAlternate,
                                                         contentDescription = if (isGu) "ફોટો જોડો" else "Attach Photo",
-                                                        tint = if (isDark) LuxurySoftGold else Color(0xFF8A6010),
+                                                        tint = accentSage,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                     Text(
                                                         text = if (isGu) "📷 ફોટો જોડો" else "📷 Attach Photo",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = if (isDark) LuxurySoftGold else Color(0xFF7B5309)
+                                                        color = accentSage
                                                     )
                                                 }
                                             }
@@ -1074,7 +1113,7 @@ fun AppCreatorScreen(
                             }
                         }
 
-                        // Equal-Width, Equal-Height Full-Row Action Buttons (Top: WhatsApp Green, Bottom: White + Gold Border + Maroon Text)
+                        // Equal-Width, Equal-Height Full-Row Action Buttons (Royal Sage-Green #1E4635 Unified)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1102,11 +1141,11 @@ fun AppCreatorScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(50.dp)
                                     .testTag("creator_submit_whatsapp_button"),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = WhatsAppBrandGreen,
+                                    containerColor = RoyalSageGreen,
                                     contentColor = Color.White
                                 )
                             ) {
@@ -1149,32 +1188,37 @@ fun AppCreatorScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(50.dp)
                                     .testTag("creator_submit_email_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.5.dp, LuxuryMetallicGold),
+                                border = BorderStroke(1.2.dp, accentSage),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (isDark) Color(0xFF28181C) else Color.White,
-                                    contentColor = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                                    containerColor = formCardBg,
+                                    contentColor = accentSage
                                 )
                             ) {
                                 Text(
                                     text = if (isGu) "✉️ ઈમેલ દ્વારા મોકલો" else "✉️ Send via Email",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                    color = accentSage,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        // Validation / Submission Banner
+                        // Validation / Info Banner (Royal Sage-Green soft banner for info/success)
                         feedbackBanner?.let { banner ->
                             Surface(
                                 color = if (isFeedbackError) {
                                     MaterialTheme.colorScheme.errorContainer
                                 } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
+                                    softSageBg
                                 },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isFeedbackError) MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+                                    else accentSage.copy(alpha = 0.32f)
+                                ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1187,7 +1231,7 @@ fun AppCreatorScreen(
                                         Icon(
                                             imageVector = Icons.Filled.CheckCircle,
                                             contentDescription = null,
-                                            tint = WhatsAppBrandGreen,
+                                            tint = accentSage,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -1197,7 +1241,7 @@ fun AppCreatorScreen(
                                         color = if (isFeedbackError) {
                                             MaterialTheme.colorScheme.onErrorContainer
                                         } else {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                            accentSage
                                         }
                                     )
                                 }
@@ -1207,9 +1251,9 @@ fun AppCreatorScreen(
                         // Compact Request Status Tracker Card (shown after submission)
                         lastReceipt?.let { receipt ->
                             Surface(
-                                color = if (isDark) Color(0xFF192921) else Color(0xFFEDF8F2),
+                                color = softSageBg,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, WhatsAppBrandGreen.copy(alpha = 0.45f)),
+                                border = BorderStroke(1.dp, accentSage.copy(alpha = 0.38f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("creator_request_status_card")
@@ -1222,7 +1266,7 @@ fun AppCreatorScreen(
                                     Icon(
                                         imageVector = Icons.Filled.CheckCircle,
                                         contentDescription = null,
-                                        tint = WhatsAppBrandGreen,
+                                        tint = accentSage,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1234,7 +1278,7 @@ fun AppCreatorScreen(
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isDark) Color(0xFFA7F3D0) else Color(0xFF0E5E4F)
+                                            color = accentSage
                                         )
                                         Text(
                                             text = buildString {
@@ -1264,31 +1308,69 @@ fun AppCreatorScreen(
                 CreatorFaqAccordionCard(isGu = isGu)
             }
 
-            // 4C. Bottom "📲 બગલા પરિવાર એપ શેર કરો" Button
+            // 4C. Bottom "📲 બગલા પરિવાર એપ શેર કરો" Button (Multi-layer Native Share + WhatsApp + Clipboard Fallback)
             item {
                 CreatorShareAppButton(
                     isGu = isGu,
                     onShareApp = {
+                        val shareTitle = if (isGu) "બગલા પરિવાર એપ શેર કરો" else "Share Bagla Parivar App"
                         val shareMessage = if (isGu) {
-                            "જય શ્રી કૃષ્ણ! 🙏\n\n" +
-                                "આપણા બગલા પરિવારની સત્તાવાર ડિજિટલ એપ — 'બગલા પરિવાર એપ (v${BuildConfig.VERSION_NAME})' (એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો) સાથે જોડાઓ!\n" +
-                                "• પરિવારનું વંશવૃક્ષ અને સભ્ય યાદી\n" +
-                                "• ડિજિટલ પરિવાર આઈડી કાર્ડ અને નવીન AI\n" +
-                                "• બિઝનેસ ડિરેક્ટરી, બ્લડ ડોનેટ અને પ્રસંગો\n\n" +
-                                "એપ મેળવવા માટે પરિવારના ગ્રુપ અથવા એપ નિર્માતા ($CREATOR_NAME_DISPLAY) નો સંપર્ક કરો."
+                            "🙏 જય શ્રી કૃષ્ણ!\n\n" +
+                                "આપણા 'બગલા પરિવાર' ની સત્તાવાર ડિજિટલ એપ ડાઉનલોડ કરો — વંશવૃક્ષ, પરિવાર ડિરેક્ટરી, બિઝનેસ કાર્ડ અને ઇમરજન્સી SOS સેવાઓ એક જ જગ્યાએ.\n\n" +
+                                "⬇️ લેટેસ્ટ એપ ડાઉનલોડ લિંક:\n" +
+                                OFFICIAL_APK_RELEASE_URL
                         } else {
-                            "Jay Shree Krishna! 🙏\n\n" +
-                                "Join our official Bagla Parivar App (v${BuildConfig.VERSION_NAME}) — One Family – One Identity – One Digital Heritage!\n" +
-                                "• Family Tree (Vanshvruksh) & Member Directory\n" +
-                                "• Digital Parivar ID Card & Navin AI\n" +
-                                "• Business Directory, Blood Donors & Events\n\n" +
-                                "Contact our family group or App Creator ($CREATOR_NAME_DISPLAY) to install."
+                            "🙏 Jay Shree Krishna!\n\n" +
+                                "Download the official 'Bagla Parivar' digital app — Family Tree, Member Directory, Business Cards & Emergency SOS services all in one place.\n\n" +
+                                "⬇️ Latest App Download Link:\n" +
+                                OFFICIAL_APK_RELEASE_URL
                         }
-                        ContactAndExportHelpers.shareText(
-                            context = context,
-                            title = if (isGu) "બગલા પરિવાર એપ શેર કરો" else "Share Bagla Parivar App",
-                            text = shareMessage
-                        )
+
+                        // Helper fallback: Copy invite message + link to clipboard with clear Toast & open WhatsApp share URL
+                        fun runClipboardAndWhatsAppFallback() {
+                            runCatching {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(shareTitle, shareMessage))
+                            }
+                            Toast.makeText(
+                                context,
+                                if (isGu) "✅ એપ લિંક કોપી થઈ ગઈ છે — હવે WhatsApp માં શેર કરો"
+                                else "✅ App link copied — now share it on WhatsApp",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            val waUri = Uri.parse("https://wa.me/?text=${Uri.encode(shareMessage)}")
+                            val waIntent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(waIntent) }
+                        }
+
+                        // Layer 1: Native Android Share Sheet (Intent.ACTION_SEND)
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TITLE, shareTitle)
+                            putExtra(Intent.EXTRA_SUBJECT, shareTitle)
+                            putExtra(Intent.EXTRA_TEXT, shareMessage)
+                        }
+                        val hasShareTargets = runCatching {
+                            context.packageManager.queryIntentActivities(sendIntent, 0).isNotEmpty()
+                        }.getOrDefault(false)
+
+                        if (hasShareTargets) {
+                            val chooser = Intent.createChooser(sendIntent, shareTitle).apply {
+                                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            val launched = runCatching {
+                                context.startActivity(chooser)
+                                true
+                            }.getOrDefault(false)
+                            if (!launched) {
+                                runClipboardAndWhatsAppFallback()
+                            }
+                        } else {
+                            // Layer 2/3: WhatsApp Share + Clipboard copy with confirmation Toast
+                            runClipboardAndWhatsAppFallback()
+                        }
                     }
                 )
             }

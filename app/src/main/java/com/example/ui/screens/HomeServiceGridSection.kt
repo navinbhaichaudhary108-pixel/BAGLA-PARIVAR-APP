@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
@@ -43,15 +42,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.HomeActionGreen
@@ -509,12 +512,11 @@ internal fun HomeDigitalServicesGrid(
                     .testTag("eco_ai_agent"),
                 icon = Icons.Filled.SmartToy,
                 label = "AI Agent",
-                subtitle = if (isGu) "સ્માર્ટ પરિવાર સહાયક" else "Auto Actions",
                 darkTheme = darkTheme,
                 onClick = onOpenAiAgent
             )
         }
-        // Row 4: 10. શુભ પ્રસંગ મ્યુઝિક, 11. દાદાની સ્મૃતિ (૨૭/૧૦/૨૦૨૬ • શ્રદ્ધાંજલિ), 12. ગોકુળ ગોપાલ
+        // Row 4: 10. શુભ પ્રસંગ મ્યુઝિક, 11. દાદાની સ્મૃતિ, 12. ગોકુળ ગોપાલ
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -533,9 +535,9 @@ internal fun HomeDigitalServicesGrid(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("eco_dada_memorial"),
-                icon = Icons.Filled.LocalFireDepartment,
+                iconPainter = painterResource(id = R.drawable.ic_dada_memorial_avatar),
+                iconSize = 25.dp,
                 label = if (isGu) "દાદાની સ્મૃતિ" else "Dada Memorial",
-                subtitle = if (isGu) "૨૭/૧૦/૨૦૨૬ • શ્રદ્ધાંજલિ" else "27/10/2026 • Tribute",
                 darkTheme = darkTheme,
                 onClick = onOpenDadaMemorial
             )
@@ -544,7 +546,7 @@ internal fun HomeDigitalServicesGrid(
                     .weight(1f)
                     .testTag("eco_gokul_gopal"),
                 icon = Icons.Filled.ChildCare,
-                label = if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal",
+                label = if (isGu) "બાળ ગોપાલ" else "Bal Gopal",
                 darkTheme = darkTheme,
                 onClick = onOpenGokulGopal
             )
@@ -718,7 +720,9 @@ internal fun StatTile(
 @Composable
 internal fun EcosystemActionTile(
     modifier: Modifier = Modifier,
-    icon: ImageVector,
+    icon: ImageVector? = null,
+    iconPainter: Painter? = null,
+    iconSize: Dp = 19.dp,
     label: String,
     subtitle: String? = null,
     darkTheme: Boolean,
@@ -753,12 +757,21 @@ internal fun EcosystemActionTile(
                 modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = iconTint,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    if (iconPainter != null) {
+                        Icon(
+                            painter = iconPainter,
+                            contentDescription = label,
+                            tint = iconTint,
+                            modifier = Modifier.size(iconSize)
+                        )
+                    } else if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = iconTint,
+                            modifier = Modifier.size(iconSize)
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))

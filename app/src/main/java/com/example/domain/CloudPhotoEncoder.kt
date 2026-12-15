@@ -83,10 +83,19 @@ object CloudPhotoEncoder {
         }
 
         val ctx = appContext ?: return trimmed.take(500)
-        if (!trimmed.startsWith("content://", ignoreCase = true) &&
-            !trimmed.startsWith("file://", ignoreCase = true)
-        ) {
-            return trimmed.take(500)
+        val isContentUri = trimmed.startsWith("content://", ignoreCase = true)
+        val isSafeCacheFile = if (trimmed.startsWith("file://", ignoreCase = true)) {
+            runCatching {
+                val targetPath = Uri.parse(trimmed).path ?: return@runCatching false
+                val canonicalTarget = java.io.File(targetPath).canonicalPath
+                val canonicalCache = ctx.cacheDir.canonicalPath
+                canonicalTarget.startsWith(canonicalCache + java.io.File.separator)
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (!isContentUri && !isSafeCacheFile) {
+            return ""
         }
 
         return runCatching {

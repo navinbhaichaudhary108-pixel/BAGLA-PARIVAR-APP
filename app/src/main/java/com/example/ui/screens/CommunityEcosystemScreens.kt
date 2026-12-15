@@ -113,6 +113,8 @@ fun CommunityEcosystemScreen(
     records: List<CommunityRecord>,
     members: List<FamilyMember> = emptyList(),
     isAdmin: Boolean = false,
+    currentUserId: String = "",
+    currentUserName: String = "",
     onSaveRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onOpenSarthiAi: () -> Unit = {},
@@ -163,6 +165,8 @@ fun CommunityEcosystemScreen(
             language = language,
             records = records,
             isAdmin = isAdmin,
+            currentUserId = currentUserId,
+            currentUserName = currentUserName,
             onSaveRecord = onSaveRecord,
             onDeleteRecord = onDeleteRecord,
             onBack = onBack
@@ -218,7 +222,7 @@ fun CommunityEcosystemScreen(
         EcosystemHubType.JOBS_EXAMS -> if (isGu) "નોકરી, માર્ગદર્શન & સ્પર્ધાત્મક પરીક્ષા" else "Jobs, Mentorship & Gujarat Exams"
         EcosystemHubType.RURAL_SUPPORT -> if (isGu) "ગ્રામીણ પરિવાર સહાય & રાઇડ શેર" else "Rural Support, Rides & Skills"
         EcosystemHubType.HERITAGE_BAL_GOKUL -> if (isGu) "પરિવાર વારસો" else "Family Heritage"
-        EcosystemHubType.GOKUL_GOPAL -> if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal"
+        EcosystemHubType.GOKUL_GOPAL -> if (isGu) "બાળ ગોપાલ" else "Bal Gopal"
         EcosystemHubType.DADA_MEMORIAL -> if (isGu) "દાદાની સ્મૃતિ" else "Dada Memorial"
     }
 

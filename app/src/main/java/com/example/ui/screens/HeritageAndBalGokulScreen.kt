@@ -254,8 +254,8 @@ fun HeritageAndBalGokulScreen(
 
     val screenHeading = when {
         dedicatedMode && subTab == 0 -> if (isGu) "પરિવાર વારસો" else "Family Heritage"
-        dedicatedMode && subTab == 1 -> if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal"
-        else -> if (isGu) "પરિવાર વારસો & ગોકુળ ગોપાલ" else "Family Heritage & Gokul Gopal"
+        dedicatedMode && subTab == 1 -> if (isGu) "બાળ ગોપાલ" else "Bal Gopal"
+        else -> if (isGu) "પરિવાર વારસો & બાળ ગોપાલ" else "Family Heritage & Bal Gopal"
     }
 
     Scaffold(
@@ -305,9 +305,9 @@ fun HeritageAndBalGokulScreen(
             if (!dedicatedMode) {
                 item {
                     val tabLabels = if (isGu) {
-                        listOf("પરિવાર વારસો", "ગોકુળ ગોપાલ")
+                        listOf("પરિવાર વારસો", "બાળ ગોપાલ")
                     } else {
-                        listOf("Family Heritage", "Gokul Gopal")
+                        listOf("Family Heritage", "Bal Gopal")
                     }
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
@@ -846,7 +846,7 @@ private fun BalGokulEmptyState(
                 }
             }
             Text(
-                text = if (isGu) "બાળ ગોકુળમાં હજી કોઈ પોસ્ટ નથી" else "No Kids Talent Posts Yet",
+                text = if (isGu) "બાળ ગોપાલમાં હજી કોઈ પોસ્ટ નથી" else "No Kids Talent Posts Yet",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -1182,7 +1182,7 @@ private fun BalGokulTalentCard(
                 OutlinedButton(
                     onClick = {
                         val txt = buildString {
-                            appendLine("🌟 બગલા પરિવાર — બાળ ગોકુળ પ્રતિભા")
+                            appendLine("🌟 બગલા પરિવાર — બાળ ગોપાલ પ્રતિભા")
                             appendLine("🏆 ${record.displayTitle(language)}")
                             if (record.subtitle.isNotBlank()) appendLine("👧👦 ${record.subtitle}")
                             if (record.category.isNotBlank()) appendLine("શ્રેણી: ${record.category}")

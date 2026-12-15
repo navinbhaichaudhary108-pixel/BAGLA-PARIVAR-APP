@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -1210,6 +1211,88 @@ class SarthiAiViewModel(
             savedSessions = current.savedSessions.filterNot { it.id == sessionId },
             activeSessionId = if (current.activeSessionId == sessionId) null else current.activeSessionId
         )
+    }
+
+    /**
+     * Audio-to-Gemini Fallback: Transcribes short recorded audio (`audio/mp4`) directly using Gemini
+     * for Gujarati / Hindi / English speech when Android's SpeechRecognizer is unavailable or busy,
+     * and immediately forwards the transcript into Navin AI's live voice conversation pipeline.
+     */
+    fun transcribeAndSendVoiceAudio(
+        audioBytes: ByteArray,
+        mimeType: String,
+        bcp47Locale: String,
+        members: List<FamilyMember>,
+        events: List<FamilyEvent>,
+        language: AppLanguage,
+        familyProfiles: List<FamilyProfile> = emptyList(),
+        businesses: List<FamilyBusiness> = emptyList(),
+        communityRecords: List<CommunityRecord> = emptyList(),
+        onErrorNotice: (String) -> Unit = {}
+    ) {
+        if (audioBytes.isEmpty() || _uiState.value.busy) return
+        val isGu = language == AppLanguage.GUJARATI
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                busy = true,
+                busyLabel = if (isGu) "⏳ તમારો અવાજ સમજી રહ્યા છીએ..." else "⏳ Understanding your voice...",
+                errorMessage = null
+            )
+            try {
+                val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+                val targetLangHint = when {
+                    bcp47Locale.startsWith("gu", ignoreCase = true) -> "Gujarati (ગુજરાતી)"
+                    bcp47Locale.startsWith("hi", ignoreCase = true) -> "Hindi (हिन्दी)"
+                    else -> "English"
+                }
+                val transcript = runWithFallback { modelName, apiKey ->
+                    geminiClient.generateContent(
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        systemInstruction = "You are an accurate speech-to-text transcriber for Gujarati, Hindi, and English. Return ONLY the exact spoken words without quotes, labels, or extra commentary. If the audio is silent or unintelligible, return EMPTY.",
+                        prompt = "Transcribe this user voice message accurately in $targetLangHint (or the exact language spoken).",
+                        attachments = listOf(
+                            GeminiInlineAttachment(
+                                mimeType = mimeType,
+                                base64Data = base64Audio
+                            )
+                        )
+                    )
+                }.trim().removeSurrounding("\"").trim()
+
+                _uiState.value = _uiState.value.copy(busy = false, busyLabel = null)
+
+                if (transcript.isBlank() || transcript.equals("EMPTY", ignoreCase = true)) {
+                    onErrorNotice(
+                        if (isGu) "અવાજ સ્પષ્ટ સંભળાયો નહીં — ફરી બોલવા 'હવે બોલો' ટૅપ કરો."
+                        else "Could not hear clearly — tap 'Speak Now' to try again."
+                    )
+                    return@launch
+                }
+
+                sendMessage(
+                    userText = transcript,
+                    members = members,
+                    events = events,
+                    language = language,
+                    familyProfiles = familyProfiles,
+                    businesses = businesses,
+                    communityRecords = communityRecords,
+                    attachment = null,
+                    mode = NavinAiAssistMode.AUTO,
+                    isLiveVoiceMode = true
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AI_TAG, "Audio-to-Gemini transcription fallback failed", e)
+                _uiState.value = _uiState.value.copy(busy = false, busyLabel = null)
+                onErrorNotice(
+                    if (isGu) "અવાજ પ્રોસેસ કરવામાં મુશ્કેલી આવી — ફરી 'હવે બોલો' ટૅપ કરો."
+                    else "Could not process voice audio — tap 'Speak Now' to retry."
+                )
+            }
+        }
     }
 
     private fun archiveCurrentConversation(state: SarthiAiUiState): List<AiChatSession> {

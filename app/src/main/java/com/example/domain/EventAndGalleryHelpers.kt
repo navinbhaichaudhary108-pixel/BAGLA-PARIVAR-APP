@@ -707,10 +707,11 @@ object DigitalInvitationGenerator {
     }
 
     fun savePhotoUriToGallery(context: Context, uriString: String, title: String): Result<String> = runCatching {
-        val uri = Uri.parse(uriString)
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        } ?: throw IllegalStateException("Unable to read image")
+        val bitmap = ContactAndExportHelpers.decodeSafeImageBitmap(
+            context = context,
+            rawUri = uriString,
+            allowRemoteHttps = true
+        ) ?: throw IllegalStateException("Unable to read image")
         try {
             saveBitmapToGallery(context, bitmap, "BaglaGallery_${title.take(18)}").getOrThrow()
         } finally {
@@ -724,10 +725,11 @@ object DigitalInvitationGenerator {
         caption: String,
         preferWhatsApp: Boolean
     ): Result<Unit> = runCatching {
-        val uri = Uri.parse(uriString)
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        }
+        val bitmap = ContactAndExportHelpers.decodeSafeImageBitmap(
+            context = context,
+            rawUri = uriString,
+            allowRemoteHttps = true
+        )
         if (bitmap != null) {
             try {
                 val outDir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -740,7 +742,9 @@ object DigitalInvitationGenerator {
                 bitmap.recycle()
             }
         } else {
-            ContactAndExportHelpers.shareText(context, caption, "$caption\n$uriString")
+            val safeLink = ContactAndExportHelpers.sanitizeExternalWebUrl(uriString).orEmpty()
+            val body = if (safeLink.isNotBlank()) "$caption\n$safeLink" else caption
+            ContactAndExportHelpers.shareText(context, caption, body)
         }
     }
 

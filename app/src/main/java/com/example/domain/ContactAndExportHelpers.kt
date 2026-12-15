@@ -79,6 +79,97 @@ object ContactAndExportHelpers {
     }
 
     /**
+     * Checks whether a URL host targets loopback, link-local, or RFC1918 private networks
+     * so untrusted image URLs from shared cloud records cannot trigger local-network fetches.
+     */
+    fun isPrivateOrLoopbackHost(rawHost: String?): Boolean {
+        val host = rawHost?.trim()?.trim('[', ']')?.lowercase(Locale.ROOT).orEmpty()
+        if (host.isBlank()) return true
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true
+        if (host == "0.0.0.0" || host == "::1" || host == "::" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
+            return true
+        }
+        val ipv4Parts = host.split('.')
+        if (ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }) {
+            val a = ipv4Parts[0].toInt()
+            val b = ipv4Parts[1].toInt()
+            return a == 10 ||
+                a == 127 ||
+                a == 0 ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168)
+        }
+        return false
+    }
+
+    /**
+     * Safely decodes an image URI from shared/local records for card & gallery exports.
+     * - Supports inline `data:image/...;base64,...` cloud-synced photos (max 2 MB decoded)
+     * - Supports Android `content://` URIs via ContentResolver
+     * - Optionally supports public `https://` URLs with strict timeouts, redirect validation,
+     *   private-host blocking, and a 4 MB download cap
+     * - Strictly rejects `file://`, plaintext `http://`, `javascript:`, and other arbitrary schemes.
+     */
+    fun decodeSafeImageBitmap(
+        context: Context,
+        rawUri: String,
+        allowRemoteHttps: Boolean = false
+    ): Bitmap? {
+        val trimmed = rawUri.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            when {
+                trimmed.startsWith("data:image/", ignoreCase = true) && trimmed.contains(";base64,") -> {
+                    val payload = trimmed.substringAfter(";base64,")
+                    if (payload.length > 2_800_000) return@runCatching null
+                    val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                    if (bytes.size > 2 * 1024 * 1024) return@runCatching null
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+                trimmed.startsWith("content://", ignoreCase = true) -> {
+                    context.contentResolver.openInputStream(Uri.parse(trimmed))?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }
+                }
+                allowRemoteHttps && trimmed.startsWith("https://", ignoreCase = true) -> {
+                    val safeUrl = sanitizeHttpsUrl(trimmed) ?: return@runCatching null
+                    val parsed = java.net.URI(safeUrl)
+                    if (isPrivateOrLoopbackHost(parsed.host)) return@runCatching null
+                    val conn = (java.net.URL(safeUrl).openConnection() as? java.net.HttpURLConnection)
+                        ?: return@runCatching null
+                    try {
+                        conn.instanceFollowRedirects = false
+                        conn.connectTimeout = 6_000
+                        conn.readTimeout = 8_000
+                        conn.requestMethod = "GET"
+                        if (conn.responseCode != java.net.HttpURLConnection.HTTP_OK) return@runCatching null
+                        val maxBytes = 4 * 1024 * 1024
+                        if (conn.contentLength > maxBytes) return@runCatching null
+                        conn.inputStream.use { input ->
+                            val buffer = java.io.ByteArrayOutputStream()
+                            val chunk = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val read = input.read(chunk)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) return@runCatching null
+                                buffer.write(chunk, 0, read)
+                            }
+                            val bytes = buffer.toByteArray()
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    /**
      * Sanitizes a dynamic token (such as a member code) before interpolating it into an exported filename
      * inside app cache storage so path separators or traversal segments can never occur.
      */
@@ -1121,23 +1212,25 @@ object ContactAndExportHelpers {
 
         var drewPhoto = false
         if (member.profilePhotoUri.isNotBlank()) {
-            runCatching {
-                context.contentResolver.openInputStream(Uri.parse(member.profilePhotoUri))?.use { stream ->
-                    val rawBmp = BitmapFactory.decodeStream(stream)
-                    if (rawBmp != null) {
-                        val saveCount = canvas.save()
-                        canvas.clipPath(Path().apply { addCircle(avatarCx, avatarCy, avatarR - 2f, Path.Direction.CW) })
-                        val side = minOf(rawBmp.width, rawBmp.height)
-                        val srcLeft = (rawBmp.width - side) / 2
-                        val srcTop = (rawBmp.height - side) / 2
-                        val srcRect = Rect(srcLeft, srcTop, srcLeft + side, srcTop + side)
-                        val dstRect = RectF(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR)
-                        canvas.drawBitmap(rawBmp, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                        canvas.restoreToCount(saveCount)
-                        rawBmp.recycle()
-                        drewPhoto = true
-                    }
+            val rawBmp = decodeSafeImageBitmap(
+                context = context,
+                rawUri = member.profilePhotoUri,
+                allowRemoteHttps = true
+            )
+            if (rawBmp != null) {
+                runCatching {
+                    val saveCount = canvas.save()
+                    canvas.clipPath(Path().apply { addCircle(avatarCx, avatarCy, avatarR - 2f, Path.Direction.CW) })
+                    val side = minOf(rawBmp.width, rawBmp.height)
+                    val srcLeft = (rawBmp.width - side) / 2
+                    val srcTop = (rawBmp.height - side) / 2
+                    val srcRect = Rect(srcLeft, srcTop, srcLeft + side, srcTop + side)
+                    val dstRect = RectF(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR)
+                    canvas.drawBitmap(rawBmp, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                    canvas.restoreToCount(saveCount)
+                    drewPhoto = true
                 }
+                rawBmp.recycle()
             }
         }
         if (!drewPhoto) {
