@@ -93,7 +93,9 @@ enum class EcosystemHubType {
     FAMILY_PRIDE,
     JOBS_EXAMS,
     RURAL_SUPPORT,
-    HERITAGE_BAL_GOKUL
+    HERITAGE_BAL_GOKUL,
+    GOKUL_GOPAL,
+    DADA_MEMORIAL
 }
 
 /**
@@ -133,9 +135,36 @@ fun CommunityEcosystemScreen(
             language = language,
             records = records,
             members = members,
+            initialTab = 0,
+            dedicatedMode = true,
             onSaveRecord = onSaveRecord,
             onDeleteRecord = onDeleteRecord,
             onOpenSarthiAi = onOpenSarthiAi,
+            onBack = onBack
+        )
+        return
+    }
+    if (hubType == EcosystemHubType.GOKUL_GOPAL) {
+        HeritageAndBalGokulScreen(
+            language = language,
+            records = records,
+            members = members,
+            initialTab = 1,
+            dedicatedMode = true,
+            onSaveRecord = onSaveRecord,
+            onDeleteRecord = onDeleteRecord,
+            onOpenSarthiAi = onOpenSarthiAi,
+            onBack = onBack
+        )
+        return
+    }
+    if (hubType == EcosystemHubType.DADA_MEMORIAL) {
+        DadaMemorialScreen(
+            language = language,
+            records = records,
+            isAdmin = isAdmin,
+            onSaveRecord = onSaveRecord,
+            onDeleteRecord = onDeleteRecord,
             onBack = onBack
         )
         return
@@ -158,7 +187,8 @@ fun CommunityEcosystemScreen(
             2 -> "FARMER_UPDATE"
             else -> "LOCAL_SKILL"
         }
-        EcosystemHubType.HERITAGE_BAL_GOKUL -> if (subTab == 0) "HERITAGE_STORY" else "BAL_GOKUL"
+        EcosystemHubType.HERITAGE_BAL_GOKUL, EcosystemHubType.DADA_MEMORIAL -> "HERITAGE_STORY"
+        EcosystemHubType.GOKUL_GOPAL -> "BAL_GOKUL"
     }
 
     val categories = when (activeModuleType) {
@@ -178,6 +208,7 @@ fun CommunityEcosystemScreen(
                 !r.category.startsWith("BULLETIN_POST:") &&
                 !r.category.startsWith("EVENT_SEVA:") &&
                 !r.category.startsWith("EVENT_RIDE:") &&
+                !r.category.startsWith("DADA_MEMORIAL_") &&
                 (selectedCategory == null || r.category.equals(selectedCategory, ignoreCase = true))
         }
     }
@@ -186,7 +217,9 @@ fun CommunityEcosystemScreen(
         EcosystemHubType.FAMILY_PRIDE -> if (isGu) "પરિવારના રત્નો – Family Pride" else "BAGLA FAMILY PRIDE (પરિવારના રત્નો)"
         EcosystemHubType.JOBS_EXAMS -> if (isGu) "નોકરી, માર્ગદર્શન & સ્પર્ધાત્મક પરીક્ષા" else "Jobs, Mentorship & Gujarat Exams"
         EcosystemHubType.RURAL_SUPPORT -> if (isGu) "ગ્રામીણ પરિવાર સહાય & રાઇડ શેર" else "Rural Support, Rides & Skills"
-        EcosystemHubType.HERITAGE_BAL_GOKUL -> if (isGu) "પરિવાર વારસો & બાળ ગોકુળ" else "Family Heritage & Bal Gokul"
+        EcosystemHubType.HERITAGE_BAL_GOKUL -> if (isGu) "પરિવાર વારસો" else "Family Heritage"
+        EcosystemHubType.GOKUL_GOPAL -> if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal"
+        EcosystemHubType.DADA_MEMORIAL -> if (isGu) "દાદાની સ્મૃતિ" else "Dada Memorial"
     }
 
     Scaffold(

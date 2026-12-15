@@ -737,8 +737,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            when (rec.moduleType) {
-                                                "PRIDE_VIP" -> onOpenEcosystemHub(EcosystemHubType.FAMILY_PRIDE)
+                                            when {
+                                                rec.moduleType == "PRIDE_VIP" -> onOpenEcosystemHub(EcosystemHubType.FAMILY_PRIDE)
+                                                rec.moduleType == "BAL_GOKUL" -> onOpenEcosystemHub(EcosystemHubType.GOKUL_GOPAL)
+                                                rec.category.startsWith("DADA_MEMORIAL_") -> onOpenEcosystemHub(EcosystemHubType.DADA_MEMORIAL)
                                                 else -> onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL)
                                             }
                                         }
@@ -860,7 +862,7 @@ fun HomeScreen(
             )
         }
 
-        // 6. Exact 9-Item BAGLA PARIVAR Digital Services Grid (Clean 3x3 Order)
+        // 6. Uniform 12-Item BAGLA PARIVAR Digital Services Grid (4 Rows x 3 Columns)
         item {
             HomeDigitalServicesGrid(
                 isGu = isGu,
@@ -870,11 +872,13 @@ fun HomeScreen(
                 onOpenNotices = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) },
                 onOpenFamilyProfiles = onOpenFamilyProfiles,
                 onOpenBloodDonate = { onOpenHub(HubSection.BLOOD_SOS) },
-                onOpenHeritageAndKids = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) },
+                onOpenHeritage = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) },
                 onOpenAnalytics = { onOpenHub(HubSection.ANALYTICS) },
                 onNavigateToProfile = onNavigateToProfile,
                 onOpenAiAgent = onOpenAiAgent,
-                onOpenMusicStudio = onOpenMusicStudio
+                onOpenMusicStudio = onOpenMusicStudio,
+                onOpenDadaMemorial = { onOpenEcosystemHub(EcosystemHubType.DADA_MEMORIAL) },
+                onOpenGokulGopal = { onOpenEcosystemHub(EcosystemHubType.GOKUL_GOPAL) }
             )
         }
 

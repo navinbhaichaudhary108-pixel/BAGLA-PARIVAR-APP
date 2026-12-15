@@ -116,6 +116,8 @@ fun HeritageAndBalGokulScreen(
     language: AppLanguage,
     records: List<CommunityRecord>,
     members: List<FamilyMember>,
+    initialTab: Int = 0,
+    dedicatedMode: Boolean = false,
     onSaveRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onOpenSarthiAi: () -> Unit,
@@ -125,7 +127,7 @@ fun HeritageAndBalGokulScreen(
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
 
-    var subTab by remember { mutableIntStateOf(0) } // 0 = પરિવાર વારસો, 1 = બાળ ગોકુળ
+    var subTab by remember(initialTab) { mutableIntStateOf(initialTab) } // 0 = પરિવાર વારસો, 1 = ગોકુળ ગોપાલ
     var selectedCategory by remember(subTab) { mutableStateOf<String?>(null) }
 
     var showHeritageDialog by remember { mutableStateOf(false) }
@@ -220,7 +222,10 @@ fun HeritageAndBalGokulScreen(
     }
 
     val heritageRecords = remember(records) {
-        records.filter { it.moduleType == "HERITAGE_STORY" }
+        records.filter {
+            it.moduleType == "HERITAGE_STORY" &&
+                !it.category.startsWith("DADA_MEMORIAL_", ignoreCase = true)
+        }
     }
     val balGokulRecords = remember(records) {
         records.filter { it.moduleType == "BAL_GOKUL" }
@@ -247,12 +252,18 @@ fun HeritageAndBalGokulScreen(
         }
     }
 
+    val screenHeading = when {
+        dedicatedMode && subTab == 0 -> if (isGu) "પરિવાર વારસો" else "Family Heritage"
+        dedicatedMode && subTab == 1 -> if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal"
+        else -> if (isGu) "પરિવાર વારસો & ગોકુળ ગોપાલ" else "Family Heritage & Gokul Gopal"
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isGu) "પરિવાર વારસો & બાળ ગોકુળ" else "Family Heritage & Bal Gokul",
+                        text = screenHeading,
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -290,36 +301,38 @@ fun HeritageAndBalGokulScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Primary 2-Tab Switcher: પરિવાર વારસો | બાળ ગોકુળ
-            item {
-                val tabLabels = if (isGu) {
-                    listOf("પરિવાર વારસો", "બાળ ગોકુળ (પ્રતિભા)")
-                } else {
-                    listOf("Family Heritage", "Bal Gokul (Kids)")
-                }
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("heritage_subtab_switcher")
-                ) {
-                    tabLabels.forEachIndexed { idx, label ->
-                        SegmentedButton(
-                            selected = subTab == idx,
-                            onClick = {
-                                subTab = idx
-                                selectedCategory = null
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabLabels.size),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag(if (idx == 0) "tab_heritage" else "tab_bal_gokul")
-                        ) {
-                            Text(
-                                text = label,
-                                fontWeight = if (subTab == idx) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            // 1. Primary 2-Tab Switcher (shown only when opened in combined mode)
+            if (!dedicatedMode) {
+                item {
+                    val tabLabels = if (isGu) {
+                        listOf("પરિવાર વારસો", "ગોકુળ ગોપાલ")
+                    } else {
+                        listOf("Family Heritage", "Gokul Gopal")
+                    }
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("heritage_subtab_switcher")
+                    ) {
+                        tabLabels.forEachIndexed { idx, label ->
+                            SegmentedButton(
+                                selected = subTab == idx,
+                                onClick = {
+                                    subTab = idx
+                                    selectedCategory = null
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabLabels.size),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag(if (idx == 0) "tab_heritage" else "tab_bal_gokul")
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontWeight = if (subTab == idx) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

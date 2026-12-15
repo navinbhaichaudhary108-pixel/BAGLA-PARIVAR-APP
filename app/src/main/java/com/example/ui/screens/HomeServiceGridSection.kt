@@ -21,10 +21,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
@@ -64,6 +66,8 @@ import com.example.ui.theme.HomePrideAmberText
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 import com.example.ui.theme.homeHeritageFontFamily
 import com.example.ui.theme.notionHeadingFontFamily
 
@@ -375,7 +379,9 @@ internal fun HomeFamilyPrideBanner(
 }
 
 /**
- * 6. Exact 9-Item BAGLA PARIVAR Digital Services Grid (Clean 3x3 Order)
+ * 6. Uniform 12-Item BAGLA PARIVAR Digital Services Grid (4 Rows x 3 Columns)
+ * Matches the crisp white surface (#FFFFFF / #1F2421), 1dp #E2E8E4 border, 14dp corners,
+ * and circular #E8F0EC icon badge with #1E4635 icon of the upper "સંબંધ શોધક" card.
  */
 @Composable
 internal fun HomeDigitalServicesGrid(
@@ -386,11 +392,13 @@ internal fun HomeDigitalServicesGrid(
     onOpenNotices: () -> Unit,
     onOpenFamilyProfiles: () -> Unit,
     onOpenBloodDonate: () -> Unit,
-    onOpenHeritageAndKids: () -> Unit,
+    onOpenHeritage: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onOpenAiAgent: () -> Unit,
-    onOpenMusicStudio: () -> Unit = {}
+    onOpenMusicStudio: () -> Unit = {},
+    onOpenDadaMemorial: () -> Unit = {},
+    onOpenGokulGopal: () -> Unit = {}
 ) {
     Text(
         text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
@@ -438,7 +446,7 @@ internal fun HomeDigitalServicesGrid(
                 onClick = onOpenNotices
             )
         }
-        // Row 2: 4. પરિવાર પ્રોફાઇલ, 5. બ્લડ ડોનેટ, 6. વારસો & ગોકુળ
+        // Row 2: 4. પરિવાર પ્રોફાઇલ, 5. બ્લડ ડોનેટ, 6. પરિવાર વારસો
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -466,9 +474,9 @@ internal fun HomeDigitalServicesGrid(
                     .weight(1f)
                     .testTag("eco_heritage"),
                 icon = Icons.AutoMirrored.Filled.MenuBook,
-                label = if (isGu) "વારસો & ગોકુળ" else "Heritage & Kids",
+                label = if (isGu) "પરિવાર વારસો" else "Family Heritage",
                 darkTheme = darkTheme,
-                onClick = onOpenHeritageAndKids
+                onClick = onOpenHeritage
             )
         }
         // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. AI Agent (સ્માર્ટ પરિવાર સહાયક)
@@ -495,96 +503,51 @@ internal fun HomeDigitalServicesGrid(
                 darkTheme = darkTheme,
                 onClick = onNavigateToProfile
             )
-            AiAgentHomeServiceTile(
+            EcosystemActionTile(
                 modifier = Modifier
                     .weight(1f)
                     .testTag("eco_ai_agent"),
+                icon = Icons.Filled.SmartToy,
+                label = "AI Agent",
                 subtitle = if (isGu) "સ્માર્ટ પરિવાર સહાયક" else "Auto Actions",
                 darkTheme = darkTheme,
                 onClick = onOpenAiAgent
             )
         }
-        // Featured Digital Service Tile: 🎵 શુભ પ્રસંગ મ્યુઝિક (AI Celebration & Bhajan Audio Studio)
-        val musicCardBg = if (darkTheme) HomeCardDarkSurface else HomeCardWhite
-        val musicCardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
-        val musicTitleInk = if (darkTheme) MaterialTheme.colorScheme.onSurface else DeepInk
-        val musicSubInk = if (darkTheme) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
-        val homeFont = homeHeritageFontFamily(isGu)
-        Surface(
-            onClick = onOpenMusicStudio,
-            shape = RoundedCornerShape(18.dp),
-            color = musicCardBg,
-            border = BorderStroke(1.dp, musicCardBorder),
-            tonalElevation = 0.dp,
-            shadowElevation = if (darkTheme) 1.dp else 1.5.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("eco_music_studio")
+        // Row 4: 10. શુભ પ્રસંગ મ્યુઝિક, 11. દાદાની સ્મૃતિ (૨૭/૧૦/૨૦૨૬ • શ્રદ્ધાંજલિ), 12. ગોકુળ ગોપાલ
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            EcosystemActionTile(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = HomeActionGreen.copy(alpha = if (darkTheme) 0.25f else 0.12f),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.MusicNote,
-                            contentDescription = if (isGu) "શુભ પ્રસંગ મ્યુઝિક" else "Festive Music",
-                            tint = if (darkTheme) BrightGold else HomeActionGreen,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isGu) "🎵 શુભ પ્રસંગ મ્યુઝિક" else "🎵 Festive Music Studio",
-                        style = TextStyle(
-                            fontFamily = notionHeadingFontFamily(isGu),
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = musicTitleInk
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (isGu) {
-                            "લગ્ન શરણાઈ, પ્રભાતિયા ભજન, જન્મદિવસ અને ગરબા ધૂન બનાવો"
-                        } else {
-                            "Generate Shehnai, Bhajan, Birthday & Garba celebration tunes"
-                        },
-                        style = TextStyle(
-                            fontFamily = homeFont,
-                            fontSize = 12.sp,
-                            color = musicSubInk
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = HomeActionGreen
-                ) {
-                    Text(
-                        text = if (isGu) "ખોલો" else "Open",
-                        style = TextStyle(
-                            fontFamily = homeFont,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        ),
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                    )
-                }
-            }
+                    .weight(1f)
+                    .testTag("eco_music_studio"),
+                icon = Icons.Filled.MusicNote,
+                label = if (isGu) "શુભ પ્રસંગ મ્યુઝિક" else "Festive Music",
+                darkTheme = darkTheme,
+                onClick = onOpenMusicStudio
+            )
+            EcosystemActionTile(
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("eco_dada_memorial"),
+                icon = Icons.Filled.LocalFireDepartment,
+                label = if (isGu) "દાદાની સ્મૃતિ" else "Dada Memorial",
+                subtitle = if (isGu) "૨૭/૧૦/૨૦૨૬ • શ્રદ્ધાંજલિ" else "27/10/2026 • Tribute",
+                darkTheme = darkTheme,
+                onClick = onOpenDadaMemorial
+            )
+            EcosystemActionTile(
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("eco_gokul_gopal"),
+                icon = Icons.Filled.ChildCare,
+                label = if (isGu) "ગોકુળ ગોપાલ" else "Gokul Gopal",
+                darkTheme = darkTheme,
+                onClick = onOpenGokulGopal
+            )
         }
     }
 }
@@ -757,15 +720,21 @@ internal fun EcosystemActionTile(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,
+    subtitle: String? = null,
     darkTheme: Boolean,
     onClick: () -> Unit
 ) {
-    val cardBg = if (darkTheme) HomeCardDarkSurface else HomeCardWhite
-    val cardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
+    val cardBg = if (darkTheme) Color(0xFF1F2421) else Color.White
+    val cardBorder = if (darkTheme) Color(0xFF33443B) else Color(0xFFE2E8E4)
+    val iconCircleBg = if (darkTheme) Color(0xFF26352E) else Color(0xFFE8F0EC)
+    val iconTint = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val titleColor = if (darkTheme) Color(0xFFF8FAFC) else DeepInk
+    val subtitleColor = if (darkTheme) Color(0xFFA7B5AD) else HomeMutedGray
+
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.height(92.dp),
+        shape = RoundedCornerShape(14.dp),
         color = cardBg,
         border = BorderStroke(1.dp, cardBorder),
         tonalElevation = 0.dp,
@@ -773,94 +742,57 @@ internal fun EcosystemActionTile(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+                .fillMaxSize()
+                .padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp)
-            )
+            Surface(
+                color = iconCircleBg,
+                shape = CircleShape,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
                 style = TextStyle(
                     fontFamily = NotoSansGujaratiFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.2.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.2.sp,
-                    color = if (darkTheme) MaterialTheme.colorScheme.onSurface else DeepInk
+                    letterSpacing = 0.1.sp,
+                    color = titleColor
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-        }
-    }
-}
-
-@Composable
-internal fun AiAgentHomeServiceTile(
-    modifier: Modifier = Modifier,
-    subtitle: String,
-    darkTheme: Boolean,
-    onClick: () -> Unit
-) {
-    val cardBg = if (darkTheme) HomeCardDarkSurface else HomeCardWhite
-    val cardBorder = if (darkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = cardBg,
-        border = BorderStroke(1.dp, cardBorder),
-        tonalElevation = 0.dp,
-        shadowElevation = if (darkTheme) 1.dp else 1.5.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.SmartToy,
-                contentDescription = "AI Agent",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(21.dp)
-            )
-            Text(
-                text = "AI Agent",
-                style = TextStyle(
-                    fontFamily = InterFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.15.sp,
-                    color = if (darkTheme) MaterialTheme.colorScheme.onSurface else DeepInk
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = subtitle,
-                style = TextStyle(
-                    fontFamily = NotoSansGujaratiFamily,
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.8.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.15.sp,
-                    color = if (darkTheme) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    style = TextStyle(
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 9.sp,
+                        lineHeight = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.1.sp,
+                        color = subtitleColor
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
