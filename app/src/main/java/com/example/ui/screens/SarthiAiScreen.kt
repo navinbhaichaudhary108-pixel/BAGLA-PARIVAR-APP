@@ -8,14 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -83,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,12 +112,12 @@ import com.example.domain.ContactAndExportHelpers
 import com.example.domain.NavinAiAssistMode
 import com.example.domain.NavinAiMediaHelpers
 import com.example.domain.NavinAiPdfExporter
+import com.example.domain.NavinVoiceConversationBridge
 import com.example.domain.PendingAiAttachment
 import com.example.domain.SarthiTextSanitizer
 import com.example.ui.components.NavinAiAttachmentSheet
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiBotanicalWatermarkCanvas
-import com.example.ui.components.NavinAiDeepSage
 import com.example.ui.components.NavinAiEditorialDocument
 import com.example.ui.components.NavinAiEmerald
 import com.example.ui.components.NavinAiEmeraldLight
@@ -130,8 +125,6 @@ import com.example.ui.components.NavinAiGeneratedImageCard
 import com.example.ui.components.NavinAiPdfExportBanner
 import com.example.ui.components.NavinAiPendingAttachmentStrip
 import com.example.ui.components.NavinAiUserAttachmentPreview
-import com.example.ui.components.NavinAiWarmGold
-import com.example.ui.components.NavinAiWarmGoldSoft
 import com.example.ui.components.NavinDarkCanvasTop
 import com.example.ui.components.NavinDarkChipBorder
 import com.example.ui.components.NavinEditorialBodyInk
@@ -220,17 +213,17 @@ fun SarthiAiScreen(
     var livePartialTranscript by remember { mutableStateOf("") }
     var lastAutoSpokenMsgId by remember { mutableStateOf<String?>(null) }
     var pendingAutoListenAfterTts by remember { mutableStateOf(false) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var ttsReady by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
     val listState = rememberLazyListState()
 
     val canvasBg = if (isDark) NavinDarkCanvasTop else NavinEditorialCream
-    val elevatedPillBg = if (isDark) Color(0xFF1A251F) else NavinEditorialCreamElevated
+    val elevatedPillBg = if (isDark) Color(0xFF1F2421) else Color.White
     val borderColor = if (isDark) NavinEditorialTableBorderDark else NavinEditorialTableBorder
     val dividerColor = if (isDark) NavinEditorialDividerDark else NavinEditorialDivider
-    val forestGreen = if (isDark) NavinAiEmeraldLight else NavinAiEmerald
+    val forestGreen = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
     val headingInk = if (isDark) Color(0xFFF3F1EA) else NavinEditorialCharcoal
-    val bodyInk = if (isDark) Color(0xFFE7ECE9) else NavinEditorialBodyInk
+    val bodyInk = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420)
     val mutedInk = if (isDark) Color(0xFFA7B5AD) else NavinEditorialMutedInk
     val uiFont = navinEditorialUiFontFamily(isGu)
 
@@ -245,93 +238,11 @@ fun SarthiAiScreen(
         onDispose { onInputFocusChanged(false) }
     }
 
-    // Text-to-Speech engine tied cleanly to composable lifecycle with UtteranceProgressListener
-    var ttsReady by remember { mutableStateOf(false) }
-    val tts = remember {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val guLocale = Locale("gu", "IN")
-                val res = engine?.setLanguage(guLocale)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine?.setLanguage(Locale("en", "IN"))
-                }
-                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        mainHandler.post {
-                            speakingMsgId = utteranceId
-                        }
-                    }
-
-                    override fun onDone(utteranceId: String?) {
-                        mainHandler.post {
-                            if (speakingMsgId == utteranceId) {
-                                speakingMsgId = null
-                            }
-                            if (liveVoiceActive) {
-                                pendingAutoListenAfterTts = true
-                            }
-                        }
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        mainHandler.post {
-                            if (speakingMsgId == utteranceId) {
-                                speakingMsgId = null
-                            }
-                        }
-                    }
-                })
-                ttsReady = true
-            }
-        }
-        engine
-    }
-    val speechRecognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
-        } else {
-            null
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching {
-                speechRecognizer?.cancel()
-                speechRecognizer?.destroy()
-            }
-            runCatching {
-                tts?.stop()
-                tts?.shutdown()
-            }
-        }
-    }
-
-    fun speakMessage(msg: AiChatMessage) {
-        if (!ttsReady || tts == null) {
-            voiceNotice = if (isGu) "વોઇસ સ્પીકર તૈયાર નથી." else "Text-to-Speech engine not ready."
-            return
-        }
-        val locale = when {
-            liveVoiceActive && liveVoiceLang == LiveVoiceLanguage.HINDI -> Locale("hi", "IN")
-            liveVoiceActive && liveVoiceLang == LiveVoiceLanguage.ENGLISH -> Locale("en", "IN")
-            liveVoiceActive && liveVoiceLang == LiveVoiceLanguage.GUJARATI -> Locale("gu", "IN")
-            isGu -> Locale("gu", "IN")
-            else -> Locale("en", "IN")
-        }
-        val check = tts.setLanguage(locale)
-        if (check == TextToSpeech.LANG_MISSING_DATA || check == TextToSpeech.LANG_NOT_SUPPORTED) {
-            tts.setLanguage(Locale.getDefault())
-        }
-        val cleanSpeech = SarthiTextSanitizer.sanitizeForTts(msg.text).take(3500)
-        if (cleanSpeech.isBlank()) return
-        speakingMsgId = msg.id
-        tts.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, msg.id)
-    }
+    // Bridge holder initialized below after helper lambdas are declared
+    val voiceBridgeHolder = remember { arrayOfNulls<NavinVoiceConversationBridge>(1) }
 
     fun stopSpeaking() {
-        runCatching { tts?.stop() }
+        voiceBridgeHolder[0]?.stopSpeaking()
         speakingMsgId = null
         pendingAutoListenAfterTts = false
     }
@@ -468,7 +379,7 @@ fun SarthiAiScreen(
         }
     }
 
-    // Gujarati Voice Recognition Launcher (zero runtime permission needed)
+    // System Speech Dialog Fallback Launcher (used for composer mic & when SpeechRecognizer is unavailable)
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -480,7 +391,12 @@ fun SarthiAiScreen(
             if (!spoken.isNullOrBlank()) {
                 voiceNotice = null
                 input = ""
-                sendQuery(spoken)
+                sendQuery(
+                    queryText = spoken,
+                    attachmentOverride = if (liveVoiceActive) null else pendingAttachment,
+                    modeOverride = if (liveVoiceActive) NavinAiAssistMode.AUTO else activeMode,
+                    fromLiveVoice = liveVoiceActive
+                )
             }
         }
     }
@@ -490,9 +406,14 @@ fun SarthiAiScreen(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langCode)
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
             putExtra(
                 RecognizerIntent.EXTRA_PROMPT,
-                if (isGu) "Navin AI ને ગુજરાતીમાં બોલીને પૂછો..." else "Speak to Navin AI..."
+                when (langCode) {
+                    "hi-IN" -> "Navin AI से हिन्दी में बोलकर पूछें..."
+                    "en-IN" -> "Speak to Navin AI..."
+                    else -> if (isGu) "Navin AI ને ગુજરાતીમાં બોલીને પૂછો..." else "Speak to Navin AI..."
+                }
             )
         }
         runCatching { voiceLauncher.launch(intent) }.onFailure {
@@ -504,10 +425,133 @@ fun SarthiAiScreen(
         }
     }
 
+    // Fresh references for native Android SpeechRecognizer + TTS callbacks
+    val latestLiveVoiceActive by rememberUpdatedState(liveVoiceActive)
+    val latestIsGu by rememberUpdatedState(isGu)
+    val latestSendQuery by rememberUpdatedState<(String) -> Unit>({ spokenText ->
+        sendQuery(
+            queryText = spokenText,
+            attachmentOverride = null,
+            modeOverride = NavinAiAssistMode.AUTO,
+            fromLiveVoice = true
+        )
+    })
+    val latestLaunchVoiceFallback by rememberUpdatedState<(String) -> Unit>({ bcp47 ->
+        launchVoiceInput(bcp47)
+    })
+
+    val voiceBridge = remember(context) {
+        NavinVoiceConversationBridge(
+            context = context,
+            callbacks = object : NavinVoiceConversationBridge.Callbacks {
+                override fun onTtsReady(ready: Boolean) {
+                    ttsReady = ready
+                }
+
+                override fun onTtsStart(utteranceId: String) {
+                    speakingMsgId = utteranceId
+                }
+
+                override fun onTtsDone(utteranceId: String) {
+                    if (speakingMsgId == utteranceId) {
+                        speakingMsgId = null
+                    }
+                    if (latestLiveVoiceActive) {
+                        pendingAutoListenAfterTts = true
+                    }
+                }
+
+                override fun onTtsError(utteranceId: String) {
+                    if (speakingMsgId == utteranceId) {
+                        speakingMsgId = null
+                    }
+                }
+
+                override fun onListeningChanged(listening: Boolean) {
+                    liveVoiceListening = listening
+                    if (listening) {
+                        voiceNotice = null
+                    }
+                }
+
+                override fun onPartialResult(partial: String) {
+                    livePartialTranscript = partial
+                }
+
+                override fun onFinalResult(text: String) {
+                    livePartialTranscript = ""
+                    latestSendQuery(text)
+                }
+
+                override fun onRecognitionError(errorCode: Int, recoverable: Boolean) {
+                    livePartialTranscript = ""
+                    if (!latestLiveVoiceActive) return
+                    voiceNotice = when {
+                        recoverable -> if (latestIsGu) {
+                            "અવાજ સંભળાયો નહીં — ફરી બોલવા 'હવે બોલો' ટૅપ કરો."
+                        } else {
+                            "Didn't catch that — tap 'Speak Now' to speak again."
+                        }
+                        errorCode == SpeechRecognizer.ERROR_NETWORK ||
+                            errorCode == SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> if (latestIsGu) {
+                            "વૉઇસ માટે ઇન્ટરનેટ જરૂરી છે — કનેક્શન તપાસી 'હવે બોલો' ટૅપ કરો."
+                        } else {
+                            "Internet connection needed for voice recognition — tap 'Speak Now' to retry."
+                        }
+                        errorCode == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> if (latestIsGu) {
+                            "માઈકની પરવાનગી જરૂરી છે — 'હવે બોલો' ટૅપ કરીને પરવાનગી આપો."
+                        } else {
+                            "Microphone permission required — tap 'Speak Now' to allow."
+                        }
+                        else -> if (latestIsGu) {
+                            "વૉઇસ સેવા વ્યસ્ત છે — ફરી બોલવા 'હવે બોલો' ટૅપ કરો."
+                        } else {
+                            "Voice recognizer busy — tap 'Speak Now' to try again."
+                        }
+                    }
+                }
+
+                override fun onFallbackToDialog(bcp47: String) {
+                    livePartialTranscript = ""
+                    if (latestLiveVoiceActive) {
+                        latestLaunchVoiceFallback(bcp47)
+                    }
+                }
+            }
+        ).also { voiceBridgeHolder[0] = it }
+    }
+
+    DisposableEffect(voiceBridge) {
+        onDispose {
+            voiceBridgeHolder[0] = null
+            voiceBridge.release()
+        }
+    }
+
+    fun speakMessage(msg: AiChatMessage) {
+        if (!voiceBridge.isTtsReady()) {
+            voiceNotice = if (isGu) "વોઇસ સ્પીકર તૈયાર નથી." else "Text-to-Speech engine not ready."
+            return
+        }
+        val bcp47 = when {
+            liveVoiceActive -> liveVoiceLang.bcp47
+            isGu -> "gu-IN"
+            else -> "en-IN"
+        }
+        val started = voiceBridge.speak(
+            utteranceId = msg.id,
+            rawText = msg.text,
+            bcp47Locale = bcp47
+        )
+        if (started) {
+            speakingMsgId = msg.id
+        }
+    }
+
     fun stopContinuousListening() {
         liveVoiceListening = false
         livePartialTranscript = ""
-        runCatching { speechRecognizer?.cancel() }
+        voiceBridge.stopListening()
     }
 
     fun startContinuousListening() {
@@ -516,75 +560,14 @@ fun SarthiAiScreen(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (!hasAudioPerm || speechRecognizer == null) {
+        if (!hasAudioPerm) {
             launchVoiceInput(liveVoiceLang.bcp47)
             return
         }
         stopSpeaking()
         livePartialTranscript = ""
-        val listenIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, liveVoiceLang.bcp47)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, liveVoiceLang.bcp47)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        speechRecognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                liveVoiceListening = true
-                voiceNotice = null
-            }
-
-            override fun onBeginningOfSpeech() {
-                liveVoiceListening = true
-            }
-
-            override fun onRmsChanged(rmsdB: Float) = Unit
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() {
-                liveVoiceListening = false
-            }
-
-            override fun onError(error: Int) {
-                liveVoiceListening = false
-                livePartialTranscript = ""
-                if (liveVoiceActive && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
-                    // Gently stay in Ready state so elders can tap Speak Now or retry without noisy errors
-                    voiceNotice = if (isGu) "અવાજ સંભળાયો નહીં — ફરી બોલવા 'હવે બોલો' ટૅપ કરો." else "Didn't catch that — tap 'Speak Now' to speak again."
-                }
-            }
-
-            override fun onResults(results: Bundle?) {
-                liveVoiceListening = false
-                val spoken = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                livePartialTranscript = ""
-                if (!spoken.isNullOrBlank()) {
-                    sendQuery(queryText = spoken, attachmentOverride = null, modeOverride = NavinAiAssistMode.AUTO, fromLiveVoice = true)
-                }
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
-                    ?.trim()
-                if (!partial.isNullOrBlank()) {
-                    livePartialTranscript = partial
-                }
-            }
-
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-        runCatching {
-            speechRecognizer.startListening(listenIntent)
-            liveVoiceListening = true
-        }.onFailure {
-            liveVoiceListening = false
-            launchVoiceInput(liveVoiceLang.bcp47)
-        }
+        voiceNotice = null
+        voiceBridge.startListening(liveVoiceLang.bcp47)
     }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
@@ -593,6 +576,7 @@ fun SarthiAiScreen(
         liveVoiceActive = true
         lastAutoSpokenMsgId = uiState.messages.lastOrNull { !it.fromUser }?.id
         if (granted) {
+            voiceNotice = null
             startContinuousListening()
         } else {
             voiceNotice = if (isGu) {
@@ -601,6 +585,20 @@ fun SarthiAiScreen(
                 "Using standard voice dialog since microphone permission was declined."
             }
             launchVoiceInput(liveVoiceLang.bcp47)
+        }
+    }
+
+    fun requestListenNowWithPermission() {
+        if (uiState.busy) return
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPerm) {
+            liveVoiceActive = true
+            startContinuousListening()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -736,7 +734,7 @@ fun SarthiAiScreen(
                     }
                 }
 
-                // 3 Uniform #1E4635-Outlined Header Pills: 🎙️ લાઈવ વૉઇસ | + નવી | હિસ્ટ્રી
+                // Full-Width 3-Equal-Column Header Action Bar: 🎙️ લાઈવ વૉઇસ | + નવી ચેટ | ચેટ હિસ્ટ્રી
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -744,17 +742,23 @@ fun SarthiAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val actionButtonFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
+                    val actionSurfaceColor = if (isDark) Color(0xFF1F2421) else Color.White
+
                     Surface(
                         onClick = { toggleLiveVoiceMode() },
-                        shape = RoundedCornerShape(99.dp),
-                        color = if (liveVoiceActive) RoyalSageGreen else elevatedPillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (liveVoiceActive) RoyalSageGreen else actionSurfaceColor,
                         border = BorderStroke(1.dp, headerPillOutline),
                         modifier = Modifier
-                            .height(34.dp)
+                            .weight(1f)
+                            .height(38.dp)
                             .testTag("navin_ai_live_voice_toggle")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -764,15 +768,17 @@ fun SarthiAiScreen(
                                     if (isGu) "🎙️ લાઈવ વૉઇસ" else "🎙️ Live Voice"
                                 },
                                 style = TextStyle(
-                                    fontFamily = uiFont,
+                                    fontFamily = actionButtonFont,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.1.sp
+                                    letterSpacing = 0.1.sp,
+                                    platformStyle = gujaratiSafePlatformStyle
                                 ),
                                 color = if (liveVoiceActive) Color.White else headerPillInk,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -787,58 +793,68 @@ fun SarthiAiScreen(
                             activeMode = NavinAiAssistMode.AUTO
                             aiViewModel.clearChat()
                         },
-                        shape = RoundedCornerShape(99.dp),
-                        color = elevatedPillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        color = actionSurfaceColor,
                         border = BorderStroke(1.dp, headerPillOutline),
                         modifier = Modifier
-                            .height(34.dp)
+                            .weight(1f)
+                            .height(38.dp)
                             .testTag("sarthi_ai_clear_button")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isGu) "+ નવી" else "+ New",
+                                text = if (isGu) "+ નવી ચેટ" else "+ New Chat",
                                 style = TextStyle(
-                                    fontFamily = uiFont,
+                                    fontFamily = actionButtonFont,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.15.sp
+                                    letterSpacing = 0.1.sp,
+                                    platformStyle = gujaratiSafePlatformStyle
                                 ),
                                 color = headerPillInk,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
                     Surface(
                         onClick = { showHistoryDialog = true },
-                        shape = RoundedCornerShape(99.dp),
-                        color = elevatedPillBg,
+                        shape = RoundedCornerShape(12.dp),
+                        color = actionSurfaceColor,
                         border = BorderStroke(1.dp, headerPillOutline),
                         modifier = Modifier
-                            .height(34.dp)
+                            .weight(1f)
+                            .height(38.dp)
                             .testTag("navin_ai_history_button")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isGu) "હિસ્ટ્રી" else "History",
+                                text = if (isGu) "ચેટ હિસ્ટ્રી" else "Chat History",
                                 style = TextStyle(
-                                    fontFamily = uiFont,
+                                    fontFamily = actionButtonFont,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.15.sp
+                                    letterSpacing = 0.1.sp,
+                                    platformStyle = gujaratiSafePlatformStyle
                                 ),
                                 color = headerPillInk,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -864,7 +880,7 @@ fun SarthiAiScreen(
                         liveVoiceLang = newLang
                         if (liveVoiceListening) {
                             stopContinuousListening()
-                            startContinuousListening()
+                            requestListenNowWithPermission()
                         }
                     },
                     onToggleMute = {
@@ -875,10 +891,10 @@ fun SarthiAiScreen(
                     },
                     onStopSpeaking = {
                         stopSpeaking()
-                        startContinuousListening()
+                        requestListenNowWithPermission()
                     },
                     onTapListenNow = {
-                        startContinuousListening()
+                        requestListenNowWithPermission()
                     },
                     onEndLiveVoice = {
                         toggleLiveVoiceMode()
@@ -977,6 +993,7 @@ fun SarthiAiScreen(
                             size = 72.dp,
                             showGoldenLeafAccents = true,
                             containerColor = RoyalSageGreen,
+                            isDark = isDark,
                             contentDescriptionText = if (isGu) "Navin AI લોગો" else "Navin AI Logo",
                             modifier = Modifier.testTag("navin_ai_center_banyan_emblem")
                         )
@@ -1236,27 +1253,32 @@ fun SarthiAiScreen(
                 )
             }
 
-            // 4. Multimodal Floating Pill Input Bar ('+') + Text Field + Warm Gold Mic + Deep Sage Send
+            // 4. Unified Notion-Style Floating Pill Input Bar ('+') + Text Field + Soft Sage Mic + Royal Sage Send
+            val composerBg = if (isDark) Color(0xFF1F2421) else Color.White
+            val composerBorderColor = if (isDark) {
+                RoyalSageGreenDarkAccent.copy(alpha = if (isInputFocused) 0.90f else 0.65f)
+            } else {
+                RoyalSageGreen
+            }
+            val softSageCircleBg = if (isDark) Color(0xFF26352E) else Color(0xFFE8F0EC)
+            val softSageIconTint = if (isDark) Color(0xFF86C5A7) else RoyalSageGreen
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 54.dp),
                     shape = RoundedCornerShape(28.dp),
-                    color = elevatedPillBg,
+                    color = composerBg,
                     border = BorderStroke(
-                        width = 1.dp,
-                        color = if (isInputFocused || pendingAttachment != null || activeMode != NavinAiAssistMode.AUTO) {
-                            NavinAiEmerald.copy(alpha = 0.72f)
-                        } else {
-                            if (isDark) NavinDarkChipBorder else borderColor
-                        }
+                        width = 1.2.dp,
+                        color = composerBorderColor
                     ),
-                    shadowElevation = 2.dp
+                    shadowElevation = 3.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -1273,9 +1295,9 @@ fun SarthiAiScreen(
                                 .clip(CircleShape)
                                 .background(
                                     if (pendingAttachment != null || activeMode != NavinAiAssistMode.AUTO) {
-                                        NavinAiEmerald.copy(alpha = 0.18f)
+                                        RoyalSageGreen.copy(alpha = if (isDark) 0.42f else 0.18f)
                                     } else {
-                                        if (isDark) NavinEditorialTableHeaderBgDark else NavinEditorialTableHeaderBg
+                                        softSageCircleBg
                                     }
                                 )
                                 .testTag("navin_ai_attach_button")
@@ -1283,7 +1305,7 @@ fun SarthiAiScreen(
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = if (isGu) "ફોટો, કેમેરા અથવા PDF જોડો" else "Attach photo, camera, or PDF",
-                                tint = forestGreen,
+                                tint = softSageIconTint,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -1341,7 +1363,7 @@ fun SarthiAiScreen(
                                     letterSpacing = 0.2.sp,
                                     platformStyle = gujaratiSafePlatformStyle
                                 ),
-                                cursorBrush = SolidColor(NavinAiEmerald),
+                                cursorBrush = SolidColor(softSageIconTint),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(
                                     onSend = {
@@ -1362,37 +1384,35 @@ fun SarthiAiScreen(
                             )
                         }
 
-                        // Warm Gold Voice Microphone Button (Gujarati / Hindi / English voice input)
+                        // Cohesive Soft Sage-Green Voice Microphone Button
                         IconButton(
-                            onClick = { launchVoiceInput() },
+                            onClick = { launchVoiceInput(if (liveVoiceActive) liveVoiceLang.bcp47 else if (isGu) "gu-IN" else "en-IN") },
                             enabled = !uiState.busy,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isDark) Color(0xFF2D2512) else NavinAiWarmGoldSoft
-                                )
+                                .background(softSageCircleBg)
                                 .testTag("sarthi_ai_mic_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = if (isGu) "ગુજરાતી વોઇસ સર્ચ" else "Gujarati Voice Search",
-                                tint = NavinAiWarmGold,
+                                tint = softSageIconTint,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
 
                         Spacer(Modifier.width(6.dp))
 
-                        // Deep Sage / Forest Green Send Button
+                        // Royal Sage-Green Send Button
                         val canSend = !uiState.busy && !preparingAttachment && (input.isNotBlank() || pendingAttachment != null)
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (canSend) NavinAiDeepSage
-                                    else NavinAiDeepSage.copy(alpha = if (isDark) 0.42f else 0.30f)
+                                    if (canSend) RoyalSageGreen
+                                    else RoyalSageGreen.copy(alpha = if (isDark) 0.42f else 0.30f)
                                 )
                                 .clickable(enabled = canSend) {
                                     val toSend = input.trim()

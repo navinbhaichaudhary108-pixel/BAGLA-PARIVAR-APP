@@ -101,12 +101,13 @@ fun NavinLiveVoicePanel(
 
     val gradientBg = Brush.horizontalGradient(
         colors = if (isDark) {
-            listOf(Color(0xFF102A20), Color(0xFF193C2D))
+            listOf(Color(0xFF142E23), Color(0xFF1E4635))
         } else {
-            listOf(Color(0xFF163A2B), Color(0xFF1E4635))
+            listOf(Color(0xFF183B2C), Color(0xFF1E4635))
         }
     )
-    val goldAccent = Color(0xFFF3D27A)
+    val softSageAccent = Color(0xFFE8F0EC)
+    val mintHighlight = Color(0xFF86C5A7)
     val statusText = when (stage) {
         LiveVoiceStage.LISTENING -> if (isGu) "🎙️ સાંભળી રહ્યા છીએ... નિરાંતે બોલો" else "🎙️ Listening... Speak naturally"
         LiveVoiceStage.THINKING -> if (isGu) "✨ Navin AI જવાબ તૈયાર કરી રહ્યા છે..." else "✨ Navin AI is thinking..."
@@ -117,12 +118,12 @@ fun NavinLiveVoicePanel(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("navin_live_voice_panel"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.45f)),
-        shadowElevation = 4.dp
+        border = BorderStroke(1.dp, mintHighlight.copy(alpha = 0.45f)),
+        shadowElevation = 3.dp
     ) {
         Column(
             modifier = Modifier
@@ -143,7 +144,7 @@ fun NavinLiveVoicePanel(
                         .background(
                             when (stage) {
                                 LiveVoiceStage.LISTENING -> Color(0xFF22C55E).copy(alpha = 0.28f)
-                                LiveVoiceStage.SPEAKING -> goldAccent.copy(alpha = 0.28f)
+                                LiveVoiceStage.SPEAKING -> mintHighlight.copy(alpha = 0.26f)
                                 else -> Color.White.copy(alpha = 0.14f)
                             }
                         ),
@@ -156,7 +157,7 @@ fun NavinLiveVoicePanel(
                             else -> Icons.Filled.GraphicEq
                         },
                         contentDescription = statusText,
-                        tint = goldAccent,
+                        tint = softSageAccent,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -170,7 +171,7 @@ fun NavinLiveVoicePanel(
                             fontFamily = uiFont,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = goldAccent
+                            color = mintHighlight
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -205,7 +206,7 @@ fun NavinLiveVoicePanel(
             if (partialTranscript.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color.White.copy(alpha = 0.11f),
+                    color = Color.White.copy(alpha = 0.12f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -215,7 +216,7 @@ fun NavinLiveVoicePanel(
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xFFFDF8EC)
+                            color = Color.White
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -227,25 +228,26 @@ fun NavinLiveVoicePanel(
             // Language pills (ગુજરાતી / हिन्दी / English)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LiveVoiceLanguage.entries.forEach { lang ->
                     val selected = lang == selectedLang
                     Surface(
                         onClick = { onSelectLang(lang) },
-                        shape = RoundedCornerShape(99.dp),
-                        color = if (selected) goldAccent else Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.10f),
                         border = BorderStroke(
                             1.dp,
-                            if (selected) goldAccent else Color.White.copy(alpha = 0.24f)
+                            if (selected) Color.White else Color.White.copy(alpha = 0.28f)
                         ),
                         modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = 34.dp)
                             .testTag("navin_live_voice_lang_${lang.name.lowercase()}")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -254,8 +256,10 @@ fun NavinLiveVoicePanel(
                                     fontFamily = uiFont,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color(0xFF153427) else Color.White
-                                )
+                                    color = if (selected) Color(0xFF1E4635) else Color.White
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -329,8 +333,8 @@ fun NavinLiveVoicePanel(
                         enabled = stage != LiveVoiceStage.THINKING,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = goldAccent,
-                            contentColor = Color(0xFF143225)
+                            containerColor = softSageAccent,
+                            contentColor = Color(0xFF1E4635)
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier

@@ -83,9 +83,10 @@ fun NavinAiBanyanEmblem(
     showGoldenLeafAccents: Boolean = false,
     contentDescriptionText: String? = "Navin AI",
     containerColor: Color = NavinAiEmerald,
+    isDark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier
 ) {
-    val outerSize = if (showGoldenLeafAccents) size * 1.28f else size
+    val outerSize = if (showGoldenLeafAccents) size * 1.30f else size
     val semanticMod = if (contentDescriptionText != null) {
         modifier.semantics {
             contentDescription = contentDescriptionText
@@ -100,19 +101,16 @@ fun NavinAiBanyanEmblem(
         contentAlignment = Alignment.Center
     ) {
         if (showGoldenLeafAccents) {
+            val haloFill = if (isDark) {
+                containerColor.copy(alpha = 0.25f)
+            } else {
+                Color(0xFFE6EFEA)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                containerColor.copy(alpha = 0.22f),
-                                containerColor.copy(alpha = 0.07f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .background(haloFill)
             )
         }
         Box(
@@ -152,16 +150,17 @@ fun NavinAiNavBadgeIcon(
 }
 
 /**
- * Soft, understated botanical Banyan leaf line-art watermark layer for the Navin AI screen.
- * Keeps contrast ultra-subtle so text and chat bubbles remain effortlessly legible.
+ * Ultra-subtle 3% opacity botanical leaf line-art watermark layer for the Navin AI welcome screen.
+ * Keeps contrast minimal so text and chat messages remain crisp and distraction-free.
  */
 @Composable
 fun NavinAiBotanicalWatermarkCanvas(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val leafFill = if (isDark) NavinSageMid.copy(alpha = 0.10f) else NavinSageDeep.copy(alpha = 0.045f)
-    val leafStroke = if (isDark) NavinAntiqueGold.copy(alpha = 0.08f) else NavinAntiqueGold.copy(alpha = 0.09f)
+    val watermarkTint = if (isDark) Color.White else Color(0xFF1E4635)
+    val leafFill = watermarkTint.copy(alpha = 0.03f)
+    val leafStroke = watermarkTint.copy(alpha = 0.03f)
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
