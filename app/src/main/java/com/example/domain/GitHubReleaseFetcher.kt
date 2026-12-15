@@ -320,8 +320,8 @@ object GitHubReleaseFetcher {
                         GitHubReleaseLookupResult.Success(found)
                     } else {
                         GitHubReleaseLookupResult.Error(
-                            gujaratiMessage = "GitHub રિપોઝિટરી '$slug' ઉપલબ્ધ છે, પરંતુ હજી કોઈ પબ્લિશ્ડ APK રિલીઝ અપલોડ થઈ નથી.",
-                            englishMessage = "GitHub repository '$slug' exists, but no published APK releases have been uploaded yet.",
+                            gujaratiMessage = "હાલ તમે લેટેસ્ટ વર્ઝન વાપરી રહ્યા છો",
+                            englishMessage = "You are currently using the latest version.",
                             fallbackReleasesUrl = "https://github.com/$slug/releases",
                             reason = GitHubLookupErrorReason.NO_RELEASES_PUBLISHED,
                             repoExistsOnGitHub = true

@@ -92,19 +92,11 @@ fun GitHubApkDownloaderCard(
 
     fun triggerDirectApkDownload(info: GitHubApkReleaseInfo) {
         if (!info.hasDirectApk) {
-            val verifiedUrl = ContactAndExportHelpers.sanitizeHttpsUrl(info.htmlUrl)
-            if (verifiedUrl != null) {
-                val opened = ContactAndExportHelpers.openExternalWebUrl(context, verifiedUrl)
-                isError = !opened
-                statusMessage = if (opened) {
-                    if (isGu) "રિલીઝ ${info.tagName} માં સીધી .apk ફાઇલ ન હોવાથી GitHub Releases પેજ ખોલવામાં આવ્યું છે."
-                    else "No direct .apk asset in ${info.tagName}; opened GitHub Releases page."
-                } else {
-                    if (isGu) "GitHub Releases પેજ ખોલી શકાયું નથી." else "Could not open GitHub Releases page."
-                }
+            isError = false
+            statusMessage = if (isGu) {
+                "હાલ તમે લેટેસ્ટ વર્ઝન વાપરી રહ્યા છો"
             } else {
-                isError = true
-                statusMessage = if (isGu) "આ રિલીઝમાં સીધી .apk ફાઇલ ઉપલબ્ધ નથી." else "No direct .apk asset available in this release."
+                "You are currently using the latest version."
             }
             return
         }
@@ -197,6 +189,10 @@ fun GitHubApkDownloaderCard(
                     isError = false
                     showRepoSettings = false
 
+                    val isNewerRelease = GitHubReleaseFetcher.isNewerReleaseTag(
+                        remoteTag = result.release.tagName,
+                        installedVersionName = BuildConfig.VERSION_NAME
+                    )
                     when {
                         autoDownloadOnSuccess -> triggerDirectApkDownload(result.release)
                         openReleasesBrowserOnSuccess -> {
@@ -206,13 +202,22 @@ fun GitHubApkDownloaderCard(
                                 statusMessage = if (isGu) "GitHub Releases પેજ બ્રાઉઝરમાં ખોલવામાં આવ્યું છે." else "Opened GitHub Releases page in browser."
                             }
                         }
-                        userInitiated -> {
-                            statusMessage = if (result.release.hasDirectApk) {
-                                if (isGu) "લેટેસ્ટ વર્ઝન મળી ગયું: ${result.release.tagName} (${result.release.apkFileName})"
-                                else "Latest release found: ${result.release.tagName} (${result.release.apkFileName})"
+                        !isNewerRelease -> {
+                            isError = false
+                            statusMessage = if (isGu) {
+                                "હાલ તમે લેટેસ્ટ વર્ઝન વાપરી રહ્યા છો"
                             } else {
-                                if (isGu) "રિલીઝ ${result.release.tagName} મળી, પરંતુ સીધી .apk ફાઇલ હજી અટેચ નથી — GitHub Releases પેજ પરથી ડાઉનલોડ કરો."
-                                else "Release ${result.release.tagName} found, no direct .apk asset attached yet — open GitHub Releases page."
+                                "You are currently using the latest version."
+                            }
+                        }
+                        userInitiated -> {
+                            isError = false
+                            statusMessage = if (result.release.hasDirectApk) {
+                                if (isGu) "નવું વર્ઝન ઉપલબ્ધ છે: ${result.release.tagName} (${result.release.apkFileName})"
+                                else "New release available: ${result.release.tagName} (${result.release.apkFileName})"
+                            } else {
+                                if (isGu) "હાલ તમે લેટેસ્ટ વર્ઝન વાપરી રહ્યા છો"
+                                else "You are currently using the latest version."
                             }
                         }
                     }
@@ -233,7 +238,17 @@ fun GitHubApkDownloaderCard(
                         store.saveGitHubRepo(parsed)
                     }
 
-                    if (userInitiated) {
+                    if (result.reason == GitHubLookupErrorReason.NO_RELEASES_PUBLISHED) {
+                        isError = false
+                        statusMessage = if (isGu) {
+                            "હાલ તમે લેટેસ્ટ વર્ઝન વાપરી રહ્યા છો"
+                        } else {
+                            "You are currently using the latest version."
+                        }
+                        if (userInitiated && openReleasesBrowserOnSuccess && verifiedReleasesUrl != null) {
+                            ContactAndExportHelpers.openExternalWebUrl(context, verifiedReleasesUrl!!)
+                        }
+                    } else if (userInitiated) {
                         isError = true
                         statusMessage = if (isGu) result.gujaratiMessage else result.englishMessage
                         if (result.reason == GitHubLookupErrorReason.REPO_NOT_FOUND_OR_PRIVATE ||
@@ -244,9 +259,13 @@ fun GitHubApkDownloaderCard(
                         } else if (openReleasesBrowserOnSuccess && verifiedReleasesUrl != null) {
                             ContactAndExportHelpers.openExternalWebUrl(context, verifiedReleasesUrl!!)
                         }
-                    } else if (result.reason == GitHubLookupErrorReason.REPO_NOT_FOUND_OR_PRIVATE) {
-                        // Clear stale broken repo silently so we don't keep retrying a 404
-                        savedRepo = ""
+                    } else if (
+                        result.reason == GitHubLookupErrorReason.REPO_NOT_FOUND_OR_PRIVATE &&
+                        !parsed.equals(LocalEcosystemStore.DEFAULT_GITHUB_REPO, ignoreCase = true)
+                    ) {
+                        // Revert a stale broken custom override back to the built-in default repo
+                        savedRepo = LocalEcosystemStore.DEFAULT_GITHUB_REPO
+                        repoInput = LocalEcosystemStore.DEFAULT_GITHUB_REPO
                         store.saveGitHubRepo("")
                     }
                 }
@@ -387,13 +406,7 @@ fun GitHubApkDownloaderCard(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            if (hasConfiguredRepo) {
-                                if (isGu) "બદલો" else "Edit"
-                            } else {
-                                if (isGu) "સેટ કરો" else "Set Repo"
-                            }
-                        )
+                        Text(if (isGu) "સેટ કરો" else "Edit")
                     }
                 }
             }
@@ -651,12 +664,12 @@ fun GitHubApkDownloaderCard(
                     }
                     Text(
                         text = if (isGu) {
-                            "૧. પહેલાં તમારું પબ્લિક GitHub Repo URL સેટ કરી 'GitHub પરથી નવું APK ડાઉનલોડ કરો' પર ટૅપ કરો.\n" +
+                            "૧. ઉપરના 'GitHub પરથી નવું APK ડાઉનલોડ કરો' બટન પર ટૅપ કરો.\n" +
                                 "૨. ડાઉનલોડ પૂર્ણ થયા પછી નોટિફિકેશન બાર અથવા Downloads ફોલ્ડરમાંથી APK ખોલો.\n" +
                                 "૩. Android મંજૂરી માંગે ત્યારે 'Install' / 'Update' પર ક્લિક કરો.\n" +
                                 "૪. જૂની એપ અનઇન્સ્ટોલ કરવાની જરૂર નથી — પરિવારનો બધો ડેટા સુરક્ષિત રહેશે."
                         } else {
-                            "1. Configure your public GitHub repo URL, then tap 'Download Latest APK from GitHub'.\n" +
+                            "1. Tap 'Download Latest APK from GitHub' above.\n" +
                                 "2. Open the downloaded .apk file from notifications or your Downloads folder.\n" +
                                 "3. Approve 'Install' / 'Update' via Android's official Package Installer.\n" +
                                 "4. No need to uninstall — all your family records stay completely safe."

@@ -1550,6 +1550,18 @@ class BaglaDomainUnitTest {
         assertEquals(com.example.domain.GitHubLookupErrorReason.INVALID_REPO_FORMAT, invalidErr.reason)
         assertEquals("", invalidErr.fallbackReleasesUrl)
         assertFalse(invalidErr.repoExistsOnGitHub)
+
+        // Built-in default public GitHub repository is pre-configured and valid
+        assertEquals(
+            "navinbhaichaudhary108-pixel/BAGLA-PARIVAR-APP",
+            com.example.data.LocalEcosystemStore.DEFAULT_GITHUB_REPO
+        )
+        assertEquals(
+            "navinbhaichaudhary108-pixel/BAGLA-PARIVAR-APP",
+            com.example.domain.GitHubReleaseFetcher.parseOwnerRepo(
+                com.example.data.LocalEcosystemStore.DEFAULT_GITHUB_REPO
+            )
+        )
     }
 
     @Test
