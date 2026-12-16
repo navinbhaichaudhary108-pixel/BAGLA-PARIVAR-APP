@@ -331,6 +331,10 @@ fun CompleteIdDetailsModal(
     var photoUri by remember(member.id) { mutableStateOf(member.profilePhotoUri) }
     var phoneNumber by remember(member.id) { mutableStateOf(member.phone.ifBlank { member.whatsappNumber }) }
     var villageName by remember(member.id) { mutableStateOf(member.village) }
+    var currentLocationText by remember(member.id) { mutableStateOf(member.currentLocation.ifBlank { member.city }) }
+    var professionText by remember(member.id) {
+        mutableStateOf(member.profession.ifBlank { member.businessName.ifBlank { member.designation } })
+    }
     var permanentAddress by remember(member.id) {
         mutableStateOf(member.permanentAddress.ifBlank { member.address })
     }
@@ -412,7 +416,7 @@ fun CompleteIdDetailsModal(
                     }
                 }
 
-                // 2. Front Card Core Fields: Village & Mobile Number
+                // 2. Front Card Core Fields: Village, Current Location, Profession & Mobile Number
                 OutlinedTextField(
                     value = villageName,
                     onValueChange = { villageName = it },
@@ -421,6 +425,24 @@ fun CompleteIdDetailsModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("complete_id_village")
+                )
+                OutlinedTextField(
+                    value = currentLocationText,
+                    onValueChange = { currentLocationText = it },
+                    label = { Text(if (isGu) "હાલનું સ્થળ (શહેર)" else "Current Location / City") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_current_location")
+                )
+                OutlinedTextField(
+                    value = professionText,
+                    onValueChange = { professionText = it },
+                    label = { Text(if (isGu) "નોકરી / વ્યવસાય" else "Job / Profession / Business") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("complete_id_profession")
                 )
                 OutlinedTextField(
                     value = phoneNumber,
@@ -522,10 +544,14 @@ fun CompleteIdDetailsModal(
                         .joinToString(" - ")
                     val trimmedPermanent = permanentAddress.trim()
                     val trimmedCurrent = currentAddress.trim()
+                    val trimmedCurrentLoc = currentLocationText.trim()
                     val updated = member.copy(
                         profilePhotoUri = photoUri.trim(),
                         phone = phoneNumber.trim(),
                         village = villageName.trim(),
+                        currentLocation = trimmedCurrentLoc,
+                        city = member.city.ifBlank { trimmedCurrentLoc },
+                        profession = professionText.trim(),
                         permanentAddress = trimmedPermanent,
                         currentAddress = trimmedCurrent,
                         address = trimmedPermanent.ifBlank { trimmedCurrent },

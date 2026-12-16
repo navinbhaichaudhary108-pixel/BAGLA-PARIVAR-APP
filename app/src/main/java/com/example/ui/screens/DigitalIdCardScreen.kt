@@ -107,22 +107,24 @@ private val LuxuryCardIvory = Color(0xFFFFFCF5)
 private val LuxuryInkMuted = Color(0xFF6B5357)
 private val WhatsAppGreen = Color(0xFF15803D)
 
-private val SmartCardFixedHeight = 304.dp
-internal val SmartCardHeaderHeight = 60.dp
+private val SmartCardFixedHeight = 324.dp
+internal val SmartCardHeaderHeight = 58.dp
 internal val SmartCardCornerRadius = 16.dp
 
 /**
- * BAGLA PARIVAR – Final Digital Family ID Card Screen ("ડિજિટલ પરિવાર આઈડી કાર્ડ")
+ * BAGLA PARIVAR – Redesigned Digital Family ID Card Screen ("ડિજિટલ પરિવાર આઈડી કાર્ડ")
  *
  * FRONT SIDE:
- *  - Header: Bagla Parivar Logo, બગલા પરિવાર • Bagla Parivar, ડિજિટલ પરિવાર ઓળખપત્ર, Family ID & Member ID
- *  - Left: Double Antique Gold Ring Member Photo, Active Member Status pill (Forest Green + Gold, NO VVIP), Joining Year
- *  - Right: Full Name, સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ, and Real Scannable QR Code (ZERO text below QR)
+ *  - Header: Bagla Parivar Logo, બગલા પરિવાર • Bagla Parivar, ડિજિટલ પરિવાર ઓળખપત્ર, Family ID & Member ID Capsule
+ *  - Left: Rounded-rectangle Member Photo (88dp x 104dp) with Antique Gold border + Joining Year
+ *  - Right: Full Name (Bold 18sp Noto Serif Gujarati) + 6 aligned rows (Member ID, Family ID, ગામ, હાલનું સ્થળ, નોકરી/વ્યવસાય, મોબાઈલ નંબર)
  *
  * BACK SIDE:
- *  - Same unified Royal Maroon & Antique Gold Header
- *  - પરિવાર સંકલ્પ, સરનામું, પરિવારની સેવાઓ, વડલાનું વૃક્ષ motif
- *  - Centered Forest Green & Antique Gold banner: वसुधैव कुटुम्बकम् / સમગ્ર વિશ્વ એક પરિવાર છે.
+ *  - Same unified Header
+ *  - Compact પરિવાર સંકલ્પ banner
+ *  - Left (68%): Permanent Address & Current Address (normal labels, bold values)
+ *  - Right (32%): 92dp x 92dp Gold-Framed Scannable QR Code + "સ્કેન કરો"
+ *  - Bottom: "वसुधैव कुटुम्बकम् • સમગ્ર વિશ્વ એક પરિવાર છે." footer bar
  *
  * All 4 Signature Card Themes apply consistently to Front, Back, PDF, and PNG exports.
  */
@@ -511,10 +513,8 @@ fun DigitalIdCardScreen(
                                 allMembers = members,
                                 familyCode = familyCode,
                                 memberCode = memberCode,
-                                safePayload = safePayload,
                                 theme = activeTheme,
-                                language = language,
-                                onQrClick = { showQrPreviewDialog = true }
+                                language = language
                             )
                         } else {
                             Box(
@@ -526,8 +526,10 @@ fun DigitalIdCardScreen(
                                     member = selected,
                                     familyCode = familyCode,
                                     memberCode = memberCode,
+                                    safePayload = safePayload,
                                     theme = activeTheme,
-                                    language = language
+                                    language = language,
+                                    onQrClick = { showQrPreviewDialog = true }
                                 )
                             }
                         }

@@ -797,6 +797,85 @@ object ContactAndExportHelpers {
         return if (language == AppLanguage.GUJARATI) toGujaratiDigitsInternal(year) else year.toString()
     }
 
+    /**
+     * Resolves the member's current city/location for the Front Side ID Card ("હાલનું સ્થળ").
+     */
+    fun resolveIdCardCurrentLocation(
+        member: FamilyMember,
+        language: AppLanguage = AppLanguage.GUJARATI
+    ): String {
+        val notRecorded = if (language == AppLanguage.GUJARATI) "નોંધાયેલ નથી" else "Not recorded"
+        return member.currentLocation.trim()
+            .ifBlank { member.city.trim() }
+            .ifBlank { member.village.trim() }
+            .ifBlank { notRecorded }
+    }
+
+    /**
+     * Resolves the member's occupation/business for the Front Side ID Card ("નોકરી / વ્યવસાય").
+     */
+    fun resolveIdCardOccupation(
+        member: FamilyMember,
+        language: AppLanguage = AppLanguage.GUJARATI
+    ): String {
+        val notRecorded = if (language == AppLanguage.GUJARATI) "નોંધાયેલ નથી" else "Not recorded"
+        return listOf(
+            member.profession.trim(),
+            member.designation.trim(),
+            member.businessName.trim()
+        ).firstOrNull { it.isNotBlank() } ?: notRecorded
+    }
+
+    /**
+     * Resolves structured Permanent Address & Current Address strings for the Back Side ID Card.
+     */
+    fun resolveIdCardAddresses(
+        member: FamilyMember,
+        language: AppLanguage = AppLanguage.GUJARATI
+    ): Pair<String, String> {
+        val isGu = language == AppLanguage.GUJARATI
+        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        val pin = member.pinCode.trim()
+
+        val rawPerm = member.permanentAddress.trim().ifBlank { member.address.trim() }
+        val permanent = when {
+            rawPerm.isNotBlank() -> {
+                if (pin.isNotBlank() && !rawPerm.contains(pin)) {
+                    "$rawPerm - $pin"
+                } else {
+                    rawPerm
+                }
+            }
+            else -> {
+                val parts = listOf(
+                    member.village.trim(),
+                    member.taluka.trim(),
+                    member.district.trim(),
+                    member.state.trim().takeIf { it.isNotBlank() && (member.village.isNotBlank() || member.district.isNotBlank()) }.orEmpty()
+                ).filter { it.isNotBlank() }.distinct()
+                val joined = parts.joinToString(", ")
+                when {
+                    joined.isNotBlank() && pin.isNotBlank() -> "$joined - $pin"
+                    joined.isNotBlank() -> joined
+                    else -> notRecorded
+                }
+            }
+        }
+
+        val rawCurr = member.currentAddress.trim()
+        val current = when {
+            rawCurr.isNotBlank() -> rawCurr
+            else -> {
+                val currParts = listOf(
+                    member.currentLocation.trim(),
+                    member.city.trim()
+                ).filter { it.isNotBlank() }.distinct()
+                if (currParts.isNotEmpty()) currParts.joinToString(", ") else notRecorded
+            }
+        }
+        return permanent to current
+    }
+
     private fun toGujaratiDigitsInternal(value: Int): String {
         val digits = charArrayOf('૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯')
         return value.toString().map { ch ->
@@ -1096,17 +1175,23 @@ object ContactAndExportHelpers {
             canvas.drawText(headerLine3, centerAreaCx, 138f, line3Paint)
         }
 
-        // 7. Separate Family ID & Member ID Stacked Metallic Pill on Top-Right (Strictly Left-Aligned)
+        // 7. Clean Family ID & Member ID Capsule Badge on Top-Right
         val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.pillBgArgb }
-        canvas.drawRoundRect(pillRect, 16f, 16f, pillFill)
+        canvas.drawRoundRect(pillRect, 24f, 24f, pillFill)
+        val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(175, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        canvas.drawRoundRect(pillRect, 24f, 24f, pillStroke)
         val dividerInPill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.pillTextArgb
             alpha = 65
             strokeWidth = 1.5f
         }
-        canvas.drawLine(pillRect.left + 14f, pillRect.centerY(), pillRect.right - 14f, pillRect.centerY(), dividerInPill)
-        canvas.drawText(famLine, pillRect.left + 16f, pillRect.top + 38f, famTextPaint)
-        canvas.drawText(memLine, pillRect.left + 16f, pillRect.top + 86f, memTextPaint)
+        canvas.drawLine(pillRect.left + 16f, pillRect.centerY(), pillRect.right - 16f, pillRect.centerY(), dividerInPill)
+        canvas.drawText(famLine, pillRect.left + 18f, pillRect.top + 38f, famTextPaint)
+        canvas.drawText(memLine, pillRect.left + 18f, pillRect.top + 86f, memTextPaint)
     }
 
     private fun drawDoubleThemeBorder(
@@ -1188,11 +1273,14 @@ object ContactAndExportHelpers {
         val forestGreen = Color.rgb(27, 77, 62)
         val antiqueGold = Color.rgb(197, 155, 39)
         val antiqueGoldBright = Color.rgb(232, 200, 104)
-        val gujaratiTypeface = runCatching {
+        val gujaratiSans = runCatching {
             androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_sans_gujarati)
         }.getOrNull() ?: Typeface.DEFAULT
+        val gujaratiSerif = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_serif_gujarati)
+        }.getOrNull() ?: gujaratiSans
 
-        // 1. Unified Clean Header: Logo + બગલા પરિવાર • Bagla Parivar + ડિજિટલ પરિવાર ઓળખપત્ર + Family ID / Member ID
+        // 1. Unified Header: "B" Tree Logo + બગલા પરિવાર • Bagla Parivar + ડિજિટલ પરિવાર ઓળખપત્ર + Family/Member Capsule
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -1206,24 +1294,20 @@ object ContactAndExportHelpers {
             theme = theme
         )
 
-        // 2. Left Column: Double Antique Gold Ring Member Photo + Active Status Pill + Joining Year
-        val avatarCx = 166f
-        val avatarCy = 362f
-        val avatarR = 104f
+        // 2. Left Column: Rounded-Rectangle Member Photo (88:104 ratio -> 244x288) + "જોડાવાનું વર્ષ" below
+        val photoLeft = 56f
+        val photoTop = 228f
+        val photoW = 244f
+        val photoH = 288f
+        val photoRect = RectF(photoLeft, photoTop, photoLeft + photoW, photoTop + photoH)
+        val photoRadius = 30f
 
-        canvas.drawCircle(avatarCx, avatarCy, avatarR + 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = antiqueGold
-            style = Paint.Style.STROKE
-            strokeWidth = 6.5f
-        })
-        canvas.drawCircle(avatarCx, avatarCy, avatarR + 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = antiqueGoldBright
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-        })
-        canvas.drawCircle(avatarCx, avatarCy, avatarR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(251, 240, 217)
-        })
+        canvas.drawRoundRect(
+            photoRect,
+            photoRadius,
+            photoRadius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(251, 240, 217) }
+        )
 
         var drewPhoto = false
         if (member.profilePhotoUri.isNotBlank()) {
@@ -1235,13 +1319,27 @@ object ContactAndExportHelpers {
             if (rawBmp != null) {
                 runCatching {
                     val saveCount = canvas.save()
-                    canvas.clipPath(Path().apply { addCircle(avatarCx, avatarCy, avatarR - 2f, Path.Direction.CW) })
-                    val side = minOf(rawBmp.width, rawBmp.height)
-                    val srcLeft = (rawBmp.width - side) / 2
-                    val srcTop = (rawBmp.height - side) / 2
-                    val srcRect = Rect(srcLeft, srcTop, srcLeft + side, srcTop + side)
-                    val dstRect = RectF(avatarCx - avatarR, avatarCy - avatarR, avatarCx + avatarR, avatarCy + avatarR)
-                    canvas.drawBitmap(rawBmp, srcRect, dstRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                    val clipPath = Path().apply {
+                        addRoundRect(
+                            RectF(photoLeft + 6f, photoTop + 6f, photoLeft + photoW - 6f, photoTop + photoH - 6f),
+                            photoRadius - 4f,
+                            photoRadius - 4f,
+                            Path.Direction.CW
+                        )
+                    }
+                    canvas.clipPath(clipPath)
+                    val targetAspect = photoW / photoH
+                    val bmpAspect = rawBmp.width.toFloat() / rawBmp.height.coerceAtLeast(1).toFloat()
+                    val srcRect = if (bmpAspect > targetAspect) {
+                        val cropW = (rawBmp.height * targetAspect).toInt().coerceIn(1, rawBmp.width)
+                        val l = (rawBmp.width - cropW) / 2
+                        Rect(l, 0, l + cropW, rawBmp.height)
+                    } else {
+                        val cropH = (rawBmp.width / targetAspect).toInt().coerceIn(1, rawBmp.height)
+                        val t = (rawBmp.height - cropH) / 2
+                        Rect(0, t, rawBmp.width, t + cropH)
+                    }
+                    canvas.drawBitmap(rawBmp, srcRect, photoRect, Paint(Paint.FILTER_BITMAP_FLAG))
                     canvas.restoreToCount(saveCount)
                     drewPhoto = true
                 }
@@ -1252,63 +1350,89 @@ object ContactAndExportHelpers {
             val initial = member.gujaratiName.ifBlank { member.fullName }.trim().firstOrNull()?.uppercase() ?: "B"
             val initPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.headerStartArgb
-                textSize = 72f
-                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+                textSize = 84f
+                typeface = Typeface.create(gujaratiSerif, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(initial, avatarCx, avatarCy + 24f, initPaint)
+            canvas.drawText(initial, photoRect.centerX(), photoRect.centerY() + 28f, initPaint)
         }
 
-        // Active Member Status Pill (Forest Green + Antique Gold border — NO VVIP)
-        val statusLabel = if (member.isDeceased) {
-            if (isGu) "● પૂર્વજ સભ્ય" else "● Late Ancestor"
-        } else {
-            if (isGu) "● સક્રિય સભ્ય" else "● Active Member"
-        }
-        val statusRect = RectF(avatarCx - 114f, avatarCy + avatarR + 30f, avatarCx + 114f, avatarCy + avatarR + 80f)
-        canvas.drawRoundRect(statusRect, 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (member.isDeceased) Color.rgb(120, 74, 18) else forestGreen
-        })
-        canvas.drawRoundRect(statusRect, 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = antiqueGoldBright
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        })
-        canvas.drawText(
-            statusLabel,
-            statusRect.centerX(),
-            statusRect.centerY() + 9f,
+        // Subtle Antique Gold Border around Rounded-Rectangle Portrait
+        canvas.drawRoundRect(
+            photoRect,
+            photoRadius,
+            photoRadius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 23f
-                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
+                color = antiqueGold
+                style = Paint.Style.STROKE
+                strokeWidth = 5.5f
+            }
+        )
+        canvas.drawRoundRect(
+            RectF(photoLeft + 5f, photoTop + 5f, photoLeft + photoW - 5f, photoTop + photoH - 5f),
+            photoRadius - 4f,
+            photoRadius - 4f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGoldBright
+                alpha = 180
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
             }
         )
 
-        // Joining Year ("જોડાવાનું વર્ષ") cleanly beneath status badge
+        // "જોડાવાનું વર્ષ" neatly below portrait
         val joinYearDisplay = resolveJoiningYearDisplay(member, memberCode, language)
-        val joinLabel = if (isGu) "જોડાવાનું વર્ષ: $joinYearDisplay" else "Joined: $joinYearDisplay"
+        val joinBox = RectF(photoLeft, photoRect.bottom + 24f, photoLeft + photoW, photoRect.bottom + 114f)
+        canvas.drawRoundRect(
+            joinBox,
+            18f,
+            18f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDarkSurface) Color.argb(65, 232, 200, 104) else Color.argb(46, 197, 155, 39)
+            }
+        )
+        canvas.drawRoundRect(
+            joinBox,
+            18f,
+            18f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGold
+                alpha = 160
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            }
+        )
         canvas.drawText(
-            joinLabel,
-            avatarCx,
-            statusRect.bottom + 42f,
+            if (isGu) "જોડાવાનું વર્ષ" else "Joined Year",
+            joinBox.centerX(),
+            joinBox.top + 36f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.labelInkArgb
-                textSize = 22f
-                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+                textSize = 23f
+                typeface = Typeface.create(gujaratiSans, Typeface.NORMAL)
+                textAlign = Paint.Align.CENTER
+            }
+        )
+        canvas.drawText(
+            joinYearDisplay,
+            joinBox.centerX(),
+            joinBox.top + 74f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.primaryInkArgb
+                textSize = 30f
+                typeface = Typeface.create(gujaratiSans, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
         )
 
-        // 3. Right Area: Full Name on Top + Structured Details (Left) + Clean Scannable QR Code (Bottom-Right, ZERO caption text)
-        val infoX = 326f
-        val infoRight = width - 44f
+        // 3. Right Column: Full Name (Bold, Noto Serif Gujarati) + 6 Clean Aligned Rows (Normal Label, Bold Value)
+        val infoX = 338f
+        val infoRight = width - 48f
         val fullNameText = member.respectfulDisplayName(if (isGu) AppLanguage.GUJARATI else AppLanguage.ENGLISH)
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
-            textSize = 42f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textSize = 46f
+            typeface = Typeface.create(gujaratiSerif, Typeface.BOLD)
         }
         drawWrappedText(
             canvas = canvas,
@@ -1316,7 +1440,7 @@ object ContactAndExportHelpers {
             x = infoX,
             startY = 260f,
             maxWidth = infoRight - infoX,
-            lineHeight = 46f,
+            lineHeight = 50f,
             maxLines = 1,
             paint = namePaint
         )
@@ -1328,72 +1452,61 @@ object ContactAndExportHelpers {
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             )
-            strokeWidth = 3.2f
+            strokeWidth = 3f
         }
         canvas.drawLine(infoX, 286f, infoRight, 286f, dividerPaint)
 
-        // Clean Scannable Real ZXing QR Code on Bottom-Right — STRICTLY NO TEXT BELOW QR CODE
-        val qrBoxSize = 244f
-        val qrLeft = infoRight - qrBoxSize
-        val qrTop = 336f
-        val qrBox = RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize)
-        canvas.drawRoundRect(qrBox, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        drawGoldCornerBrackets(canvas, qrBox, antiqueGold, strokeWidth = 5f, cornerLen = 30f, inset = 6f)
+        val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
+        val currentLocationValue = resolveIdCardCurrentLocation(member, language)
+        val occupationValue = resolveIdCardOccupation(member, language)
+        val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
 
-        val safePayload = buildSafeEmergencyQrPayload(member, memberCode, familyCode)
-        drawScannableQrToCanvas(
-            canvas = canvas,
-            payload = safePayload,
-            left = qrBox.left + 20f,
-            top = qrBox.top + 20f,
-            sidePx = qrBoxSize - 40f
-        )
-
-        // Details Column (Left of QR): સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ
-        val detailMaxW = qrLeft - infoX - 24f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
-            textSize = 23f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textSize = 27f
+            typeface = Typeface.create(gujaratiSans, Typeface.NORMAL)
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
-            textSize = 27f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textSize = 31f
+            typeface = Typeface.create(gujaratiSans, Typeface.BOLD)
         }
-        val bloodPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) antiqueGoldBright else Color.rgb(153, 27, 27)
-            textSize = 28f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+        val tabularValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 31f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
+        val iconTint = if (theme.isDarkSurface) antiqueGoldBright else forestGreen
 
-        val relationValue = resolveMemberRelationLabel(member, allMembers, language)
-        val bloodValue = member.bloodGroup.trim().takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) } ?: notRecorded
-        val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
-        val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
-
+        data class FrontRowSpec(val iconKind: Int, val label: String, val value: String, val tabular: Boolean)
         val rows = listOf(
-            Triple(if (isGu) "સંબંધ:" else "Relation:", relationValue, valuePaint),
-            Triple(if (isGu) "બ્લડ ગ્રુપ:" else "Blood Group:", bloodValue, bloodPaint),
-            Triple(if (isGu) "મોબાઇલ નંબર:" else "Mobile:", mobileValue, valuePaint),
-            Triple(if (isGu) "ગામ:" else "Village:", villageValue, valuePaint)
+            FrontRowSpec(0, "Member ID:", memberCode, true),
+            FrontRowSpec(1, "Family ID:", familyCode, true),
+            FrontRowSpec(2, if (isGu) "ગામ:" else "Village:", villageValue, false),
+            FrontRowSpec(3, if (isGu) "હાલનું સ્થળ:" else "Current City:", currentLocationValue, false),
+            FrontRowSpec(4, if (isGu) "નોકરી / વ્યવસાય:" else "Profession:", occupationValue, false),
+            FrontRowSpec(5, if (isGu) "મોબાઈલ નંબર:" else "Mobile:", mobileValue, true)
         )
 
-        var rowY = 354f
-        val valueX = infoX + 190f
-        rows.forEach { (lbl, value, vPaint) ->
-            canvas.drawText(lbl, infoX, rowY, labelPaint)
+        var rowY = 342f
+        val iconCx = infoX + 14f
+        val labelX = infoX + 42f
+        val valueX = infoX + 340f
+        val maxValueW = (infoRight - valueX).coerceAtLeast(220f)
+        rows.forEach { spec ->
+            drawFrontFieldIconToCanvas(canvas, spec.iconKind, iconCx, rowY - 10f, iconTint)
+            canvas.drawText(spec.label, labelX, rowY, labelPaint)
             drawWrappedText(
                 canvas = canvas,
-                text = value,
+                text = spec.value,
                 x = valueX,
                 startY = rowY,
-                maxWidth = (detailMaxW - 190f).coerceAtLeast(180f),
-                lineHeight = 32f,
+                maxWidth = maxValueW,
+                lineHeight = 34f,
                 maxLines = 1,
-                paint = vPaint
+                paint = if (spec.tabular) tabularValuePaint else valuePaint
             )
-            rowY += 76f
+            rowY += 68f
         }
 
         drawDoubleThemeBorder(canvas, width, height, theme)
@@ -1411,8 +1524,8 @@ object ContactAndExportHelpers {
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
     ) {
         val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
         val forestGreenDark = Color.rgb(20, 61, 47)
+        val forestGreen = Color.rgb(27, 77, 62)
         val forestGreenLight = Color.rgb(30, 86, 67)
         val antiqueGold = Color.rgb(197, 155, 39)
         val antiqueGoldBright = Color.rgb(232, 200, 104)
@@ -1420,8 +1533,11 @@ object ContactAndExportHelpers {
         val gujaratiTypeface = runCatching {
             androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_sans_gujarati)
         }.getOrNull() ?: Typeface.DEFAULT
+        val sanskritTypeface = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.tiro_devanagari_sanskrit)
+        }.getOrNull() ?: Typeface.SERIF
 
-        // 1. Unified Clean Header: Identical Royal Maroon + Antique Gold Header on Back Side
+        // 1. Unified Header
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -1435,133 +1551,176 @@ object ContactAndExportHelpers {
             theme = theme
         )
 
-        // 2. Decorative Subtle Banyan Tree ("વડલાનું વૃક્ષ") Heritage Silhouette on Back Right
-        drawDecorativeBanyanTreeToCanvas(
-            canvas = canvas,
-            centerX = width - 172f,
-            baseY = 532f,
-            scale = 1.0f,
-            canopyColor = if (theme.isDarkSurface) Color.argb(46, 232, 200, 104) else Color.argb(36, 27, 77, 62),
-            trunkColor = if (theme.isDarkSurface) Color.argb(54, 197, 155, 39) else Color.argb(42, 120, 74, 18)
+        val leftX = 48f
+        val rightX = width - 48f
+        val contentW = rightX - leftX
+
+        // 2. Compact "પરિવાર સંકલ્પ" Banner at Top of Back Body
+        val pledgeBox = RectF(leftX, 206f, rightX, 306f)
+        canvas.drawRoundRect(
+            pledgeBox,
+            18f,
+            18f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDarkSurface) Color.argb(110, 27, 77, 62) else Color.argb(20, 27, 77, 62)
+            }
         )
-
-        val leftX = 52f
-        val contentW = width - 104f
-
-        // 3. પરિવાર સંકલ્પ (Family Pledge)
-        val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) antiqueGoldBright else forestGreenDark
-            textSize = 25f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.primaryInkArgb
-            textSize = 23f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-        }
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.labelInkArgb
-            textSize = 22f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-        }
-
-        var curY = 236f
-        canvas.drawText(if (isGu) "પરિવાર સંકલ્પ" else "Family Pledge", leftX, curY, sectionTitlePaint)
-        curY += 32f
-        val pledgeText = "એકતા, સંસ્કાર, સેવા અને પરસ્પર સહકારથી બગલા પરિવારના ગૌરવ અને વારસાને આગળ વધારવાનો સંકલ્પ."
-        curY = drawWrappedText(canvas, pledgeText, leftX, curY, contentW - 140f, 30f, 2, bodyPaint) + 12f
-
-        // Fine Antique Gold Divider
-        canvas.drawLine(
-            leftX, curY - 6f, width - 52f, curY - 6f,
+        canvas.drawRoundRect(
+            pledgeBox,
+            18f,
+            18f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = antiqueGold
-                alpha = 150
+                alpha = 140
+                style = Paint.Style.STROKE
                 strokeWidth = 2f
             }
         )
-        curY += 24f
-
-        // 4. સરનામું (Address)
-        val permAddr = member.permanentAddress.ifBlank { member.address }.trim()
-        val currAddr = member.currentAddress.trim()
-        val pinVal = member.pinCode.trim()
-        val combinedAddress = buildList {
-            if (permAddr.isNotBlank()) add(permAddr)
-            if (currAddr.isNotBlank() && !currAddr.equals(permAddr, ignoreCase = true)) {
-                add(if (isGu) "હાલ: $currAddr" else "Current: $currAddr")
-            }
-            if (pinVal.isNotBlank()) add(if (isGu) "પિન: $pinVal" else "PIN: $pinVal")
-        }.joinToString(" • ").ifBlank { notRecorded }
-
-        canvas.drawText(if (isGu) "સરનામું:" else "Address:", leftX, curY, labelPaint)
-        curY = drawWrappedText(
-            canvas = canvas,
-            text = combinedAddress,
-            x = leftX + 124f,
-            startY = curY,
-            maxWidth = contentW - 124f,
-            lineHeight = 30f,
-            maxLines = 2,
-            paint = bodyPaint
-        ) + 12f
-
-        // 5. પરિવારની સેવાઓ (5 Uniform Service Tiles with Forest Green ✨ Sparkles icon for Navin AI)
-        canvas.drawText(if (isGu) "પરિવારની સેવાઓ" else "Family Services", leftX, curY, sectionTitlePaint)
-        val serviceTiles = listOf(
-            Triple(0, if (isGu) "વંશવૃક્ષ" else "Tree", ""),
-            Triple(1, if (isGu) "પરિવાર વારસો" else "Heritage", ""),
-            Triple(2, if (isGu) "બાળ ગોપાલ" else "Bal Gopal", ""),
-            Triple(3, if (isGu) "બ્લડ ડોનેટ" else "Blood", ""),
-            Triple(4, "Navin AI", if (isGu) "AI માર્ગદર્શક" else "AI Guide")
+        val pledgeTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) antiqueGoldBright else forestGreenDark
+            textSize = 24f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+        }
+        val pledgeBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 22f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.NORMAL)
+        }
+        canvas.drawText(
+            if (isGu) "પરિવાર સંકલ્પ" else "Family Pledge",
+            pledgeBox.left + 20f,
+            pledgeBox.top + 34f,
+            pledgeTitlePaint
         )
-        val tileGap = 12f
-        val tileW = (contentW - tileGap * (serviceTiles.size - 1)) / serviceTiles.size
-        val tileTop = curY + 12f
-        val tileH = 100f
-        val serviceIconColor = if (theme.isDarkSurface) antiqueGoldBright else Color.rgb(27, 77, 62)
-        val tileFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) Color.argb(120, 27, 77, 62) else Color.argb(24, 27, 77, 62)
+        drawWrappedText(
+            canvas = canvas,
+            text = "એકતા, સંસ્કાર, સેવા અને પરસ્પર સહકારથી બગલા પરિવારના ગૌરવ અને વારસાને આગળ વધારવાનો સંકલ્પ.",
+            x = pledgeBox.left + 20f,
+            startY = pledgeBox.top + 66f,
+            maxWidth = pledgeBox.width() - 40f,
+            lineHeight = 28f,
+            maxLines = 2,
+            paint = pledgeBodyPaint
+        )
+
+        // 3. Main Body Split: Left 68% Dual Addresses + Right 32% QR Code Scanner with "સ્કેન કરો"
+        val bodyTop = 328f
+        val bodyBottom = height - 134f
+        val leftColW = contentW * 0.66f
+        val qrColLeft = leftX + contentW * 0.68f
+        val qrColCx = qrColLeft + (rightX - qrColLeft) / 2f
+
+        val (permanentAddress, currentAddress) = resolveIdCardAddresses(member, language)
+        val addrIconColor = if (theme.isDarkSurface) antiqueGoldBright else forestGreen
+        val addrLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.labelInkArgb
+            textSize = 25f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.NORMAL)
         }
-        val tileStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(115, 27, 77, 62)
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        val tileLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) Color.rgb(255, 252, 245) else forestGreenDark
-            textSize = 19f
+        val addrValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryInkArgb
+            textSize = 28f
             typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val tileSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) Color.argb(220, 255, 252, 245) else Color.argb(215, 20, 61, 47)
-            textSize = 15.5f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
 
-        serviceTiles.forEachIndexed { idx, (kind, title, subtitle) ->
-            val l = leftX + idx * (tileW + tileGap)
-            val rect = RectF(l, tileTop, l + tileW, tileTop + tileH)
-            canvas.drawRoundRect(rect, 16f, 16f, tileFillPaint)
-            canvas.drawRoundRect(rect, 16f, 16f, tileStrokePaint)
+        // 3a. Permanent Address (કાયમી સરનામું)
+        var addrY = bodyTop + 26f
+        drawFrontFieldIconToCanvas(canvas, 2, leftX + 14f, addrY - 9f, addrIconColor)
+        canvas.drawText(
+            if (isGu) "કાયમી સરનામું:" else "Permanent Address:",
+            leftX + 40f,
+            addrY,
+            addrLabelPaint
+        )
+        addrY += 34f
+        addrY = drawWrappedText(
+            canvas = canvas,
+            text = permanentAddress,
+            x = leftX + 40f,
+            startY = addrY,
+            maxWidth = leftColW - 48f,
+            lineHeight = 33f,
+            maxLines = 3,
+            paint = addrValuePaint
+        )
 
-            val cx = rect.centerX()
-            val iconCy = if (subtitle.isNotBlank()) rect.top + 30f else rect.top + 36f
-            drawBackServiceIconToCanvas(canvas, kind, cx, iconCy, serviceIconColor)
-
-            val labelY = if (subtitle.isNotBlank()) rect.top + 68f else rect.top + 78f
-            canvas.drawText(title, cx, labelY, tileLabelPaint)
-            if (subtitle.isNotBlank()) {
-                canvas.drawText(subtitle, cx, rect.top + 89f, tileSubPaint)
+        // Hairline gold divider between the two addresses
+        val addrDivY = ((addrY + 6f).coerceAtMost(bodyTop + 150f))
+        canvas.drawLine(
+            leftX,
+            addrDivY,
+            leftX + leftColW - 12f,
+            addrDivY,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGold
+                alpha = 110
+                strokeWidth = 1.6f
             }
-        }
+        )
 
-        // 6. Centered Forest Green & Antique Gold Sanskrit Motto Banner:
-        //    वसुधैव कुटुम्बकम्  (Devanagari ONLY)
-        //    સમગ્ર વિશ્વ એક પરિવાર છે.  (Gujarati Meaning)
-        val bannerRect = RectF(52f, height - 174f, width - 52f, height - 38f)
+        // 3b. Current Address (હાલનું સરનામું)
+        var currY = addrDivY + 34f
+        drawFrontFieldIconToCanvas(canvas, 6, leftX + 14f, currY - 9f, addrIconColor)
+        canvas.drawText(
+            if (isGu) "હાલનું સરનામું:" else "Current Address:",
+            leftX + 40f,
+            currY,
+            addrLabelPaint
+        )
+        currY += 34f
+        drawWrappedText(
+            canvas = canvas,
+            text = currentAddress,
+            x = leftX + 40f,
+            startY = currY,
+            maxWidth = leftColW - 48f,
+            lineHeight = 33f,
+            maxLines = 3,
+            paint = addrValuePaint
+        )
+
+        // 3c. Right (32%): Gold-Bordered White Frame QR Code (92dp equivalent -> 236x236px) + "સ્કેન કરો"
+        val qrFrameSide = 236f
+        val qrFrameTop = bodyTop + ((bodyBottom - bodyTop - (qrFrameSide + 44f)) / 2f).coerceAtLeast(0f)
+        val qrFrameRect = RectF(
+            qrColCx - qrFrameSide / 2f,
+            qrFrameTop,
+            qrColCx + qrFrameSide / 2f,
+            qrFrameTop + qrFrameSide
+        )
+        canvas.drawRoundRect(qrFrameRect, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        canvas.drawRoundRect(
+            qrFrameRect,
+            20f,
+            20f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = antiqueGold
+                style = Paint.Style.STROKE
+                strokeWidth = 4f
+            }
+        )
+        val safePayload = buildSafeEmergencyQrPayload(member, memberCode, familyCode)
+        drawScannableQrToCanvas(
+            canvas = canvas,
+            payload = safePayload,
+            left = qrFrameRect.left + 14f,
+            top = qrFrameRect.top + 14f,
+            sidePx = qrFrameSide - 28f
+        )
+        canvas.drawText(
+            if (isGu) "સ્કેન કરો" else "Scan Me",
+            qrColCx,
+            qrFrameRect.bottom + 34f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (theme.isDarkSurface) antiqueGoldBright else forestGreenDark
+                textSize = 24f
+                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+        )
+
+        // 4. Bottom Footer Bar: "वसुधैव कुटुम्बकम् • સમગ્ર વિશ્વ એક પરિવાર છે."
+        val bannerRect = RectF(leftX, height - 114f, rightX, height - 34f)
         val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 bannerRect.left, bannerRect.top, bannerRect.right, bannerRect.bottom,
@@ -1570,122 +1729,51 @@ object ContactAndExportHelpers {
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRoundRect(bannerRect, 22f, 22f, bannerPaint)
-        canvas.drawRoundRect(bannerRect, 22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawRoundRect(bannerRect, 18f, 18f, bannerPaint)
+        canvas.drawRoundRect(bannerRect, 18f, 18f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = antiqueGold
             style = Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = 3.5f
         })
-        canvas.drawRoundRect(
-            RectF(bannerRect.left + 8f, bannerRect.top + 8f, bannerRect.right - 8f, bannerRect.bottom - 8f),
-            16f, 16f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = antiqueGoldBright
-                alpha = 185
-                style = Paint.Style.STROKE
-                strokeWidth = 1.8f
-            }
-        )
 
-        val sanskritTypeface = runCatching {
-            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.tiro_devanagari_sanskrit)
-        }.getOrNull() ?: Typeface.SERIF
+        val mottoLeft = "वसुधैव कुटुम्बकम्"
+        val mottoBullet = "  •  "
+        val mottoRight = "સમગ્ર વિશ્વ એક પરિવાર છે."
 
         val sanskritPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(248, 224, 155)
-            textSize = 44f
+            textSize = 31f
             typeface = Typeface.create(sanskritTypeface, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("वसुधैव कुटुम्बकम्", bannerRect.centerX(), bannerRect.top + 66f, sanskritPaint)
-
+        val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = antiqueGoldBright
+            textSize = 28f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
         val meaningPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(255, 253, 248)
             textSize = 26f
             typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("સમગ્ર વિશ્વ એક પરિવાર છે.", bannerRect.centerX(), bannerRect.top + 112f, meaningPaint)
+
+        val totalMottoW = sanskritPaint.measureText(mottoLeft) +
+            bulletPaint.measureText(mottoBullet) +
+            meaningPaint.measureText(mottoRight)
+        var mottoX = bannerRect.centerX() - totalMottoW / 2f
+        val mottoBaseline = bannerRect.centerY() + 10f
+        canvas.drawText(mottoLeft, mottoX, mottoBaseline, sanskritPaint)
+        mottoX += sanskritPaint.measureText(mottoLeft)
+        canvas.drawText(mottoBullet, mottoX, mottoBaseline, bulletPaint)
+        mottoX += bulletPaint.measureText(mottoBullet)
+        canvas.drawText(mottoRight, mottoX, mottoBaseline, meaningPaint)
 
         drawDoubleThemeBorder(canvas, width, height, theme)
     }
 
-    private fun drawGoldCornerBrackets(
-        canvas: Canvas,
-        box: RectF,
-        color: Int,
-        strokeWidth: Float,
-        cornerLen: Float,
-        inset: Float
-    ) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            this.strokeWidth = strokeWidth
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        val l = box.left + inset
-        val t = box.top + inset
-        val r = box.right - inset
-        val b = box.bottom - inset
-        canvas.drawLine(l, t, l + cornerLen, t, paint)
-        canvas.drawLine(l, t, l, t + cornerLen, paint)
-        canvas.drawLine(r - cornerLen, t, r, t, paint)
-        canvas.drawLine(r, t, r, t + cornerLen, paint)
-        canvas.drawLine(l, b, l + cornerLen, b, paint)
-        canvas.drawLine(l, b - cornerLen, l, b, paint)
-        canvas.drawLine(r - cornerLen, b, r, b, paint)
-        canvas.drawLine(r, b - cornerLen, r, b, paint)
-    }
-
-    private fun drawDecorativeBanyanTreeToCanvas(
-        canvas: Canvas,
-        centerX: Float,
-        baseY: Float,
-        scale: Float,
-        canopyColor: Int,
-        trunkColor: Int
-    ) {
-        val trunkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = trunkColor
-            style = Paint.Style.STROKE
-            strokeWidth = 10f * scale
-            strokeCap = Paint.Cap.ROUND
-        }
-        val rootPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = trunkColor
-            style = Paint.Style.STROKE
-            strokeWidth = 3.5f * scale
-            strokeCap = Paint.Cap.ROUND
-        }
-        val canopyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = canopyColor
-            style = Paint.Style.FILL
-        }
-        // Layered banyan canopy
-        canvas.drawCircle(centerX, baseY - 122f * scale, 52f * scale, canopyPaint)
-        canvas.drawCircle(centerX - 54f * scale, baseY - 102f * scale, 42f * scale, canopyPaint)
-        canvas.drawCircle(centerX + 54f * scale, baseY - 102f * scale, 42f * scale, canopyPaint)
-        canvas.drawCircle(centerX - 88f * scale, baseY - 78f * scale, 30f * scale, canopyPaint)
-        canvas.drawCircle(centerX + 88f * scale, baseY - 78f * scale, 30f * scale, canopyPaint)
-        // Main trunk & branches
-        canvas.drawLine(centerX, baseY, centerX, baseY - 82f * scale, trunkPaint)
-        canvas.drawLine(centerX, baseY - 58f * scale, centerX - 46f * scale, baseY - 88f * scale, trunkPaint)
-        canvas.drawLine(centerX, baseY - 58f * scale, centerX + 46f * scale, baseY - 88f * scale, trunkPaint)
-        // Banyan aerial prop roots
-        canvas.drawLine(centerX - 46f * scale, baseY - 72f * scale, centerX - 42f * scale, baseY, rootPaint)
-        canvas.drawLine(centerX + 46f * scale, baseY - 72f * scale, centerX + 42f * scale, baseY, rootPaint)
-        canvas.drawLine(centerX - 78f * scale, baseY - 62f * scale, centerX - 72f * scale, baseY, rootPaint)
-        canvas.drawLine(centerX + 78f * scale, baseY - 62f * scale, centerX + 72f * scale, baseY, rootPaint)
-        // Ground horizon line
-        canvas.drawLine(centerX - 105f * scale, baseY, centerX + 105f * scale, baseY, rootPaint)
-    }
-
     /**
-     * Draws clean vector icons for the 5 Back-Side "પરિવારની સેવાઓ" tiles in Forest Green,
-     * using the exact 3-star ✨ Sparkles emblem for Navin AI (kind == 4).
+     * Draws clean vector icons for Front Side ID Card fields & Back Side Address labels.
      */
-    private fun drawBackServiceIconToCanvas(
+    private fun drawFrontFieldIconToCanvas(
         canvas: Canvas,
         kind: Int,
         cx: Float,
@@ -1699,81 +1787,80 @@ object ContactAndExportHelpers {
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
             style = Paint.Style.STROKE
-            strokeWidth = 3f
+            strokeWidth = 2.6f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         when (kind) {
             0 -> {
-                // વંશવૃક્ષ (Family Tree nodes)
-                canvas.drawCircle(cx, cy - 10f, 5.5f, fillPaint)
-                canvas.drawCircle(cx - 11f, cy + 9f, 4.5f, fillPaint)
-                canvas.drawCircle(cx + 11f, cy + 9f, 4.5f, fillPaint)
-                canvas.drawLine(cx, cy - 4f, cx, cy + 2f, strokePaint)
-                canvas.drawLine(cx - 11f, cy + 2f, cx + 11f, cy + 2f, strokePaint)
-                canvas.drawLine(cx - 11f, cy + 2f, cx - 11f, cy + 5f, strokePaint)
-                canvas.drawLine(cx + 11f, cy + 2f, cx + 11f, cy + 5f, strokePaint)
+                // Member ID Badge
+                canvas.drawRoundRect(RectF(cx - 12f, cy - 9f, cx + 12f, cy + 9f), 3f, 3f, strokePaint)
+                canvas.drawCircle(cx - 5f, cy - 1f, 2.5f, fillPaint)
+                canvas.drawLine(cx + 1f, cy - 3f, cx + 8f, cy - 3f, strokePaint)
+                canvas.drawLine(cx + 1f, cy + 3f, cx + 8f, cy + 3f, strokePaint)
             }
             1 -> {
-                // પરિવાર વારસો (Heritage Pillars)
+                // Family ID (Group)
+                canvas.drawCircle(cx - 4f, cy - 4f, 4f, fillPaint)
+                canvas.drawCircle(cx + 6f, cy - 3f, 3f, fillPaint)
+                canvas.drawArc(RectF(cx - 11f, cy + 1f, cx + 3f, cy + 11f), 180f, 180f, true, fillPaint)
+                canvas.drawArc(RectF(cx + 1f, cy + 2f, cx + 12f, cy + 11f), 180f, 180f, true, fillPaint)
+            }
+            2 -> {
+                // Native Village / Permanent Address (Home)
                 val roof = Path().apply {
-                    moveTo(cx, cy - 14f)
-                    lineTo(cx - 14f, cy - 5f)
-                    lineTo(cx + 14f, cy - 5f)
+                    moveTo(cx, cy - 12f)
+                    lineTo(cx - 12f, cy - 1f)
+                    lineTo(cx + 12f, cy - 1f)
                     close()
                 }
                 canvas.drawPath(roof, fillPaint)
-                canvas.drawLine(cx - 10f, cy - 3f, cx - 10f, cy + 9f, strokePaint)
-                canvas.drawLine(cx, cy - 3f, cx, cy + 9f, strokePaint)
-                canvas.drawLine(cx + 10f, cy - 3f, cx + 10f, cy + 9f, strokePaint)
-                canvas.drawLine(cx - 15f, cy + 12f, cx + 15f, cy + 12f, strokePaint)
-            }
-            2 -> {
-                // બાળ ગોપાલ (Smiling Child Emblem)
-                canvas.drawCircle(cx, cy, 12f, strokePaint)
-                canvas.drawCircle(cx - 4.2f, cy - 2.5f, 1.8f, fillPaint)
-                canvas.drawCircle(cx + 4.2f, cy - 2.5f, 1.8f, fillPaint)
-                canvas.drawArc(
-                    RectF(cx - 5.5f, cy - 1f, cx + 5.5f, cy + 7.5f),
-                    20f, 140f, false, strokePaint
-                )
+                canvas.drawRect(RectF(cx - 8f, cy - 1f, cx + 8f, cy + 10f), strokePaint)
             }
             3 -> {
-                // બ્લડ ડોનેટ (Blood Drop)
-                val drop = Path().apply {
-                    moveTo(cx, cy - 14f)
-                    cubicTo(cx + 12f, cy - 1f, cx + 12f, cy + 13f, cx, cy + 13f)
-                    cubicTo(cx - 12f, cy + 13f, cx - 12f, cy - 1f, cx, cy - 14f)
+                // Current Location Pin
+                val pin = Path().apply {
+                    moveTo(cx, cy + 12f)
+                    cubicTo(cx - 11f, cy + 1f, cx - 10f, cy - 11f, cx, cy - 11f)
+                    cubicTo(cx + 10f, cy - 11f, cx + 11f, cy + 1f, cx, cy + 12f)
                     close()
                 }
-                canvas.drawPath(drop, fillPaint)
+                canvas.drawPath(pin, strokePaint)
+                canvas.drawCircle(cx, cy - 3f, 3f, fillPaint)
+            }
+            4 -> {
+                // Profession Briefcase
+                canvas.drawRoundRect(RectF(cx - 11f, cy - 5f, cx + 11f, cy + 10f), 3f, 3f, strokePaint)
+                canvas.drawRoundRect(RectF(cx - 5f, cy - 10f, cx + 5f, cy - 5f), 2f, 2f, strokePaint)
+                canvas.drawLine(cx - 10f, cy + 1f, cx + 10f, cy + 1f, strokePaint)
+            }
+            5 -> {
+                // Phone
+                val phonePath = Path().apply {
+                    moveTo(cx - 8f, cy - 9f)
+                    lineTo(cx - 3f, cy - 9f)
+                    lineTo(cx - 1f, cy - 3f)
+                    lineTo(cx - 4f, cy - 1f)
+                    quadTo(cx - 2f, cy + 3f, cx + 1f, cy + 4f)
+                    lineTo(cx + 3f, cy + 1f)
+                    lineTo(cx + 9f, cy + 3f)
+                    lineTo(cx + 9f, cy + 9f)
+                    quadTo(cx - 7f, cy + 10f, cx - 8f, cy - 9f)
+                    close()
+                }
+                canvas.drawPath(phonePath, fillPaint)
             }
             else -> {
-                // Navin AI: ✨ Sparkles (1 primary 4-point star + 2 crisp accent stars in Forest Green)
-                drawFourPointStar(canvas, cx - 3f, cy + 1f, 13.5f, fillPaint)
-                drawFourPointStar(canvas, cx + 11f, cy - 8f, 6.5f, fillPaint)
-                drawFourPointStar(canvas, cx + 10f, cy + 8.5f, 4.8f, fillPaint)
+                // Current Address Building (Apartment/City)
+                canvas.drawRect(RectF(cx - 10f, cy - 10f, cx + 2f, cy + 10f), strokePaint)
+                canvas.drawRect(RectF(cx + 2f, cy - 3f, cx + 11f, cy + 10f), strokePaint)
+                canvas.drawCircle(cx - 6f, cy - 5f, 1.5f, fillPaint)
+                canvas.drawCircle(cx - 2f, cy - 5f, 1.5f, fillPaint)
+                canvas.drawCircle(cx - 6f, cy + 1f, 1.5f, fillPaint)
+                canvas.drawCircle(cx - 2f, cy + 1f, 1.5f, fillPaint)
+                canvas.drawCircle(cx + 6.5f, cy + 3f, 1.5f, fillPaint)
             }
         }
-    }
-
-    private fun drawFourPointStar(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        paint: Paint
-    ) {
-        val inner = radius * 0.28f
-        val star = Path().apply {
-            moveTo(cx, cy - radius)
-            quadTo(cx + inner, cy - inner, cx + radius, cy)
-            quadTo(cx + inner, cy + inner, cx, cy + radius)
-            quadTo(cx - inner, cy + inner, cx - radius, cy)
-            quadTo(cx - inner, cy - inner, cx, cy - radius)
-            close()
-        }
-        canvas.drawPath(star, paint)
     }
 
     /**

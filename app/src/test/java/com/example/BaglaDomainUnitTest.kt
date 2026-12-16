@@ -1728,6 +1728,27 @@ class BaglaDomainUnitTest {
             "2026",
             com.example.domain.ContactAndExportHelpers.resolveJoiningYearDisplay(son, "BPM-2026-0002", AppLanguage.ENGLISH)
         )
+
+        // 4. Current location, occupation, and dual permanent/current address helpers
+        val detailed = son.copy(
+            village = "રાણેસરી",
+            currentLocation = "અમદાવાદ",
+            profession = "સોફ્ટવેર એન્જિનિયર",
+            permanentAddress = "રાણેસરી, તા. વડગામ, બનાસકાંઠા",
+            currentAddress = "બોપલ, અમદાવાદ",
+            pinCode = "385410"
+        )
+        assertEquals(
+            "અમદાવાદ",
+            com.example.domain.ContactAndExportHelpers.resolveIdCardCurrentLocation(detailed, AppLanguage.GUJARATI)
+        )
+        assertEquals(
+            "સોફ્ટવેર એન્જિનિયર",
+            com.example.domain.ContactAndExportHelpers.resolveIdCardOccupation(detailed, AppLanguage.GUJARATI)
+        )
+        val (permAddr, currAddr) = com.example.domain.ContactAndExportHelpers.resolveIdCardAddresses(detailed, AppLanguage.GUJARATI)
+        assertEquals("રાણેસરી, તા. વડગામ, બનાસકાંઠા - 385410", permAddr)
+        assertEquals("બોપલ, અમદાવાદ", currAddr)
     }
 
     @Test
