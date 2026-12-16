@@ -2617,6 +2617,7 @@ class BaglaDomainUnitTest {
         assertTrue(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://youtu.be/abc123"))
         assertFalse(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://gujarat.gov.in/forest"))
         assertEquals("""{"a":1}""", com.example.domain.SmartNotebookHelper.stripJsonCodeFence("Here is the JSON:\n```json\n{\"a\":1}\n```\nHope this helps!"))
+        assertEquals("""{"title":"abc","cards":[{"q":"1"}]}""", com.example.domain.SmartNotebookHelper.extractJsonSafely("આ રહ્યું [સ્ત્રોત 1] પરથી:\n{\"title\":\"abc\",\"cards\":[{\"q\":\"1\"}]}"))
         assertEquals("""[{"q":"1"}]""", com.example.domain.SmartNotebookHelper.extractJsonSafely("Output:\n```json\n[{\"q\":\"1\"}]\n```"))
 
         // 4. Share text includes notebook title and sources
@@ -2679,6 +2680,28 @@ class BaglaDomainUnitTest {
         }
         assertTrue(authThrown)
         assertEquals(listOf("gemini-3-flash-preview"), authAttempts)
+
+        // 4. When all hardcoded models return 404, callGeminiWithFallback auto-discovers verified flash model
+        val discoveryAttempts = mutableListOf<String>()
+        val discoveredResult = kotlinx.coroutines.runBlocking {
+            client.callGeminiWithFallback(
+                apiKey = "test-key",
+                modelDiscoveryOverride = { _, tried ->
+                    listOf("gemini-2.5-flash-002").filterNot { it in tried }
+                }
+            ) { model ->
+                discoveryAttempts.add(model)
+                if (model != "gemini-2.5-flash-002") {
+                    throw com.example.ai.GeminiApiException(404, "NOT_FOUND", "Model $model not available")
+                }
+                "auto-discovered-ok"
+            }
+        }
+        assertEquals("auto-discovered-ok", discoveredResult)
+        assertEquals(
+            listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-002"),
+            discoveryAttempts
+        )
     }
 }
 

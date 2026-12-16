@@ -107,5 +107,25 @@ class SmartNotebookRobolectricTest {
         )
         val parsedRawReport = SmartNotebookHelper.parseReportPayload(rawReportJson)
         assertTrue(parsedRawReport.reportMarkdown.contains("મુખ્ય સારાંશ"))
+
+        // Verify /v1beta/models auto-detection selects verified gemini-*-flash models supporting generateContent
+        val modelsApiPayload = """
+            {
+              "models": [
+                {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/gemini-2.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-2.5-flash-002", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+                {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]}
+              ]
+            }
+        """.trimIndent()
+        val selected = com.example.ai.GeminiDirectClient.selectAvailableFlashModelsFromJson(
+            rawJson = modelsApiPayload,
+            alreadyTried = setOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash")
+        )
+        assertEquals("gemini-2.5-flash-002", selected.first())
+        assertTrue("gemini-2.5-flash-image" !in selected)
+        assertTrue("embedding-001" !in selected)
     }
 }

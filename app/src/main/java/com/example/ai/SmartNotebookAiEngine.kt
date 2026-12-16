@@ -36,7 +36,7 @@ data class ExtractedWebContent(
  */
 class SmartNotebookAiEngine(
     private val ecosystemStore: LocalEcosystemStore,
-    private val geminiClient: GeminiDirectClient = GeminiDirectClient()
+    private val geminiClient: GeminiDirectClient = GeminiDirectClient.shared
 ) {
     private val webHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -50,16 +50,6 @@ class SmartNotebookAiEngine(
         val key = GeminiApiKeyResolver.resolveKey(ecosystemStore)
         if (key.isBlank()) throw GeminiMissingKeyException()
         return key
-    }
-
-    private suspend fun <T> runWithModelFailover(
-        timeoutPerAttemptMs: Long = 45_000L,
-        block: suspend (model: String, apiKey: String) -> T
-    ): T {
-        val apiKey = requireApiKey()
-        return geminiClient.callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { model ->
-            block(model, apiKey)
-        }
     }
 
     suspend fun extractTextFromAttachment(
@@ -92,12 +82,12 @@ class SmartNotebookAiEngine(
             }
             """.trimIndent()
         }
-        val raw = geminiClient.callGeminiStudio(
+        val raw = geminiClient.generateGeminiResponse(
             apiKey = requireApiKey(),
-            prompt = prompt,
             systemInstruction = sys,
-            expectsJson = true,
+            prompt = prompt,
             attachments = listOf(attachment),
+            expectsJson = true,
             timeoutPerAttemptMs = 45_000L
         )
         return runCatching {
@@ -178,10 +168,10 @@ class SmartNotebookAiEngine(
             Content:
             ${source.contentText.take(8_000)}
         """.trimIndent()
-        return geminiClient.callGeminiStudio(
+        return geminiClient.generateGeminiResponse(
             apiKey = requireApiKey(),
-            prompt = prompt,
             systemInstruction = "You are a concise study assistant.",
+            prompt = prompt,
             expectsJson = false,
             timeoutPerAttemptMs = 45_000L
         )
@@ -212,10 +202,10 @@ class SmartNotebookAiEngine(
             SOURCES:
             $context
         """.trimIndent()
-        val raw = geminiClient.callGeminiStudio(
+        val raw = geminiClient.generateGeminiResponse(
             apiKey = requireApiKey(),
-            prompt = prompt,
             systemInstruction = "Return strictly valid raw JSON only.",
+            prompt = prompt,
             expectsJson = true,
             timeoutPerAttemptMs = 45_000L
         )
@@ -265,16 +255,15 @@ class SmartNotebookAiEngine(
         val chatTurns = history.takeLast(6).map { msg ->
             GeminiChatTurn(role = if (msg.fromUser) "user" else "model", text = msg.text)
         }
-        return runWithModelFailover(timeoutPerAttemptMs = 45_000L) { model, key ->
-            geminiClient.streamGenerateContent(
-                apiKey = key,
-                modelName = model,
-                systemInstruction = systemInstruction,
-                history = chatTurns,
-                userPrompt = question,
-                onChunk = onChunk
-            )
-        }
+        return geminiClient.streamGeminiResponse(
+            apiKey = requireApiKey(),
+            systemInstruction = systemInstruction,
+            history = chatTurns,
+            userPrompt = question,
+            enableGoogleSearch = false,
+            timeoutPerAttemptMs = 45_000L,
+            onChunk = onChunk
+        ).text
     }
 
     suspend fun generateStudioOutput(
@@ -424,10 +413,10 @@ class SmartNotebookAiEngine(
             $sourceContext
         """.trimIndent()
 
-        val raw = geminiClient.callGeminiStudio(
+        val raw = geminiClient.generateGeminiResponse(
             apiKey = requireApiKey(),
-            prompt = prompt,
             systemInstruction = "You are Bagla Smart Notebook Studio AI. Follow the JSON shape in the prompt strictly and do not add extra commentary.",
+            prompt = prompt,
             expectsJson = true,
             timeoutPerAttemptMs = 55_000L
         )

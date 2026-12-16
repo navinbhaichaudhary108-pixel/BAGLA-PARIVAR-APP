@@ -281,7 +281,17 @@ class GeminiDirectClient(
             if (!response.isSuccessful) {
                 throw parseApiError(response.code, rawBody)
             }
-            extractTextFromChunk(rawBody).trim()
+            val extracted = extractTextFromChunk(rawBody).trim()
+            if (extracted.isEmpty()) {
+                extractBlockOrEmptyDiagnostic(rawBody)?.let { reason ->
+                    throw GeminiApiException(
+                        httpCode = 422,
+                        status = "EMPTY_RESPONSE",
+                        message = reason
+                    )
+                }
+            }
+            extracted
         }
     }
 
@@ -323,7 +333,7 @@ class GeminiDirectClient(
 
         if (apiKey.isNotBlank()) {
             val translated = runCatching {
-                callGeminiWithFallback(timeoutPerAttemptMs = 18_000L) { translatorModel ->
+                callGeminiWithFallback(apiKey = apiKey, timeoutPerAttemptMs = 18_000L) { translatorModel ->
                     generateContent(
                         apiKey = apiKey,
                         modelName = translatorModel,
@@ -362,7 +372,7 @@ class GeminiDirectClient(
         """.trimIndent()
 
         val described = runCatching {
-            callGeminiWithFallback(timeoutPerAttemptMs = 20_000L) { model ->
+            callGeminiWithFallback(apiKey = apiKey, timeoutPerAttemptMs = 20_000L) { model ->
                 generateContent(
                     apiKey = apiKey,
                     modelName = model,
@@ -381,27 +391,42 @@ class GeminiDirectClient(
     }
 
     /**
-     * Centralized Gemini 3-model cascade helper (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`):
-     * Tries each model in sequence on 404 / model-unavailable / transient 429/5xx/network/timeout errors
-     * until one succeeds. Fails fast only on invalid API key (401/403).
-     * If all models fail, surfaces the exact HTTP status & diagnostic chain in [GeminiApiException].
+     * Centralized Gemini cascade helper (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`)
+     * with **Dynamic Model Auto-Detection Fallback**:
+     * - Tries each configured model in sequence on 404 / model-unavailable / transient 429/5xx/network/timeout errors.
+     * - If hardcoded model IDs return 404 / not-available (or fail) and [apiKey] is provided, dynamically fetches
+     *   `GET https://generativelanguage.googleapis.com/v1beta/models?key=<API_KEY>`, picks the first available
+     *   `gemini-*-flash` model supporting `generateContent`, and runs the request with that verified model.
+     * - Fails fast only on invalid API key (401/403).
+     * - If all models fail, surfaces the exact HTTP status & raw error message in [GeminiApiException].
      */
     suspend fun <T> callGeminiWithFallback(
+        apiKey: String = "",
         timeoutPerAttemptMs: Long = 45_000L,
         onAttemptStart: () -> Unit = {},
+        modelDiscoveryOverride: (suspend (key: String, alreadyTried: Set<String>) -> List<String>)? = null,
         block: suspend (modelName: String) -> T
     ): T {
         val attemptErrors = mutableListOf<String>()
+        val triedModels = LinkedHashSet<String>()
         var lastError: Exception? = null
         var lastHttpCode = 503
         var lastStatus: String? = "UNAVAILABLE"
+        var sawModelUnavailable = false
 
-        for (modelName in TEXT_MODEL_FALLBACK_CHAIN) {
-            try {
+        val initialChain = buildList {
+            verifiedDiscoveredModel?.takeIf { it.isNotBlank() }?.let { add(it) }
+            addAll(TEXT_MODEL_FALLBACK_CHAIN)
+        }.distinct()
+
+        suspend fun tryModel(modelName: String): Result<T> {
+            triedModels.add(modelName)
+            return try {
                 onAttemptStart()
-                return withTimeout(timeoutPerAttemptMs) {
+                val value = withTimeout(timeoutPerAttemptMs) {
                     block(modelName)
                 }
+                Result.success(value)
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
@@ -409,7 +434,7 @@ class GeminiDirectClient(
                     lastHttpCode = 408
                     lastStatus = "TIMEOUT"
                     attemptErrors.add("$modelName(timeout)")
-                    continue
+                    Result.failure(e)
                 } else {
                     throw e
                 }
@@ -418,6 +443,9 @@ class GeminiDirectClient(
                     throw e
                 }
                 lastError = e
+                if (isModelUnsupportedOrDeprecated(e)) {
+                    sawModelUnavailable = true
+                }
                 if (e is GeminiApiException) {
                     lastHttpCode = e.httpCode
                     lastStatus = e.status
@@ -428,10 +456,46 @@ class GeminiDirectClient(
                 if (!shouldCascadeToNextModel(e)) {
                     throw e
                 }
+                Result.failure(e)
             }
         }
 
-        val lastMsg = lastError?.message?.take(160).orEmpty().ifBlank { "Request failed" }
+        for (modelName in initialChain) {
+            val res = tryModel(modelName)
+            if (res.isSuccess) {
+                return res.getOrThrow()
+            }
+        }
+
+        // Dynamic Model Auto-Detection Fallback: fetch /v1beta/models?key=<API_KEY> if any model failed/404'd
+        if (apiKey.isNotBlank() && (sawModelUnavailable || shouldCascadeToNextModel(lastError ?: Exception()))) {
+            val discoveredModels = try {
+                if (modelDiscoveryOverride != null) {
+                    modelDiscoveryOverride(apiKey, triedModels)
+                } else {
+                    discoverAvailableFlashModels(apiKey, alreadyTried = triedModels)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isAuthFailure(e)) throw e
+                attemptErrors.add("models-discovery(${e.message?.take(80) ?: e.javaClass.simpleName})")
+                emptyList()
+            }
+
+            for (discoveredModel in discoveredModels.take(2)) {
+                if (discoveredModel in triedModels) continue
+                val res = tryModel(discoveredModel)
+                if (res.isSuccess) {
+                    if (modelDiscoveryOverride == null) {
+                        verifiedDiscoveredModel = discoveredModel
+                    }
+                    return res.getOrThrow()
+                }
+            }
+        }
+
+        val lastMsg = lastError?.message?.take(300).orEmpty().ifBlank { "Request failed" }
         val diagnostic = if (attemptErrors.isNotEmpty()) {
             "${attemptErrors.joinToString(" -> ")}: $lastMsg"
         } else {
@@ -448,17 +512,44 @@ class GeminiDirectClient(
     }
 
     /**
-     * Centralized Studio / Notebook helper (`callGeminiStudio`) with automatic model cascade
-     * (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`).
-     * Avoids fragile `responseSchema` parameters and optionally extracts clean JSON via regex.
+     * Fetches `GET https://generativelanguage.googleapis.com/v1beta/models?key=<API_KEY>`
+     * and picks verified `gemini-*-flash` models supporting `generateContent`.
      */
-    suspend fun callGeminiStudio(
+    suspend fun discoverAvailableFlashModels(
         apiKey: String,
-        prompt: String,
+        alreadyTried: Set<String> = emptySet()
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext emptyList()
+        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+        val url = "$BASE_URL/models?key=$encodedKey"
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+
+        shortTimeoutHttpClient.newCall(request).execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val apiErr = parseApiError(response.code, rawBody)
+                if (isAuthFailure(apiErr)) throw apiErr
+                return@withContext emptyList()
+            }
+            selectAvailableFlashModelsFromJson(rawBody, alreadyTried = alreadyTried)
+        }
+    }
+
+    /**
+     * Unified non-streaming Gemini response helper shared by BOTH Navin AI and Bagla Smart Notebook.
+     * Uses the exact same API key, 3-model cascade, and dynamic `/v1beta/models` auto-detection fallback.
+     */
+    suspend fun generateGeminiResponse(
+        apiKey: String,
         systemInstruction: String = "",
-        expectsJson: Boolean = false,
+        prompt: String,
         attachments: List<GeminiInlineAttachment> = emptyList(),
-        timeoutPerAttemptMs: Long = 55_000L
+        expectsJson: Boolean = false,
+        timeoutPerAttemptMs: Long = 45_000L
     ): String {
         val effectiveSystem = if (expectsJson) {
             buildString {
@@ -471,7 +562,10 @@ class GeminiDirectClient(
             systemInstruction
         }
 
-        val raw = callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
+        val raw = callGeminiWithFallback(
+            apiKey = apiKey,
+            timeoutPerAttemptMs = timeoutPerAttemptMs
+        ) { modelName ->
             generateContent(
                 apiKey = apiKey,
                 modelName = modelName,
@@ -488,14 +582,66 @@ class GeminiDirectClient(
     }
 
     /**
+     * Unified streaming Gemini response helper shared by BOTH Navin AI and Bagla Smart Notebook.
+     * Supports multi-turn history, multimodal attachments, Google Search Grounding, 3-model cascade,
+     * and dynamic `/v1beta/models` auto-detection fallback.
+     */
+    suspend fun streamGeminiResponse(
+        apiKey: String,
+        systemInstruction: String = "",
+        history: List<GeminiChatTurn> = emptyList(),
+        userPrompt: String,
+        attachments: List<GeminiInlineAttachment> = emptyList(),
+        enableGoogleSearch: Boolean = false,
+        timeoutPerAttemptMs: Long = 45_000L,
+        onAttemptStart: () -> Unit = {},
+        onChunk: (String) -> Unit = {}
+    ): GeminiStreamResult = callGeminiWithFallback(
+        apiKey = apiKey,
+        timeoutPerAttemptMs = timeoutPerAttemptMs,
+        onAttemptStart = onAttemptStart
+    ) { modelName ->
+        streamGenerateContentWithGrounding(
+            apiKey = apiKey,
+            modelName = modelName,
+            systemInstruction = systemInstruction,
+            history = history,
+            userPrompt = userPrompt,
+            attachments = attachments,
+            enableGoogleSearch = enableGoogleSearch,
+            onChunk = onChunk
+        )
+    }
+
+    /**
+     * Centralized Studio / Notebook helper (`callGeminiStudio`) delegating directly to
+     * [generateGeminiResponse] (shared with Navin AI).
+     */
+    suspend fun callGeminiStudio(
+        apiKey: String,
+        prompt: String,
+        systemInstruction: String = "",
+        expectsJson: Boolean = false,
+        attachments: List<GeminiInlineAttachment> = emptyList(),
+        timeoutPerAttemptMs: Long = 55_000L
+    ): String = generateGeminiResponse(
+        apiKey = apiKey,
+        systemInstruction = systemInstruction,
+        prompt = prompt,
+        attachments = attachments,
+        expectsJson = expectsJson,
+        timeoutPerAttemptMs = timeoutPerAttemptMs
+    )
+
+    /**
      * Executes a pre-built Gemini REST JSON [payload] across the 3-model cascade
-     * (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`).
+     * (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`) + dynamic model fallback.
      */
     suspend fun callGeminiWithFallback(
         apiKey: String,
         payload: JSONObject,
         timeoutPerAttemptMs: Long = 45_000L
-    ): String = callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
+    ): String = callGeminiWithFallback(apiKey = apiKey, timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
         withContext(Dispatchers.IO) {
             val url = "$BASE_URL/models/$modelName:generateContent"
             val request = Request.Builder()
@@ -671,10 +817,23 @@ class GeminiDirectClient(
         val sb = StringBuilder()
         for (i in 0 until parts.length()) {
             val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
             val text = part.optString("text", "")
             if (text.isNotEmpty()) sb.append(text)
         }
         return sb.toString()
+    }
+
+    private fun extractBlockOrEmptyDiagnostic(jsonText: String): String? {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
+        val promptBlock = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty().trim()
+        if (promptBlock.isNotEmpty()) return "Blocked by Gemini safety filter: $promptBlock"
+        val finishReason = root.optJSONArray("candidates")?.optJSONObject(0)
+            ?.optString("finishReason").orEmpty().trim()
+        if (finishReason.isNotEmpty() && !finishReason.equals("STOP", ignoreCase = true)) {
+            return "Gemini stopped with finishReason=$finishReason"
+        }
+        return null
     }
 
     private fun extractImageAndTextResult(jsonText: String, modelName: String): GeminiImageResult {
@@ -785,17 +944,83 @@ class GeminiDirectClient(
         const val BADGE_NANO_BANANA_2 = "✨ Nano Banana 2"
         const val BADGE_FREE_STUDIO = "🎨 Free Studio"
 
+        @Volatile
+        private var verifiedDiscoveredModel: String? = null
+
+        val shared: GeminiDirectClient by lazy { GeminiDirectClient() }
+
         val TEXT_MODEL_FALLBACK_CHAIN = listOf(
             PRIMARY_MODEL,
             SECONDARY_FALLBACK_MODEL,
             FALLBACK_MODEL
         ).distinct()
 
+        /**
+         * Parses `GET /v1beta/models` JSON and returns verified `gemini-*-flash` (and fallback
+         * `gemini-*`) model IDs supporting `generateContent`, prioritized cleanly.
+         */
+        fun selectAvailableFlashModelsFromJson(
+            rawJson: String,
+            alreadyTried: Set<String> = emptySet()
+        ): List<String> {
+            val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+            val models = root.optJSONArray("models") ?: return emptyList()
+
+            val primaryFlash = mutableListOf<String>()
+            val liteFlash = mutableListOf<String>()
+            val otherGemini = mutableListOf<String>()
+
+            val excludedTokens = listOf(
+                "embedding", "imagen", "veo", "lyria", "aqa",
+                "-image", "-tts", "-audio", "robotics", "computer-use", "deep-research"
+            )
+
+            for (i in 0 until models.length()) {
+                val obj = models.optJSONObject(i) ?: continue
+                val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                var supportsGenerate = false
+                for (m in 0 until methods.length()) {
+                    if (methods.optString(m).equals("generateContent", ignoreCase = true)) {
+                        supportsGenerate = true
+                        break
+                    }
+                }
+                if (!supportsGenerate) continue
+
+                val cleanName = obj.optString("name").removePrefix("models/").trim()
+                if (cleanName.isEmpty() || cleanName in alreadyTried) continue
+                val lower = cleanName.lowercase(Locale.ROOT)
+                if (!lower.startsWith("gemini-")) continue
+                if (excludedTokens.any { it in lower }) continue
+
+                when {
+                    "flash" in lower && "lite" !in lower -> primaryFlash.add(cleanName)
+                    "flash" in lower -> liteFlash.add(cleanName)
+                    else -> otherGemini.add(cleanName)
+                }
+            }
+
+            return (primaryFlash + liteFlash + otherGemini).distinct()
+        }
+
         fun extractJsonWithRegex(raw: String): String {
             val unfenced = raw
                 .replace(Regex("```json", RegexOption.IGNORE_CASE), "")
                 .replace("```", "")
                 .trim()
+            val firstBrace = unfenced.indexOf('{')
+            val lastBrace = unfenced.lastIndexOf('}')
+            val firstBracket = unfenced.indexOf('[')
+            val lastBracket = unfenced.lastIndexOf(']')
+
+            if (firstBracket >= 0 && lastBracket > firstBracket &&
+                (firstBrace < 0 || (firstBracket < firstBrace && lastBracket > lastBrace))
+            ) {
+                return unfenced.substring(firstBracket, lastBracket + 1).trim()
+            }
+            if (firstBrace >= 0 && lastBrace > firstBrace) {
+                return unfenced.substring(firstBrace, lastBrace + 1).trim()
+            }
             val match = Regex("""\{[\s\S]*\}|\[[\s\S]*\]""").find(unfenced)
             return match?.value?.trim() ?: unfenced
         }

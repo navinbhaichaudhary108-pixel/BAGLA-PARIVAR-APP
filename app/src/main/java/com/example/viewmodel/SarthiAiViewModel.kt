@@ -101,7 +101,7 @@ sealed interface WishUiState {
  */
 class SarthiAiViewModel(
     private val ecosystemStore: LocalEcosystemStore? = null,
-    private val geminiClient: GeminiDirectClient = GeminiDirectClient()
+    private val geminiClient: GeminiDirectClient = GeminiDirectClient.shared
 ) : ViewModel() {
 
     private val systemPromptText: String =
@@ -195,8 +195,8 @@ class SarthiAiViewModel(
     }
 
     /**
-     * Calls the primary model (`gemini-2.5-flash`) with automatic fallback to `gemini-2.5-pro`
-     * on 404 or transient errors via `GeminiDirectClient.callGeminiWithFallback`.
+     * Calls the Gemini 3-model cascade (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`)
+     * with dynamic `/v1beta/models` auto-detection fallback via `GeminiDirectClient.callGeminiWithFallback`.
      */
     private suspend fun <T> runWithFallback(
         onAttemptStart: () -> Unit = {},
@@ -204,6 +204,7 @@ class SarthiAiViewModel(
     ): T {
         val apiKey = requireActiveApiKey()
         return geminiClient.callGeminiWithFallback(
+            apiKey = apiKey,
             timeoutPerAttemptMs = PRIMARY_TIMEOUT_MS,
             onAttemptStart = onAttemptStart
         ) { modelName ->

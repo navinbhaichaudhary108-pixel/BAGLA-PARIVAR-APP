@@ -486,41 +486,30 @@ class SmartNotebookViewModel(
 
     private fun formatAiError(e: Exception, isGu: Boolean): String = when {
         e is GeminiMissingKeyException -> if (isGu) {
-            "API Key ખૂટે છે — 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
+            "API Key ખૂટે છે (${e.message}) — 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
         } else {
-            "API Key is missing — add Gemini API Key in Settings & APK."
+            "API Key missing (${e.message}) — add Gemini API Key in Settings & APK."
         }
-        GeminiDirectClient.isAuthFailure(e) -> {
-            val code = (e as? GeminiApiException)?.httpCode ?: 401
-            val reason = e.message.orEmpty().take(100)
-            if (isGu) "API Key અમાન્ય છે (HTTP $code): $reason" else "Invalid API Key (HTTP $code): $reason"
-        }
-        GeminiDirectClient.isNetworkException(e) -> {
-            val reason = e.message?.take(100).orEmpty().ifBlank { e.javaClass.simpleName }
-            if (isGu) "ઈન્ટરનેટ કનેક્શન તપાસો ($reason)" else "Check internet connection ($reason)"
-        }
-        e is GeminiApiException && e.httpCode == 429 -> if (isGu) {
-            "ક્વોટા / રેટ લિમિટ (HTTP 429): ${e.message.take(110)}"
-        } else {
-            "Quota / rate limit reached (HTTP 429): ${e.message.take(110)}"
-        }
-        e is GeminiApiException -> if (isGu) {
-            "AI ત્રુટિ (HTTP ${e.httpCode}): ${e.message.take(140)}"
-        } else {
-            "AI error (HTTP ${e.httpCode}): ${e.message.take(140)}"
+        e is GeminiApiException -> {
+            val statusPart = e.status?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+            "HTTP ${e.httpCode}$statusPart: ${e.message}"
         }
         else -> {
-            val detail = e.localizedMessage?.take(140).orEmpty().ifBlank { e.javaClass.simpleName }
-            if (isGu) "AI ત્રુટિ (${e.javaClass.simpleName}): $detail" else "AI error (${e.javaClass.simpleName}): $detail"
+            val raw = e.message?.takeIf { it.isNotBlank() } ?: e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            "${e.javaClass.simpleName}: $raw"
         }
     }
 
     companion object {
         fun create(context: Context): SmartNotebookViewModel {
-            val ecoStore = LocalEcosystemStore(context)
+            val appCtx = context.applicationContext
+            val ecoStore = LocalEcosystemStore(appCtx)
             return SmartNotebookViewModel(
-                notebookStore = SmartNotebookStore(context),
-                aiEngine = SmartNotebookAiEngine(ecosystemStore = ecoStore)
+                notebookStore = SmartNotebookStore(appCtx),
+                aiEngine = SmartNotebookAiEngine(
+                    ecosystemStore = ecoStore,
+                    geminiClient = GeminiDirectClient.shared
+                )
             )
         }
     }

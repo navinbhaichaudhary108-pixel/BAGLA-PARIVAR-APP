@@ -118,6 +118,19 @@ object SmartNotebookHelper {
             .replace(Regex("```json", RegexOption.IGNORE_CASE), "")
             .replace("```", "")
             .trim()
+        val firstBrace = unfenced.indexOf('{')
+        val lastBrace = unfenced.lastIndexOf('}')
+        val firstBracket = unfenced.indexOf('[')
+        val lastBracket = unfenced.lastIndexOf(']')
+
+        if (firstBracket >= 0 && lastBracket > firstBracket &&
+            (firstBrace < 0 || (firstBracket < firstBrace && lastBracket > lastBrace))
+        ) {
+            return unfenced.substring(firstBracket, lastBracket + 1).trim()
+        }
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+            return unfenced.substring(firstBrace, lastBrace + 1).trim()
+        }
         val match = Regex("""\{[\s\S]*\}|\[[\s\S]*\]""").find(unfenced)
         return match?.value?.trim() ?: unfenced
     }
