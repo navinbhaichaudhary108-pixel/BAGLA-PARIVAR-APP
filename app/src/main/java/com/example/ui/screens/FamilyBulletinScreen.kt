@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -142,7 +143,8 @@ val BULLETIN_CATEGORIES_GU: List<BulletinCategoryOption> = listOf(
         guLabel = "તાત્કાલિક મદદ / રક્તદાન",
         enLabel = "Urgent Help / Blood Need",
         emoji = "🩸",
-        accentColor = Color(0xFFDC2626)
+        accentColor = Color(0xFFDC2626),
+        supportsPin = true
     ),
     BulletinCategoryOption(
         code = "CONDOLENCE",
@@ -236,11 +238,16 @@ fun FamilyBulletinScreen(
     currentUserName: String = "",
     onSaveCommunityRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteCommunityRecord: (String) -> Unit,
+    onMarkNoticesSeen: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
+
+    LaunchedEffect(communityRecords.size) {
+        onMarkNoticesSeen()
+    }
 
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Noticeboard, 1 = Activity Log
     var selectedCategoryCode by remember { mutableStateOf<String?>(null) }

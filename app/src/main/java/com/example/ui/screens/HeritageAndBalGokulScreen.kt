@@ -1,19 +1,16 @@
 package com.example.ui.screens
 
-import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,33 +19,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.StopCircle
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,20 +45,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,33 +65,44 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
+import com.example.data.LocalEcosystemStore
+import com.example.domain.BalGokulCertificateGenerator
+import com.example.domain.BalGokulHelper
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.DigitalInvitationGenerator
+import com.example.domain.FamilyHeritageHelper
 import com.example.ui.components.AddEditBalGokulDialog
 import com.example.ui.components.AddEditHeritageDialog
-import com.example.ui.components.BAL_GOKUL_CATEGORIES_GU
-import com.example.ui.components.HERITAGE_CATEGORIES_GU
-import com.example.ui.components.LocationPinOnDarkAccent
-import com.example.ui.components.MapPinIcon
-import com.example.ui.theme.HeritageGold
-import com.example.ui.theme.RoyalMaroon
-import com.example.ui.theme.RoyalMaroonDark
+import com.example.ui.components.BalGokulCategoryFilterBar
+import com.example.ui.components.BalGokulCertificatePreviewDialog
+import com.example.ui.components.BalGopalEmptyStateCard
+import com.example.ui.components.BalGopalTalentCard
+import com.example.ui.components.HeritageAntiqueGold
+import com.example.ui.components.HeritageArchiveCard
+import com.example.ui.components.HeritageCategoryFilterBar
+import com.example.ui.components.HeritageKuldeviHeroCard
+import com.example.ui.components.HeritagePhotoZoomDialog
+import com.example.ui.components.StarBalGokulBanner
+import com.example.ui.theme.HomeCreamBackground
+import com.example.ui.theme.NavinAiGujaratiSerifFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val HeritageGoldBg = Color(0xFFFFF8E1)
-private val HeritageGoldDark = Color(0xFF92400E)
-private val BlessingsEmerald = Color(0xFF047857)
-
 /**
- * Upgraded "પરિવાર વારસો & બાળ ગોકુળ" (Family Heritage & Kids Talent) Screen:
- * 1. Cultural temple/book empty state + 3 one-tap Quick-Start Heritage Templates
- * 2. Gujarati Heritage categories + Pinned Royal Golden Kuldevi / Gotra / Village Banner w/ Google Maps
- * 3. Elder-friendly Voice Typing (🎤 બોલીને લખો), Audio Readout (🔊 સાંભળો), and Edit/Delete
- * 4. Enhanced "બાળ ગોકુળ" tab with family member child selector, 5 Gujarati talent categories,
- *    photo/certificate upload, and interactive "👏 આશીર્વાદ / શાબાશી" reaction counter
+ * Unified "પરિવાર વારસો & બાળ ગોપાલ" Screen in Notion-inspired Royal Sage-Green (#1E4635) & Antique Gold (#C5A059):
+ * - Heritage tab (`subTab == 0`): Living Digital Heritage Archive with Kuldevi Hero card, 5-category filter bar,
+ *   deduplicated story cards, and bottom outlined "+ નવો વારસો ઉમેરો" button.
+ * - Bal Gopal tab (`subTab == 1`): "બાળ ગોપાલ • બાળ પ્રતિભા મંચ" with Star Bal Gopal banner, 6-category filter bar,
+ *   strict one-blessing-per-person enforcement, "🏅 પ્રશંસા પત્ર" PNG Certificate generator,
+ *   and bottom outlined "+ બાળકની પ્રતિભા ઉમેરો" button (no floating maroon FAB).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +112,9 @@ fun HeritageAndBalGokulScreen(
     members: List<FamilyMember>,
     initialTab: Int = 0,
     dedicatedMode: Boolean = false,
+    isAdmin: Boolean = false,
+    currentUserId: String = "",
+    currentUserName: String = "",
     onSaveRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteRecord: (String) -> Unit,
     onOpenSarthiAi: () -> Unit,
@@ -125,19 +122,46 @@ fun HeritageAndBalGokulScreen(
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isGu = language == AppLanguage.GUJARATI
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
 
-    var subTab by remember(initialTab) { mutableIntStateOf(initialTab) } // 0 = પરિવાર વારસો, 1 = ગોકુળ ગોપાલ
+    var subTab by remember(initialTab) { mutableIntStateOf(initialTab) } // 0 = પરિવાર વારસો, 1 = બાળ ગોપાલ
     var selectedCategory by remember(subTab) { mutableStateOf<String?>(null) }
 
     var showHeritageDialog by remember { mutableStateOf(false) }
     var presetHeritageCategory by remember { mutableStateOf<String?>(null) }
     var editingHeritageRecord by remember { mutableStateOf<CommunityRecord?>(null) }
+    var photoViewerRecord by remember { mutableStateOf<CommunityRecord?>(null) }
+    var recordPendingDelete by remember { mutableStateOf<CommunityRecord?>(null) }
 
     var showBalGokulDialog by remember { mutableStateOf(false) }
     var editingBalGokulRecord by remember { mutableStateOf<CommunityRecord?>(null) }
+    var certificatePreview by remember { mutableStateOf<Pair<CommunityRecord, Bitmap>?>(null) }
 
-    // Gujarati TTS for "🔊 સાંભળો" story audio readout
+    val ecosystemStore = remember(context) { LocalEcosystemStore(context) }
+    val userActorKey = remember(currentUserId) { currentUserId.trim().ifBlank { "local_device" } }
+    var localBlessedIds by remember(userActorKey) {
+        mutableStateOf(ecosystemStore.loadBlessedBalGokulIds(userActorKey))
+    }
+    val currentMember = remember(members, currentUserId, currentUserName) {
+        val uid = currentUserId.trim()
+        val uname = currentUserName.trim()
+        members.firstOrNull { m ->
+            (uid.isNotEmpty() && (m.id == uid || m.createdBy == uid)) ||
+                (uname.isNotEmpty() && (m.fullName.equals(uname, true) || m.gujaratiName.equals(uname, true)))
+        }
+    }
+    val effectiveActorName = remember(currentUserName, currentMember, isGu) {
+        currentUserName.trim().ifBlank {
+            currentMember?.let {
+                if (isGu) it.gujaratiName.ifBlank { it.fullName } else it.fullName.ifBlank { it.gujaratiName }
+            }.orEmpty()
+        }
+    }
+
+    // Gujarati TTS for Heritage "સાંભળો" story audio readout
     var ttsReady by remember { mutableStateOf(false) }
     var speakingRecordId by remember { mutableStateOf<String?>(null) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -195,21 +219,7 @@ fun HeritageAndBalGokulScreen(
         if (isGu && (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED)) {
             engine.setLanguage(Locale("hi", "IN"))
         }
-        val textToSpeak = buildString {
-            append(rec.displayTitle(language))
-            if (rec.subtitle.isNotBlank()) {
-                append(". ")
-                append(rec.subtitle)
-            }
-            if (rec.location.isNotBlank() && !rec.location.startsWith("http", ignoreCase = true)) {
-                append(". ")
-                append(rec.location)
-            }
-            if (rec.details.isNotBlank()) {
-                append(". ")
-                append(rec.details)
-            }
-        }
+        val textToSpeak = FamilyHeritageHelper.buildTtsNarrationText(rec, isGu)
         speakingRecordId = rec.id
         engine.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, rec.id)
     }
@@ -221,84 +231,137 @@ fun HeritageAndBalGokulScreen(
         ContactAndExportHelpers.openExternalWebUrl(context, safeUrl)
     }
 
-    val heritageRecords = remember(records) {
-        records.filter {
-            it.moduleType == "HERITAGE_STORY" &&
-                !it.category.startsWith("DADA_MEMORIAL_", ignoreCase = true)
+    fun shareHeritageRecord(rec: CommunityRecord) {
+        val shareText = FamilyHeritageHelper.buildShareHeritageText(rec, isGu)
+        if (rec.photoUri.isNotBlank()) {
+            scope.launch(Dispatchers.IO) {
+                DigitalInvitationGenerator.sharePhotoUri(
+                    context = context,
+                    uriString = rec.photoUri,
+                    caption = shareText,
+                    preferWhatsApp = false
+                )
+            }
+        } else {
+            ContactAndExportHelpers.shareText(context, rec.displayTitle(language), shareText)
         }
+    }
+
+    fun shareBalGopalRecord(rec: CommunityRecord) {
+        val shareText = BalGokulHelper.buildShareTalentText(rec, isGu)
+        if (rec.photoUri.isNotBlank()) {
+            scope.launch(Dispatchers.IO) {
+                DigitalInvitationGenerator.sharePhotoUri(
+                    context = context,
+                    uriString = rec.photoUri,
+                    caption = shareText,
+                    preferWhatsApp = false
+                )
+            }
+        } else {
+            ContactAndExportHelpers.shareText(context, rec.displayTitle(language), shareText)
+        }
+    }
+
+    val heritageRecords = remember(records) {
+        FamilyHeritageHelper.filterAndDeduplicateRecords(records)
+    }
+    val heroData = remember(heritageRecords, isGu) {
+        FamilyHeritageHelper.resolveKuldeviHeroData(heritageRecords, isGu)
     }
     val balGokulRecords = remember(records) {
         records.filter { it.moduleType == "BAL_GOKUL" }
     }
-
-    // Pinned Kuldevi & Ancestral Village / Gotra entries for the Royal Golden Highlight Banner
-    val kuldeviEntry = remember(heritageRecords) {
-        heritageRecords.firstOrNull { matchesHeritageCategory(it.category, "કુળદેવી & મંદિર") }
-    }
-    val villageGotraEntry = remember(heritageRecords) {
-        heritageRecords.firstOrNull { matchesHeritageCategory(it.category, "મૂળ ગામ & ગોત્ર") }
+    val starKidRecord = remember(balGokulRecords) {
+        BalGokulHelper.selectStarKid(balGokulRecords)
     }
 
-    val activeCategories = if (subTab == 0) HERITAGE_CATEGORIES_GU else BAL_GOKUL_CATEGORIES_GU
     val activeFiltered = remember(heritageRecords, balGokulRecords, subTab, selectedCategory) {
         if (subTab == 0) {
             heritageRecords.filter { rec ->
-                selectedCategory == null || matchesHeritageCategory(rec.category, selectedCategory!!)
+                FamilyHeritageHelper.matchesCategory(rec.category, selectedCategory)
             }
         } else {
             balGokulRecords.filter { rec ->
-                selectedCategory == null || matchesBalGokulCategory(rec.category, selectedCategory!!)
+                BalGokulHelper.matchesCategory(rec.category, selectedCategory)
             }
         }
     }
 
     val screenHeading = when {
         dedicatedMode && subTab == 0 -> if (isGu) "પરિવાર વારસો" else "Family Heritage"
-        dedicatedMode && subTab == 1 -> if (isGu) "બાળ ગોપાલ" else "Bal Gopal"
+        dedicatedMode && subTab == 1 -> if (isGu) "બાળ ગોપાલ • બાળ પ્રતિભા મંચ" else "Bal Gopal • Kids Talent Stage"
         else -> if (isGu) "પરિવાર વારસો & બાળ ગોપાલ" else "Family Heritage & Bal Gopal"
+    }
+    val screenSubtitle = if (subTab == 0) {
+        if (isGu) "બગલા પરિવારનો જીવંત ડિજિટલ આર્કાઇવ" else "Bagla Parivar Living Digital Archive"
+    } else {
+        if (isGu) "બાળકોની કલા, શ્લોક, અભ્યાસ અને સંસ્કારનું ગૌરવ" else "Celebrating Our Kids' Art, Shlokas, Studies & Sports"
     }
 
     Scaffold(
+        containerColor = if (!darkTheme) HomeCreamBackground else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = if (!darkTheme) HomeCreamBackground else MaterialTheme.colorScheme.surface
+                ),
                 title = {
-                    Text(
-                        text = screenHeading,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = screenHeading,
+                            fontFamily = NavinAiGujaratiSerifFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = sageAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = screenSubtitle,
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("eco_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = sageAccent
+                        )
+                    }
+                },
+                actions = {
+                    if (subTab == 0) {
+                        IconButton(
+                            onClick = onOpenSarthiAi,
+                            modifier = Modifier.testTag("heritage_navin_ai_action")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = if (isGu) "Navin AI ને વારસા વિશે પૂછો" else "Ask Navin AI",
+                                tint = sageAccent
+                            )
+                        }
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (subTab == 0) {
-                        presetHeritageCategory = selectedCategory
-                        editingHeritageRecord = null
-                        showHeritageDialog = true
-                    } else {
-                        editingBalGokulRecord = null
-                        showBalGokulDialog = true
-                    }
-                },
-                containerColor = RoyalMaroon,
-                contentColor = Color.White,
-                modifier = Modifier.testTag("eco_add_fab")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = if (isGu) "નવી નોંધ ઉમેરો" else "Add Entry")
-            }
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 32.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Primary 2-Tab Switcher (shown only when opened in combined mode)
@@ -328,6 +391,7 @@ fun HeritageAndBalGokulScreen(
                             ) {
                                 Text(
                                     text = label,
+                                    fontFamily = NotoSansGujaratiFamily,
                                     fontWeight = if (subTab == idx) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -338,144 +402,248 @@ fun HeritageAndBalGokulScreen(
                 }
             }
 
-            // 2. Pinned Royal Golden Kuldevi / Gotra / Ancestral Village Banner (when available in Heritage tab)
-            if (subTab == 0 && (kuldeviEntry != null || villageGotraEntry != null)) {
+            if (subTab == 0) {
+                // 2. Enhanced Kuldevi & Family Identity Hero Card
                 item(key = "pinned_kuldevi_banner") {
-                    PinnedRoyalKuldeviBanner(
-                        kuldeviEntry = kuldeviEntry,
-                        villageGotraEntry = villageGotraEntry,
-                        language = language,
+                    HeritageKuldeviHeroCard(
+                        heroData = heroData,
+                        isGu = isGu,
                         onOpenMap = { loc, name -> openMapsLocation(loc, name) }
                     )
                 }
-            }
 
-            // 3. Helpful SARTHI AI / Cultural Intro Strip
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (subTab == 0) Icons.Filled.AutoStories else Icons.Filled.EmojiEvents,
-                            contentDescription = null,
-                            tint = RoyalMaroon,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (subTab == 0) {
-                                    if (isGu) "કુળદેવી, મૂળ ગામ, ગોત્ર અને વડીલોની જીવનગાથા સાચવો — Navin AI પણ આ માહિતીથી જવાબ આપશે."
-                                    else "Preserve Kuldevi, Gotra, traditions & elder stories — Navin AI also learns from this Heritage Base."
-                                } else {
-                                    if (isGu) "પરિવારના બાળકોની ચિત્રકળા, શ્લોક, અભ્યાસ અને રમતગમતની પ્રતિભાને 👏 આશીર્વાદ આપો!"
-                                    else "Celebrate our kids' drawings, shlokas, studies & sports with 👏 blessings!"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            if (subTab == 0) {
-                                TextButton(
-                                    onClick = onOpenSarthiAi,
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = if (isGu) "Navin AI ને વારસા વિશે પૂછો" else "Ask Navin AI about heritage",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                        }
-                    }
+                // 3. Single-Row 5-Category Horizontal Filter Bar
+                item(key = "heritage_filter_bar") {
+                    HeritageCategoryFilterBar(
+                        selectedCategoryCode = selectedCategory,
+                        isGu = isGu,
+                        darkTheme = darkTheme,
+                        onSelectCategory = { selectedCategory = it }
+                    )
                 }
-            }
 
-            // 4. Gujarati Filter Chips Row
-            item {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.testTag("heritage_category_chips")
-                ) {
-                    item {
-                        val totalInTab = if (subTab == 0) heritageRecords.size else balGokulRecords.size
-                        FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                            label = { Text(if (isGu) "બધા ($totalInTab)" else "All ($totalInTab)") },
-                            modifier = Modifier.testTag("heritage_cat_all")
-                        )
-                    }
-                    items(activeCategories, key = { it }) { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat) }
-                        )
-                    }
-                }
-            }
-
-            // 5. Empty State with Warm Cultural Icon & 3 Quick-Start Heritage Templates OR Content Cards
-            if (activeFiltered.isEmpty()) {
-                item(key = "cultural_empty_state") {
-                    if (subTab == 0) {
-                        HeritageCulturalEmptyState(
+                // 4. Heritage Archive Cards OR Clean Empty State
+                if (activeFiltered.isEmpty()) {
+                    item(key = "heritage_empty_state") {
+                        HeritageArchiveEmptyState(
                             isGu = isGu,
-                            onSelectTemplate = { templateCat ->
-                                presetHeritageCategory = templateCat
+                            darkTheme = darkTheme,
+                            hasCategoryFilter = selectedCategory != null,
+                            onResetFilter = { selectedCategory = null },
+                            onAddHeritage = {
+                                presetHeritageCategory = selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
                                 editingHeritageRecord = null
                                 showHeritageDialog = true
                             }
                         )
-                    } else {
-                        BalGokulEmptyState(
+                    }
+                } else {
+                    items(activeFiltered, key = { it.id }) { rec ->
+                        HeritageArchiveCard(
+                            record = rec,
+                            language = language,
+                            darkTheme = darkTheme,
+                            isAdmin = isAdmin,
+                            isSpeaking = speakingRecordId == rec.id,
+                            onToggleListen = { toggleSpeakRecord(rec) },
+                            onOpenMap = { openMapsLocation(rec.location, rec.displayTitle(language)) },
+                            onShare = { shareHeritageRecord(rec) },
+                            onPhotoClick = { photoViewerRecord = rec },
+                            onEdit = {
+                                editingHeritageRecord = rec
+                                presetHeritageCategory = rec.category
+                                showHeritageDialog = true
+                            },
+                            onDelete = { recordPendingDelete = rec }
+                        )
+                    }
+                }
+
+                // 5. Single Full-Width Outlined "+ નવો વારસો ઉમેરો" Button below list
+                item(key = "heritage_add_bottom_cta") {
+                    OutlinedButton(
+                        onClick = {
+                            presetHeritageCategory = selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
+                            editingHeritageRecord = null
+                            showHeritageDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, sageAccent),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
+                            contentColor = sageAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("heritage_add_bottom_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = sageAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "નવો વારસો ઉમેરો" else "Add New Heritage",
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sageAccent
+                        )
+                    }
+                }
+            } else {
+                // BAL GOPAL: Star Kid Banner + 6-Pill Filter Bar + Talent Cards + Full-Width Add CTA
+                if (starKidRecord != null) {
+                    item(key = "star_bal_gopal_banner") {
+                        StarBalGokulBanner(
+                            starRecord = starKidRecord,
+                            language = language,
+                            onPhotoClick = {
+                                if (starKidRecord.photoUri.isNotBlank()) {
+                                    photoViewerRecord = starKidRecord
+                                }
+                            }
+                        )
+                    }
+                }
+
+                item(key = "bal_gopal_filter_bar") {
+                    BalGokulCategoryFilterBar(
+                        selectedCategoryCode = selectedCategory,
+                        isGu = isGu,
+                        darkTheme = darkTheme,
+                        onSelectCategory = { selectedCategory = it }
+                    )
+                }
+
+                if (activeFiltered.isEmpty()) {
+                    item(key = "bal_gokul_empty_state") {
+                        BalGopalEmptyStateCard(
                             isGu = isGu,
+                            darkTheme = darkTheme,
+                            hasCategoryFilter = selectedCategory != null,
+                            onResetFilter = { selectedCategory = null },
                             onAddKidsPost = {
                                 editingBalGokulRecord = null
                                 showBalGokulDialog = true
                             }
                         )
                     }
-                }
-            } else {
-                items(activeFiltered, key = { it.id }) { rec ->
-                    if (subTab == 0) {
-                        HeritageStoryCard(
+                } else {
+                    items(activeFiltered, key = { it.id }) { rec ->
+                        val uid = currentUserId.trim()
+                        val mid = currentMember?.id.orEmpty()
+                        val hasBlessed = BalGokulHelper.hasUserBlessed(
                             record = rec,
-                            language = language,
-                            isSpeaking = speakingRecordId == rec.id,
-                            onToggleListen = { toggleSpeakRecord(rec) },
-                            onOpenMap = { openMapsLocation(rec.location, rec.displayTitle(language)) },
-                            onEdit = {
-                                editingHeritageRecord = rec
-                                presetHeritageCategory = rec.category
-                                showHeritageDialog = true
-                            },
-                            onDelete = { onDeleteRecord(rec.id) }
+                            currentUserId = uid,
+                            currentMemberId = mid,
+                            localBlessedIds = localBlessedIds
                         )
-                    } else {
-                        BalGokulTalentCard(
+                        val canManage = isAdmin || rec.createdBy.isBlank() || (uid.isNotEmpty() && rec.createdBy == uid)
+
+                        BalGopalTalentCard(
                             record = rec,
+                            members = members,
                             language = language,
-                            onBlessClick = {
-                                val currentCount = rec.amountOrSeats.trim().toIntOrNull() ?: 0
-                                val updated = rec.copy(amountOrSeats = (currentCount + 1).toString())
-                                onSaveRecord(updated) {}
+                            darkTheme = darkTheme,
+                            hasBlessed = hasBlessed,
+                            canManage = canManage,
+                            onBlessClick = { wishMessage ->
+                                val result = BalGokulHelper.applySingleBlessing(
+                                    record = rec,
+                                    currentUserId = uid,
+                                    currentUserName = effectiveActorName,
+                                    currentMemberId = mid,
+                                    wishMessage = wishMessage,
+                                    localBlessedIds = localBlessedIds
+                                )
+                                if (result.alreadyBlessed) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isGu) "🙏 તમારા આશીર્વાદ અગાઉ નોંધાઈ ચૂક્યા છે"
+                                        else "🙏 Your blessing has already been recorded",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    localBlessedIds = result.updatedLocalBlessedIds
+                                    ecosystemStore.saveBlessedBalGokulIds(userActorKey, result.updatedLocalBlessedIds)
+                                    onSaveRecord(result.updatedRecord) {}
+                                    Toast.makeText(
+                                        context,
+                                        if (isGu) "🙏 તમારા આશીર્વાદ નોંધાયા!"
+                                        else "🙏 Your blessing has been recorded!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            onAlreadyBlessedClick = {
+                                Toast.makeText(
+                                    context,
+                                    if (isGu) "🙏 તમારા આશીર્વાદ અગાઉ નોંધાઈ ચૂક્યા છે"
+                                    else "🙏 Your blessing has already been recorded",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            onCertificateClick = {
+                                scope.launch {
+                                    val bmp = withContext(Dispatchers.Default) {
+                                        BalGokulCertificateGenerator.renderCertificateBitmap(rec, language)
+                                    }
+                                    certificatePreview?.second?.let { old ->
+                                        if (!old.isRecycled) old.recycle()
+                                    }
+                                    certificatePreview = rec to bmp
+                                }
+                            },
+                            onShareClick = { shareBalGopalRecord(rec) },
+                            onPhotoClick = {
+                                if (rec.photoUri.isNotBlank()) {
+                                    photoViewerRecord = rec
+                                }
                             },
                             onEdit = {
                                 editingBalGokulRecord = rec
                                 showBalGokulDialog = true
                             },
-                            onDelete = { onDeleteRecord(rec.id) }
+                            onDelete = { recordPendingDelete = rec }
+                        )
+                    }
+                }
+
+                // Bottom Outlined "+ બાળકની પ્રતિભા ઉમેરો" Button (replaces floating maroon FAB)
+                item(key = "bal_gopal_add_bottom_cta") {
+                    OutlinedButton(
+                        onClick = {
+                            editingBalGokulRecord = null
+                            showBalGokulDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, sageAccent),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
+                            contentColor = sageAccent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("bal_gopal_add_bottom_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = sageAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "બાળકની પ્રતિભા ઉમેરો" else "Add Child's Talent",
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sageAccent
                         )
                     }
                 }
@@ -500,6 +668,107 @@ fun HeritageAndBalGokulScreen(
         )
     }
 
+    val zoomTarget = photoViewerRecord
+    if (zoomTarget != null && zoomTarget.photoUri.isNotBlank()) {
+        HeritagePhotoZoomDialog(
+            photoUri = zoomTarget.photoUri,
+            title = zoomTarget.displayTitle(language),
+            onDismiss = { photoViewerRecord = null }
+        )
+    }
+
+    val certTarget = certificatePreview
+    if (certTarget != null) {
+        val (certRecord, certBitmap) = certTarget
+        BalGokulCertificatePreviewDialog(
+            bitmap = certBitmap,
+            childName = certRecord.subtitle.ifBlank { certRecord.displayTitle(language) },
+            isGu = isGu,
+            onShare = {
+                scope.launch(Dispatchers.IO) {
+                    val caption = BalGokulHelper.buildShareTalentText(certRecord, isGu)
+                    BalGokulCertificateGenerator.shareCertificateBitmap(
+                        context = context,
+                        bitmap = certBitmap,
+                        caption = caption,
+                        preferWhatsApp = false
+                    )
+                }
+            },
+            onSaveToGallery = {
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        BalGokulCertificateGenerator.saveCertificateToGallery(
+                            context = context,
+                            bitmap = certBitmap,
+                            childName = certRecord.subtitle.ifBlank { certRecord.displayTitle(language) }
+                        )
+                    }
+                    val msg = if (res.isSuccess) {
+                        if (isGu) "🏅 પ્રશંસા પત્ર ગેલેરીમાં સેવ થઈ ગયું ✓" else "🏅 Certificate saved to gallery ✓"
+                    } else {
+                        if (isGu) "સેવ કરવામાં મુશ્કેલી આવી" else "Could not save certificate"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = {
+                certificatePreview = null
+                if (!certBitmap.isRecycled) certBitmap.recycle()
+            }
+        )
+    }
+
+    val deleteTarget = recordPendingDelete
+    if (deleteTarget != null) {
+        val isBalGopalDelete = deleteTarget.moduleType == "BAL_GOKUL"
+        AlertDialog(
+            onDismissRequest = { recordPendingDelete = null },
+            title = {
+                Text(
+                    text = if (isBalGopalDelete) {
+                        if (isGu) "બાળ ગોપાલ પોસ્ટ કાઢી નાખો?" else "Delete Bal Gopal Post?"
+                    } else {
+                        if (isGu) "વારસાની નોંધ કાઢી નાખો?" else "Delete Heritage Record?"
+                    },
+                    fontFamily = NotoSansGujaratiFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isGu) {
+                        "\"${deleteTarget.displayTitle(language)}\" ને કાયમ માટે દૂર કરવામાં આવશે."
+                    } else {
+                        "\"${deleteTarget.displayTitle(language)}\" will be permanently removed."
+                    },
+                    fontFamily = NotoSansGujaratiFamily
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = deleteTarget.id
+                        recordPendingDelete = null
+                        onDeleteRecord(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("heritage_confirm_delete_btn")
+                ) {
+                    Text(if (isGu) "કાઢી નાખો" else "Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { recordPendingDelete = null }) {
+                    Text(if (isGu) "રદ કરો" else "Cancel")
+                }
+            }
+        )
+    }
+
     if (showBalGokulDialog) {
         AddEditBalGokulDialog(
             initial = editingBalGokulRecord,
@@ -518,712 +787,92 @@ fun HeritageAndBalGokulScreen(
     }
 }
 
-/**
- * Royal Golden Highlight Banner pinned at the top when Kuldevi or Ancestral Village/Gotra is recorded.
- */
 @Composable
-private fun PinnedRoyalKuldeviBanner(
-    kuldeviEntry: CommunityRecord?,
-    villageGotraEntry: CommunityRecord?,
-    language: AppLanguage,
-    onOpenMap: (String, String) -> Unit
-) {
-    val isGu = language == AppLanguage.GUJARATI
-    val kuldeviName = kuldeviEntry?.displayTitle(language).orEmpty()
-    val gotra = listOf(kuldeviEntry?.subtitle, villageGotraEntry?.subtitle)
-        .firstOrNull { !it.isNullOrBlank() }
-        .orEmpty()
-    val village = listOf(villageGotraEntry?.displayTitle(language), villageGotraEntry?.location, kuldeviEntry?.location)
-        .firstOrNull { !it.isNullOrBlank() && !it.startsWith("http", ignoreCase = true) }
-        .orEmpty()
-    val mapLocation = listOf(kuldeviEntry?.location, villageGotraEntry?.location)
-        .firstOrNull { !it.isNullOrBlank() }
-        .orEmpty()
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("pinned_kuldevi_golden_banner"),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.8.dp, HeritageGold),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(RoyalMaroonDark, RoyalMaroon, Color(0xFF8B5A12))
-                    )
-                )
-                .padding(16.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = HeritageGold,
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.AccountBalance,
-                                contentDescription = "Kuldevi Temple",
-                                tint = RoyalMaroonDark,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isGu) "🙏 પરિવારની ઓળખ & કુળદેવી" else "🙏 KULDEVI & ANCESTRAL ROOTS",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFFDE68A)
-                        )
-                        if (kuldeviName.isNotBlank()) {
-                            Text(
-                                text = kuldeviName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (gotra.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                Text(
-                                    text = if (isGu) "ગોત્ર / કુળ" else "Gotra",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFDE68A)
-                                )
-                                Text(
-                                    text = gotra,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                    if (village.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                Text(
-                                    text = if (isGu) "મૂળ ગામ" else "Ancestral Village",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFDE68A)
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    MapPinIcon(size = 14.dp, tint = LocationPinOnDarkAccent)
-                                    Text(
-                                        text = village,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (mapLocation.isNotBlank()) {
-                    Button(
-                        onClick = { onOpenMap(mapLocation, kuldeviName.ifBlank { village }) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = HeritageGold,
-                            contentColor = RoyalMaroonDark
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .testTag("kuldevi_temple_maps_btn")
-                    ) {
-                        Icon(
-                            Icons.Filled.LocationOn,
-                            contentDescription = "Temple Map",
-                            tint = RoyalMaroonDark,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isGu) "મંદિર લોકેશન (Google Maps)" else "Open Temple in Google Maps",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = RoyalMaroonDark
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Warm Cultural Empty State replacing the old red Wrench icon with Temple/Book iconography
- * and 3 one-tap Quick-Start Heritage Templates.
- */
-@Composable
-private fun HeritageCulturalEmptyState(
+private fun HeritageArchiveEmptyState(
     isGu: Boolean,
-    onSelectTemplate: (String) -> Unit
+    darkTheme: Boolean,
+    hasCategoryFilter: Boolean,
+    onResetFilter: () -> Unit,
+    onAddHeritage: () -> Unit
 ) {
+    val cardBg = if (darkTheme) Color(0xFF1F2421) else Color.White
+    val cardBorder = if (darkTheme) Color(0xFF33443B) else Color(0xFFE2E8E4)
+    val sageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("heritage_empty_state_card"),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, HeritageGold.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, cardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = HeritageGoldBg,
-                border = BorderStroke(1.5.dp, HeritageGold),
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalance,
-                        contentDescription = "Family Heritage Temple",
-                        tint = RoyalMaroon,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = if (isGu) "પરિવારનો અમૂલ્ય વારસો સાચવવાની શરૂઆત કરો" else "Begin Preserving Our Family Heritage",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = if (isGu) "નીચેના કોઈપણ કાર્ડ પર ટચ કરીને સીધી વિગત ઉમેરો:" else "Tap any quick-start template below to add the first record:",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-
-            // 3 Quick-Start Heritage Template Cards
-            QuickStartTemplateTile(
-                icon = Icons.Filled.AccountBalance,
-                title = if (isGu) "+ કુળદેવીની માહિતી ઉમેરો" else "+ Add Kuldevi & Temple Info",
-                subtitle = if (isGu) "કુળદેવીનું નામ, મંદિર લોકેશન અને ઇતિહાસ" else "Kuldevi name, temple map & blessings",
-                onClick = { onSelectTemplate("કુળદેવી & મંદિર") },
-                testTag = "template_add_kuldevi"
-            )
-            QuickStartTemplateTile(
-                icon = Icons.Filled.LocationOn,
-                title = if (isGu) "+ મૂળ ગામ & ગોત્ર ઉમેરો" else "+ Add Ancestral Village & Gotra",
-                subtitle = if (isGu) "મૂળ વતન, ગોત્ર અને કુળની વિગતો" else "Ancestral village, gotra & lineage roots",
-                onClick = { onSelectTemplate("મૂળ ગામ & ગોત્ર") },
-                testTag = "template_add_village_gotra"
-            )
-            QuickStartTemplateTile(
-                icon = Icons.Filled.AutoStories,
-                title = if (isGu) "+ વડીલોની જીવનગાથા લખો" else "+ Write Elders' Biography",
-                subtitle = if (isGu) "દાદા-દાદીની યાદો અને જીવન પ્રસંગો (અવાજથી પણ લખી શકાશે)" else "Record grandparents' life stories with voice typing",
-                onClick = { onSelectTemplate("વડીલોની જીવનગાથા") },
-                testTag = "template_add_elders_bio"
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickStartTemplateTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.2.dp, HeritageGold.copy(alpha = 0.65f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = RoyalMaroon.copy(alpha = 0.12f),
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = RoyalMaroon,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = RoyalMaroon
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BalGokulEmptyState(
-    isGu: Boolean,
-    onAddKidsPost: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(62.dp)
+                color = if (darkTheme) Color(0xFF26352E) else Color(0xFFE8F0EC),
+                border = BorderStroke(1.dp, HeritageAntiqueGold),
+                modifier = Modifier.size(54.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Filled.Palette,
-                        contentDescription = "Kids Talent",
-                        tint = RoyalMaroon,
-                        modifier = Modifier.size(30.dp)
+                        imageVector = Icons.Filled.AccountBalance,
+                        contentDescription = null,
+                        tint = sageAccent,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
             Text(
-                text = if (isGu) "બાળ ગોપાલમાં હજી કોઈ પોસ્ટ નથી" else "No Kids Talent Posts Yet",
+                text = if (hasCategoryFilter) {
+                    if (isGu) "આ શ્રેણીમાં હજી કોઈ વારસો ઉમેરાયો નથી" else "No records in this category yet"
+                } else {
+                    if (isGu) "પરિવારનો ડિજિટલ વારસો ઉમેરો" else "Start Your Living Heritage Archive"
+                },
+                fontFamily = NotoSansGujaratiFamily,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
             Text(
-                text = if (isGu) "બાળકોના ચિત્રો, શ્લોક, અભ્યાસ સિદ્ધિ કે રમતગમતના પ્રમાણપત્રો અહીં ઉમેરો!" else "Upload kids' drawings, shlokas, academic awards or sports certificates!",
+                text = if (isGu) {
+                    "વડીલોની જીવનગાથા, રીત-રિવાજો, તિથિ અને ઐતિહાસિક ફોટા સાચવીને આવનારી પેઢી માટે સુરક્ષિત રાખો."
+                } else {
+                    "Preserve elders' biographies, rituals, tithi dates, and historic family photos for future generations."
+                },
+                fontFamily = NotoSansGujaratiFamily,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Button(
-                onClick = onAddKidsPost,
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalMaroon, contentColor = Color.White),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("bal_gokul_empty_add_btn")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (isGu) "+ બાળ પ્રતિભા ઉમેરો" else "+ Add Kids Talent",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    }
-}
-
-/**
- * Saved Family Heritage Story Card with "🔊 સાંભળો" Gujarati TTS readout,
- * Google Maps button (if location present), and Edit / Delete buttons.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeritageStoryCard(
-    record: CommunityRecord,
-    language: AppLanguage,
-    isSpeaking: Boolean,
-    onToggleListen: () -> Unit,
-    onOpenMap: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val isGu = language == AppLanguage.GUJARATI
-    val context = LocalContext.current
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("heritage_story_card_${record.id}"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (record.photoUri.isNotBlank()) {
-                AsyncImage(
-                    model = record.photoUri,
-                    contentDescription = record.displayTitle(language),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            }
-
-            Row(verticalAlignment = Alignment.Top) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (record.category.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = HeritageGoldBg,
-                            border = BorderStroke(1.dp, HeritageGold.copy(alpha = 0.6f))
-                        ) {
-                            Text(
-                                text = record.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = HeritageGoldDark,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = record.displayTitle(language),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        if (record.verified) {
-                            Icon(
-                                Icons.Filled.Verified,
-                                contentDescription = "Verified",
-                                tint = BlessingsEmerald,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                    val meta = listOf(record.subtitle, record.location.takeIf { !it.startsWith("http", ignoreCase = true) }.orEmpty())
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                // Edit & Delete Buttons
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("heritage_edit_${record.id}")
-                ) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = if (isGu) "સુધારો" else "Edit",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("heritage_delete_${record.id}")
-                ) {
-                    Icon(
-                        Icons.Filled.DeleteOutline,
-                        contentDescription = if (isGu) "કાઢી નાખો" else "Delete",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (record.details.isNotBlank()) {
-                Text(
-                    text = record.details,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 22.sp
-                )
-            }
-
-            // Action Row: "🔊 સાંભળો" (Listen) + Google Maps + Share
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onToggleListen,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (isSpeaking) Color(0xFFB91C1C).copy(alpha = 0.16f)
-                        else MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = if (isSpeaking) Color(0xFFB91C1C)
-                        else MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    modifier = Modifier
-                        .height(44.dp)
-                        .testTag("heritage_listen_${record.id}")
-                ) {
-                    Icon(
-                        imageVector = if (isSpeaking) Icons.Filled.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Listen Story",
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
+            if (hasCategoryFilter) {
+                TextButton(onClick = onResetFilter) {
                     Text(
-                        text = if (isSpeaking) {
-                            if (isGu) "બંધ કરો" else "Stop"
-                        } else {
-                            if (isGu) "🔊 સાંભળો" else "🔊 Listen"
-                        },
+                        text = if (isGu) "બધી શ્રેણીઓ જુઓ" else "Show All Categories",
+                        color = sageAccent,
                         fontWeight = FontWeight.Bold
                     )
                 }
-
-                if (record.location.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = onOpenMap,
-                        modifier = Modifier.height(44.dp)
-                    ) {
-                        Icon(Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isGu) "લોકેશન" else "Map")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val txt = buildString {
-                            appendLine("🙏 બગલા પરિવાર વારસો — ${record.displayTitle(language)}")
-                            if (record.category.isNotBlank()) appendLine("શ્રેણી: ${record.category}")
-                            if (record.subtitle.isNotBlank()) appendLine(record.subtitle)
-                            if (record.location.isNotBlank()) appendLine("📍 ${record.location}")
-                            if (record.details.isNotBlank()) appendLine(record.details)
-                        }
-                        ContactAndExportHelpers.shareText(context, record.displayTitle(language), txt)
-                    },
-                    modifier = Modifier.height(44.dp)
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isGu) "શેર" else "Share")
-                }
-            }
-        }
-    }
-}
-
-/**
- * Enhanced "બાળ ગોકુળ (Kids Talent)" Post Card with photo/certificate display,
- * child badge, Edit/Delete, Share, and interactive "👏 આશીર્વાદ / શાબાશી" reaction counter.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BalGokulTalentCard(
-    record: CommunityRecord,
-    language: AppLanguage,
-    onBlessClick: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val isGu = language == AppLanguage.GUJARATI
-    val context = LocalContext.current
-    val blessingsCount = record.amountOrSeats.trim().toIntOrNull() ?: 0
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("bal_gokul_card_${record.id}"),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (record.photoUri.isNotBlank()) {
-                AsyncImage(
-                    model = record.photoUri,
-                    contentDescription = record.displayTitle(language),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Crop
-                )
-            }
-
-            Row(verticalAlignment = Alignment.Top) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (record.category.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = record.category,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = record.displayTitle(language),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    if (record.subtitle.isNotBlank()) {
-                        Text(
-                            text = "🌟 ${record.subtitle}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = RoyalMaroon
-                        )
-                    }
-                }
-                IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            if (record.details.isNotBlank()) {
-                Text(
-                    text = record.details,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Interactive "👏 આશીર્વાદ / શાબાશી" Reaction Counter + Share
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            } else {
                 Button(
-                    onClick = onBlessClick,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BlessingsEmerald,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(46.dp)
-                        .testTag("bal_gokul_bless_btn_${record.id}")
+                    onClick = onAddHeritage,
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Text(
-                        text = if (isGu) "👏 આશીર્વાદ / શાબાશી ($blessingsCount)" else "👏 Blessings / Bravo ($blessingsCount)",
+                        text = if (isGu) "+ પહેલો વારસો ઉમેરો" else "+ Add First Record",
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
                 }
-
-                OutlinedButton(
-                    onClick = {
-                        val txt = buildString {
-                            appendLine("🌟 બગલા પરિવાર — બાળ ગોપાલ પ્રતિભા")
-                            appendLine("🏆 ${record.displayTitle(language)}")
-                            if (record.subtitle.isNotBlank()) appendLine("👧👦 ${record.subtitle}")
-                            if (record.category.isNotBlank()) appendLine("શ્રેણી: ${record.category}")
-                            if (record.details.isNotBlank()) appendLine(record.details)
-                            append("👏 કુલ આશીર્વાદ / શાબાશી: $blessingsCount")
-                        }
-                        ContactAndExportHelpers.shareText(context, record.displayTitle(language), txt)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(46.dp)
-                ) {
-                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isGu) "શેર" else "Share")
-                }
             }
         }
-    }
-}
-
-private fun matchesHeritageCategory(recordCat: String, targetGuCat: String): Boolean {
-    val c = recordCat.trim()
-    if (c.equals(targetGuCat, ignoreCase = true)) return true
-    return when (targetGuCat) {
-        "કુળદેવી & મંદિર" -> c.equals("Kuldevi", ignoreCase = true)
-        "મૂળ ગામ & ગોત્ર" -> c.equals("Ancestral Village", ignoreCase = true)
-        "રીત-રિવાજો & પરંપરા" -> c.equals("Traditions", ignoreCase = true) || c.equals("Family Rules", ignoreCase = true)
-        "વડીલોની જીવનગાથા" -> c.equals("Grandparents Biography", ignoreCase = true) || c.equals("Family History", ignoreCase = true)
-        else -> false
-    }
-}
-
-private fun matchesBalGokulCategory(recordCat: String, targetGuCat: String): Boolean {
-    val c = recordCat.trim()
-    if (c.equals(targetGuCat, ignoreCase = true)) return true
-    return when (targetGuCat) {
-        "ચિત્રકળા / Drawing" -> c.contains("Drawing", ignoreCase = true) || c.contains("Art", ignoreCase = true)
-        "શ્લોક & ભજન" -> c.contains("Music", ignoreCase = true) || c.contains("Speech", ignoreCase = true)
-        "અભ્યાસ સિદ્ધિ" -> c.contains("Academic", ignoreCase = true) || c.contains("Essay", ignoreCase = true)
-        "રમતગમત" -> c.contains("Sports", ignoreCase = true)
-        "અન્ય કલા" -> c.contains("Kids Photo", ignoreCase = true) || c.contains("Dance", ignoreCase = true)
-        else -> false
     }
 }

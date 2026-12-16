@@ -2230,6 +2230,384 @@ class BaglaDomainUnitTest {
         assertEquals("State Bank of India", customParsed.institutionName)
         assertEquals("🏦 બેંકિંગ સેવા • Branch Manager", customParsed.buildDepartmentBadgeText())
     }
+
+    @Test
+    fun bulletinNotificationEvaluationAndPinnedRules() {
+        val oldNotice = com.example.data.CommunityRecord(
+            id = "n_old",
+            moduleType = "FAMILY_SUPPORT",
+            category = "BULLETIN_POST:IMPORTANT",
+            title = "જૂની પરિવાર બેઠક",
+            gujaratiTitle = "જૂની પરિવાર બેઠક",
+            subtitle = "કિશોરભાઈ",
+            details = "રવિવારે સવારે 9 વાગ્યે બેઠક",
+            verified = true,
+            createdBy = "user_other",
+            createdAt = com.google.firebase.Timestamp(1_700_000_000L, 0)
+        )
+        val selfPost = com.example.data.CommunityRecord(
+            id = "n_self",
+            moduleType = "FAMILY_SUPPORT",
+            category = "BULLETIN_POST:CONGRATS",
+            title = "મારી પોસ્ટ",
+            gujaratiTitle = "મારી પોસ્ટ",
+            subtitle = "નવીનભાઈ",
+            details = "અભિનંદન",
+            verified = false,
+            createdBy = "user_me",
+            createdAt = com.google.firebase.Timestamp(1_700_000_500L, 0)
+        )
+        val freshUrgentNotice = com.example.data.CommunityRecord(
+            id = "n_urgent",
+            moduleType = "FAMILY_SUPPORT",
+            category = "BULLETIN_POST:URGENT_HELP",
+            title = "તાત્કાલિક O+ રક્ત જરૂર",
+            gujaratiTitle = "તાત્કાલિક O+ રક્ત જરૂર",
+            subtitle = "રમેશભાઈ",
+            details = "સિવિલ હોસ્પિટલ અમદાવાદ",
+            verified = true,
+            createdBy = "user_other_2",
+            createdAt = com.google.firebase.Timestamp(1_700_000_900L, 0)
+        )
+
+        // 1. Fresh install / first load (lastSeen = 0) establishes baseline and does NOT spam old notices
+        val initialEval = com.example.domain.BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = listOf(oldNotice),
+            currentUserId = "user_me",
+            lastSeenTimestampMillis = 0L,
+            alreadyNotifiedIds = emptySet(),
+            dismissedPinnedIds = emptySet(),
+            hasInitializedBaseline = false,
+            nowMillis = 1_700_000_100_000L
+        )
+        assertEquals(0, initialEval.unreadCount)
+        assertTrue(initialEval.newlyArrivedNotices.isEmpty())
+        assertEquals("n_old", initialEval.topPinnedNotice?.id)
+        assertNotNull(initialEval.baselineTimestampToPersist)
+
+        val baseline = initialEval.baselineTimestampToPersist!!
+
+        // 2. Subsequent real-time snapshot with self-post + someone else's urgent post
+        //    excludes selfPost and surfaces freshUrgentNotice + unreadCount = 1
+        val liveEval = com.example.domain.BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = listOf(oldNotice, selfPost, freshUrgentNotice),
+            currentUserId = "user_me",
+            lastSeenTimestampMillis = baseline,
+            alreadyNotifiedIds = emptySet(),
+            dismissedPinnedIds = emptySet(),
+            hasInitializedBaseline = true,
+            nowMillis = 1_700_000_950_000L
+        )
+        assertEquals(1, liveEval.unreadCount)
+        assertEquals(listOf("n_urgent"), liveEval.newlyArrivedNotices.map { it.id })
+        assertEquals("n_urgent", liveEval.topPinnedNotice?.id)
+        assertTrue(com.example.domain.BulletinNotificationHelper.isUrgentNotice(freshUrgentNotice))
+        assertFalse(com.example.domain.BulletinNotificationHelper.isUrgentNotice(oldNotice))
+
+        // 3. Dismissing top pinned notice falls back to next pinned notice
+        val dismissedEval = com.example.domain.BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = listOf(oldNotice, selfPost, freshUrgentNotice),
+            currentUserId = "user_me",
+            lastSeenTimestampMillis = baseline,
+            alreadyNotifiedIds = setOf("n_urgent"),
+            dismissedPinnedIds = setOf("n_urgent"),
+            hasInitializedBaseline = true,
+            nowMillis = 1_700_000_960_000L
+        )
+        assertTrue(dismissedEval.newlyArrivedNotices.isEmpty())
+        assertEquals(1, dismissedEval.unreadCount)
+        assertEquals("n_old", dismissedEval.topPinnedNotice?.id)
+
+        // 4. Opening bulletin marks lastSeen >= freshUrgentNotice -> unread count drops to 0
+        val afterReadEval = com.example.domain.BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = listOf(oldNotice, selfPost, freshUrgentNotice),
+            currentUserId = "user_me",
+            lastSeenTimestampMillis = 1_700_000_900_000L,
+            alreadyNotifiedIds = setOf("n_urgent"),
+            dismissedPinnedIds = emptySet(),
+            hasInitializedBaseline = true,
+            nowMillis = 1_700_000_970_000L
+        )
+        assertEquals(0, afterReadEval.unreadCount)
+        assertEquals("", com.example.domain.BulletinNotificationHelper.formatBadgeCount(0))
+        assertEquals("3", com.example.domain.BulletinNotificationHelper.formatBadgeCount(3))
+        assertEquals("9+", com.example.domain.BulletinNotificationHelper.formatBadgeCount(12))
+
+        // 5. Category metadata checks
+        val urgentMeta = com.example.domain.BulletinNotificationHelper.categoryDisplayInfo(freshUrgentNotice, isGu = true)
+        assertEquals("🩸", urgentMeta.emoji)
+        assertEquals("તાત્કાલિક મદદ / રક્તદાન", urgentMeta.label)
+        assertTrue(urgentMeta.isUrgent)
+    }
+
+    @Test
+    fun familyHeritageArchive_normalizationDeduplicationAndHeroDefaults() {
+        // 1. Legacy & current category normalization into the 4 Heritage archive categories
+        assertEquals(
+            com.example.domain.FamilyHeritageHelper.CAT_KULDEVI,
+            com.example.domain.FamilyHeritageHelper.normalizeCategoryCode("Kuldevi")
+        )
+        assertEquals(
+            com.example.domain.FamilyHeritageHelper.CAT_KULDEVI,
+            com.example.domain.FamilyHeritageHelper.normalizeCategoryCode("મૂળ ગામ & ગોત્ર")
+        )
+        assertEquals(
+            com.example.domain.FamilyHeritageHelper.CAT_ELDERS,
+            com.example.domain.FamilyHeritageHelper.normalizeCategoryCode("Grandparents Biography")
+        )
+        assertEquals(
+            com.example.domain.FamilyHeritageHelper.CAT_RITUALS,
+            com.example.domain.FamilyHeritageHelper.normalizeCategoryCode("રીત-રિવાજો & પરંપરા")
+        )
+        assertEquals(
+            com.example.domain.FamilyHeritageHelper.CAT_PHOTOS,
+            com.example.domain.FamilyHeritageHelper.normalizeCategoryCode("જૂની યાદો & ફોટા")
+        )
+        assertTrue(
+            com.example.domain.FamilyHeritageHelper.matchesCategory(
+                "Traditions",
+                com.example.domain.FamilyHeritageHelper.CAT_RITUALS
+            )
+        )
+        assertTrue(
+            com.example.domain.FamilyHeritageHelper.matchesCategory("Any", null)
+        )
+
+        // 2. Deduplication excludes DADA_MEMORIAL_* and merges duplicate fingerprints keeping richer card
+        val bareStory = com.example.data.CommunityRecord(
+            id = "h_bare",
+            moduleType = "HERITAGE_STORY",
+            category = "Grandparents Biography",
+            title = "દાદાજીની જીવનગાથા",
+            gujaratiTitle = "દાદાજીની જીવનગાથા",
+            details = "રાણેસરી ગામમાં પરિવારનો પાયો નાખ્યો."
+        )
+        val richDuplicate = bareStory.copy(
+            id = "h_rich",
+            category = com.example.domain.FamilyHeritageHelper.CAT_ELDERS,
+            location = "રાણેસરી",
+            photoUri = "https://example.com/dada.jpg"
+        )
+        val dadaMemorial = com.example.data.CommunityRecord(
+            id = "dm_1",
+            moduleType = "HERITAGE_STORY",
+            category = "DADA_MEMORIAL_PHOTO",
+            title = "સ્મૃતિ ફોટો"
+        )
+        val balGokul = com.example.data.CommunityRecord(
+            id = "bg_1",
+            moduleType = "BAL_GOKUL",
+            category = "ચિત્રકળા / Drawing",
+            title = "કાવ્યાનું ચિત્ર"
+        )
+
+        val deduped = com.example.domain.FamilyHeritageHelper.filterAndDeduplicateRecords(
+            listOf(bareStory, richDuplicate, dadaMemorial, balGokul)
+        )
+        assertEquals(1, deduped.size)
+        assertEquals("h_rich", deduped.first().id)
+
+        // 3. Hero defaults always show ચામુંડા માઁ, ગોવદાભાઈ, રાણેસરી when empty
+        val defaultHero = com.example.domain.FamilyHeritageHelper.resolveKuldeviHeroData(emptyList(), isGu = true)
+        assertEquals("ચામુંડા માઁ", defaultHero.kuldeviName)
+        assertEquals("ગોવદાભાઈ", defaultHero.gotra)
+        assertEquals("રાણેસરી", defaultHero.ancestralVillage)
+        assertTrue(defaultHero.darshanTimings.isNotBlank())
+        assertTrue(defaultHero.festivalDates.isNotBlank())
+
+        // 4. Year/Tithi tag, TTS narration & Share formatting
+        val ritual = com.example.data.CommunityRecord(
+            id = "h_ritual",
+            moduleType = "HERITAGE_STORY",
+            category = com.example.domain.FamilyHeritageHelper.CAT_RITUALS,
+            title = "કુળદેવી આઠમ હવન",
+            gujaratiTitle = "કુળદેવી આઠમ હવન",
+            subtitle = "ગોવદાભાઈ શાખા",
+            location = "રાણેસરી",
+            amountOrSeats = "ચૈત્ર સુદ આઠમ",
+            details = "દર વર્ષે સમગ્ર પરિવાર હવનમાં જોડાય છે."
+        )
+        assertEquals("ચૈત્ર સુદ આઠમ", com.example.domain.FamilyHeritageHelper.extractYearOrTithiTag(ritual))
+        val tts = com.example.domain.FamilyHeritageHelper.buildTtsNarrationText(ritual, isGu = true)
+        assertTrue(tts.contains("કુળદેવી આઠમ હવન"))
+        assertTrue(tts.contains("ચૈત્ર સુદ આઠમ"))
+        val share = com.example.domain.FamilyHeritageHelper.buildShareHeritageText(ritual, isGu = true)
+        assertTrue(share.contains("🙏 બગલા પરિવાર વારસો — કુળદેવી આઠમ હવન"))
+        assertTrue(share.contains("🗓️ ચૈત્ર સુદ આઠમ"))
+        assertTrue(share.contains("📍 રાણેસરી"))
+    }
+
+    @Test
+    fun balGopalHelper_oneBlessingRuleCategoriesStarKidAndShareText() {
+        // 1. Category normalization across legacy and current Bal Gopal categories
+        assertEquals(
+            com.example.domain.BalGokulHelper.CAT_ART,
+            com.example.domain.BalGokulHelper.normalizeCategoryCode("ચિત્રકળા / Drawing")
+        )
+        assertEquals(
+            com.example.domain.BalGokulHelper.CAT_SHLOKA,
+            com.example.domain.BalGokulHelper.normalizeCategoryCode("શ્લોક & ભજન")
+        )
+        assertEquals(
+            com.example.domain.BalGokulHelper.CAT_STUDY,
+            com.example.domain.BalGokulHelper.normalizeCategoryCode("અભ્યાસ સિદ્ધિ")
+        )
+        assertEquals(
+            com.example.domain.BalGokulHelper.CAT_SPORTS,
+            com.example.domain.BalGokulHelper.normalizeCategoryCode("Sports")
+        )
+        assertEquals(
+            com.example.domain.BalGokulHelper.CAT_OTHER,
+            com.example.domain.BalGokulHelper.normalizeCategoryCode("અન્ય કલા")
+        )
+        assertTrue(
+            com.example.domain.BalGokulHelper.matchesCategory(
+                "Academic Excellence",
+                com.example.domain.BalGokulHelper.CAT_STUDY
+            )
+        )
+        assertTrue(com.example.domain.BalGokulHelper.matchesCategory("Anything", null))
+
+        // 2. Strict one-blessing-per-user rule (blessedBy + local fallback guard)
+        val initialPost = com.example.data.CommunityRecord(
+            id = "bg_post_1",
+            moduleType = "BAL_GOKUL",
+            category = com.example.domain.BalGokulHelper.CAT_ART,
+            title = "કાવ્યાનું મોર ચિત્ર",
+            gujaratiTitle = "કાવ્યાનું મોર ચિત્ર",
+            subtitle = "કાવ્યા ચૌધરી (૯ વર્ષ)",
+            location = "ધોરણ ૪ • રાણેસરી",
+            amountOrSeats = "4",
+            blessedBy = listOf("elder_1", "elder_2", "elder_3", "elder_4"),
+            upiId = "દાદાજી|બા"
+        )
+        assertFalse(
+            com.example.domain.BalGokulHelper.hasUserBlessed(
+                record = initialPost,
+                currentUserId = "user_navin",
+                localBlessedIds = emptySet()
+            )
+        )
+
+        val firstBless = com.example.domain.BalGokulHelper.applySingleBlessing(
+            record = initialPost,
+            currentUserId = "user_navin",
+            currentUserName = "નવીનભાઈ ચૌધરી",
+            wishMessage = "ખૂબ આગળ વધો બેટા! 🙏",
+            localBlessedIds = emptySet()
+        )
+        assertFalse(firstBless.alreadyBlessed)
+        assertEquals("5", firstBless.updatedRecord.amountOrSeats)
+        assertTrue("user_navin" in firstBless.updatedRecord.blessedBy)
+        assertTrue("bg_post_1" in firstBless.updatedLocalBlessedIds)
+        assertTrue(firstBless.updatedRecord.upiId.startsWith("નવીનભાઈ ચૌધરી"))
+        assertEquals("ખૂબ આગળ વધો બેટા! 🙏", firstBless.updatedRecord.publicContact)
+
+        // Second attempt by the same user MUST be blocked without incrementing count
+        val secondBless = com.example.domain.BalGokulHelper.applySingleBlessing(
+            record = firstBless.updatedRecord,
+            currentUserId = "user_navin",
+            currentUserName = "નવીનભાઈ ચૌધરી",
+            localBlessedIds = firstBless.updatedLocalBlessedIds
+        )
+        assertTrue(secondBless.alreadyBlessed)
+        assertEquals("5", secondBless.updatedRecord.amountOrSeats)
+        assertEquals(5, com.example.domain.BalGokulHelper.effectiveBlessingCount(secondBless.updatedRecord))
+
+        // Local guard also blocks repeat blessing even if remote blessedBy was stale
+        assertTrue(
+            com.example.domain.BalGokulHelper.hasUserBlessed(
+                record = initialPost,
+                currentUserId = "user_navin",
+                localBlessedIds = setOf("bg_post_1")
+            )
+        )
+
+        // 3. Blessers summary line formatting with Gujarati digits
+        val summaryGu = com.example.domain.BalGokulHelper.buildBlessersSummaryLine(
+            record = firstBless.updatedRecord,
+            isGu = true
+        )
+        assertEquals("નવીનભાઈ ચૌધરી અને અન્ય ૪ વડીલોએ આશીર્વાદ આપ્યા છે", summaryGu)
+
+        // 4. Star Kid selection chooses highest blessing count
+        val lowerPost = initialPost.copy(id = "bg_post_2", amountOrSeats = "2", blessedBy = listOf("a", "b"))
+        val star = com.example.domain.BalGokulHelper.selectStarKid(listOf(lowerPost, firstBless.updatedRecord))
+        assertEquals("bg_post_1", star?.id)
+
+        // 5. Share text uses official "બાળ ગોપાલ" title and child metadata
+        val shareText = com.example.domain.BalGokulHelper.buildShareTalentText(firstBless.updatedRecord, isGu = true)
+        assertTrue(shareText.contains("બાળ ગોપાલ"))
+        assertFalse(shareText.contains("બાળ ગોકુળ"))
+        assertTrue(shareText.contains("કાવ્યાનું મોર ચિત્ર"))
+        assertTrue(shareText.contains("ધોરણ ૪ • રાણેસરી"))
+        assertTrue(shareText.contains("૫"))
+    }
+
+    @Test
+    fun smartNotebookHelper_filteringCitationsAndAllNineStudioParsers() {
+        val src1 = com.example.data.NotebookSource(
+            id = "s1",
+            title = "ગુજરાત વનરક્ષક માર્ગદર્શિકા",
+            type = com.example.data.NotebookSourceType.PDF,
+            contentText = "ગીર રાષ્ટ્રીય ઉદ્યાન એશિયાઈ સિંહોનું અંતિમ નિવાસસ્થાન છે.",
+            selected = true
+        )
+        val src2 = com.example.data.NotebookSource(
+            id = "s2",
+            title = "પર્યાવરણ કાયદા",
+            type = com.example.data.NotebookSourceType.WEB_LINK,
+            contentText = "વન્યજીવ સંરક્ષણ અધિનિયમ ૧૯૭૨ મહત્વપૂર્ણ છે.",
+            selected = false
+        )
+        val nb1 = com.example.data.SmartNotebook(
+            id = "nb1",
+            title = "ફોરેસ્ટ ગાર્ડ નોટ્સ",
+            sources = listOf(src1, src2),
+            isShared = false,
+            isDownloaded = true,
+            updatedAtMillis = 2000L
+        )
+        val nb2 = com.example.data.SmartNotebook(
+            id = "nb2",
+            title = "પરિવાર બેઠક મિનિટ્સ",
+            sources = listOf(src1),
+            isShared = true,
+            isDownloaded = false,
+            updatedAtMillis = 1000L
+        )
+
+        // 1. Filtering tabs (All, My Notebooks, Shared, Downloaded) + Search
+        assertEquals(2, com.example.domain.SmartNotebookHelper.filterNotebooks(listOf(nb1, nb2), com.example.data.NotebookFilterTab.ALL, "").size)
+        assertEquals(listOf("nb1"), com.example.domain.SmartNotebookHelper.filterNotebooks(listOf(nb1, nb2), com.example.data.NotebookFilterTab.MY_NOTEBOOKS, "").map { it.id })
+        assertEquals(listOf("nb2"), com.example.domain.SmartNotebookHelper.filterNotebooks(listOf(nb1, nb2), com.example.data.NotebookFilterTab.SHARED, "").map { it.id })
+        assertEquals(listOf("nb1"), com.example.domain.SmartNotebookHelper.filterNotebooks(listOf(nb1, nb2), com.example.data.NotebookFilterTab.DOWNLOADED, "").map { it.id })
+        assertEquals(listOf("nb1"), com.example.domain.SmartNotebookHelper.filterNotebooks(listOf(nb1, nb2), com.example.data.NotebookFilterTab.ALL, "ફોરેસ્ટ").map { it.id })
+
+        // 2. Grounded context includes only selected sources & inline citation extraction works
+        val ctx = com.example.domain.SmartNotebookHelper.buildGroundedSourceContext(listOf(src1, src2))
+        assertTrue(ctx.contains("ગુજરાત વનરક્ષક માર્ગદર્શિકા"))
+        assertFalse(ctx.contains("પર્યાવરણ કાયદા"))
+
+        val citations = com.example.domain.SmartNotebookHelper.extractCitedSourceTitles(
+            "ગીર એશિયાઈ સિંહો માટે પ્રખ્યાત છે [સ્ત્રોત 1].",
+            listOf(src1, src2)
+        )
+        assertEquals(listOf("ગુજરાત વનરક્ષક માર્ગદર્શિકા"), citations)
+
+        // 3. YouTube detection & JSON fence stripping
+        assertTrue(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://youtu.be/abc123"))
+        assertFalse(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://gujarat.gov.in/forest"))
+        assertEquals("""{"a":1}""", com.example.domain.SmartNotebookHelper.stripJsonCodeFence("```json\n{\"a\":1}\n```"))
+
+        // 4. Share text includes notebook title and sources
+        val share = com.example.domain.SmartNotebookHelper.buildNotebookShareText(nb1, isGu = true)
+        assertTrue(share.contains("ફોરેસ્ટ ગાર્ડ નોટ્સ"))
+        assertTrue(share.contains("ગુજરાત વનરક્ષક માર્ગદર્શિકા"))
+    }
 }
+
+
+
 
 

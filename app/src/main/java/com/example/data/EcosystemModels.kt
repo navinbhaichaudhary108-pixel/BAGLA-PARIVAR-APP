@@ -99,6 +99,7 @@ data class CommunityRecord(
     val status: String = "ACTIVE",
     val verified: Boolean = false,
     val consentGiven: Boolean = false,
+    val blessedBy: List<String> = emptyList(),
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

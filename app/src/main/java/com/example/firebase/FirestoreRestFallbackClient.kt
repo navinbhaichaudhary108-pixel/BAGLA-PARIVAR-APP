@@ -461,6 +461,7 @@ class FirestoreRestFallbackClient(
         status = f.str("status", "ACTIVE"),
         verified = f.bool("verified", false),
         consentGiven = f.bool("consentGiven", false),
+        blessedBy = f.strList("blessedBy"),
         createdBy = f.str("createdBy"),
         createdAt = f.ts("createdAt"),
         updatedAt = f.ts("updatedAt")

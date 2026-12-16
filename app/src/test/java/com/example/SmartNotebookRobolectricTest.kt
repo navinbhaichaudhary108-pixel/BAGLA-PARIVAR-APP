@@ -1,0 +1,93 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.NotebookSource
+import com.example.data.NotebookSourceType
+import com.example.data.SmartNotebook
+import com.example.data.SmartNotebookStore
+import com.example.domain.SmartNotebookHelper
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SmartNotebookRobolectricTest {
+
+    @Test
+    fun allNineStudioParsersAndFileStoreRoundTrip() {
+        val audio = SmartNotebookHelper.parseAudioPayload(
+            """{"title":"ગીર ઓડિયો","durationLabel":"3 મિનિટ","turns":[{"speaker":"આરવ","text":"નમસ્તે!"},{"speaker":"મીરા","text":"જય શ્રી કૃષ્ણ!"}]}"""
+        )
+        assertEquals("ગીર ઓડિયો", audio.title)
+        assertEquals(2, audio.turns.size)
+
+        val video = SmartNotebookHelper.parseVideoPayload(
+            """{"title":"ગીર વિડિઓ","scenes":[{"title":"પરિચય","visualPrompt":"જંગલ","bulletPoints":["સિંહ"],"narration":"આ ગીર છે"}]}"""
+        )
+        assertEquals(1, video.scenes.size)
+
+        val mindMap = SmartNotebookHelper.parseMindMapPayload(
+            """{"centralTopic":"ગીર","branches":[{"title":"વન્યજીવ","children":["સિંહ","દીપડો"]}]}"""
+        )
+        assertEquals("ગીર", mindMap.centralTopic)
+        assertEquals(2, mindMap.branches.first().children.size)
+
+        val slides = SmartNotebookHelper.parseSlideDeckPayload(
+            """{"deckTitle":"ગીર સ્લાઇડ્સ","slides":[{"title":"મુખ્ય","subtitle":"સારાંશ","bullets":["મુદ્દો ૧"],"takeaway":"સંરક્ષણ"}]}"""
+        )
+        assertEquals(1, slides.slides.size)
+
+        val cards = SmartNotebookHelper.parseFlashcardsPayload(
+            """{"deckTitle":"કાર્ડ્સ","cards":[{"frontQuestion":"કયા વર્ષે?","backAnswer":"૧૯૭૨","hint":"વન્યજીવ"}]}"""
+        )
+        assertEquals("૧૯૭૨", cards.cards.first().backAnswer)
+
+        val quiz = SmartNotebookHelper.parseQuizPayload(
+            """{"quizTitle":"ક્વિઝ","questions":[{"question":"સિંહ ક્યાં મળે?","options":["ગીર","કચ્છ","ડાંગ","નર્મદા"],"correctIndex":0,"explanation":"ગીરમાં"}]}"""
+        )
+        assertEquals(0, quiz.questions.first().correctIndex)
+
+        val info = SmartNotebookHelper.parseInfographicPayload(
+            """{"title":"આંકડા","subtitle":"સારાંશ","stats":[{"value":"૧૯૭૨","label":"કાયદો"}],"comparisons":[{"topic":"ગીર","detail":"સિંહ"}],"keyTakeaway":"બચાવો"}"""
+        )
+        assertEquals("૧૯૭૨", info.stats.first().value)
+
+        val report = SmartNotebookHelper.parseReportPayload(
+            """{"title":"અભ્યાસ નોટ્સ","reportMarkdown":"# મુખ્ય\n- મુદ્દો"}"""
+        )
+        assertTrue(report.reportMarkdown.contains("મુદ્દો"))
+
+        val comics = SmartNotebookHelper.parseComicsPayload(
+            """{"storyTitle":"જંગલ વાર્તા","panels":[{"panelNumber":1,"setting":"ગીર","speaker":"આરવ","dialogue":"ચાલો શીખીએ","caption":"દ્રશ્ય ૧"}]}"""
+        )
+        assertEquals(1, comics.panels.size)
+
+        // Verify SmartNotebookStore atomic file persistence round-trip
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SmartNotebookStore(context)
+        val notebook = SmartNotebook(
+            id = "nb_persist_1",
+            title = "ફોરેસ્ટ ગાર્ડ નોટ્સ",
+            sources = listOf(
+                NotebookSource(
+                    id = "s1",
+                    title = "ગુજરાત વનરક્ષક માર્ગદર્શિકા",
+                    type = NotebookSourceType.PDF,
+                    contentText = "ગીર રાષ્ટ્રીય ઉદ્યાન એશિયાઈ સિંહોનું નિવાસસ્થાન છે."
+                )
+            ),
+            isDownloaded = true
+        )
+        store.saveNotebooks(listOf(notebook))
+        val loaded = store.loadNotebooks()
+        assertEquals(1, loaded.size)
+        assertEquals("nb_persist_1", loaded.first().id)
+        assertEquals("ફોરેસ્ટ ગાર્ડ નોટ્સ", loaded.first().title)
+        assertTrue(loaded.first().isDownloaded)
+    }
+}

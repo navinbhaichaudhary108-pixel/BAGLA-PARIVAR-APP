@@ -139,6 +139,9 @@ fun CommunityEcosystemScreen(
             members = members,
             initialTab = 0,
             dedicatedMode = true,
+            isAdmin = isAdmin,
+            currentUserId = currentUserId,
+            currentUserName = currentUserName,
             onSaveRecord = onSaveRecord,
             onDeleteRecord = onDeleteRecord,
             onOpenSarthiAi = onOpenSarthiAi,
@@ -153,6 +156,9 @@ fun CommunityEcosystemScreen(
             members = members,
             initialTab = 1,
             dedicatedMode = true,
+            isAdmin = isAdmin,
+            currentUserId = currentUserId,
+            currentUserName = currentUserName,
             onSaveRecord = onSaveRecord,
             onDeleteRecord = onDeleteRecord,
             onOpenSarthiAi = onOpenSarthiAi,
@@ -283,7 +289,7 @@ fun CommunityEcosystemScreen(
                         FilterChip(
                             selected = subTab == 1,
                             onClick = { subTab = 1; selectedCategory = null },
-                            label = { Text(if (isGu) "બાળ ગોકુળ (Kids Talent)" else "Bal Gokul (Kids)") }
+                            label = { Text(if (isGu) "બાળ ગોપાલ • બાળ પ્રતિભા મંચ" else "Bal Gopal • Kids Talent") }
                         )
                     }
                 }
@@ -574,7 +580,7 @@ private fun AddCommunityRecordDialog(
                     "RIDE_SHARE" -> if (isGu) "રાઇડ શેર ઉમેરો (ઉદા. રાણેસરી → જૂનાગઢ)" else "Post Ride Share"
                     "FAMILY_SUPPORT" -> if (isGu) "પરિવાર સહાય અભિયાન ઉમેરો" else "Add Family Assistance Request"
                     "LOCAL_SKILL" -> if (isGu) "લોકલ સ્કિલ / કારીગર ઉમેરો" else "Add Local Skilled Person"
-                    "BAL_GOKUL" -> if (isGu) "બાળ ગોકુળ પ્રતિભા ઉમેરો" else "Add Kids Talent Post"
+                    "BAL_GOKUL" -> if (isGu) "બાળ ગોપાલ પ્રતિભા ઉમેરો" else "Add Bal Gopal Talent"
                     "HERITAGE_STORY" -> if (isGu) "પરિવાર ઇતિહાસ / કુળદેવી માહિતી" else "Add Heritage / Knowledge Entry"
                     else -> if (isGu) "ખેડૂત માહિતી ઉમેરો" else "Add Farmer Update"
                 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
@@ -401,7 +402,9 @@ internal fun HomeDigitalServicesGrid(
     onOpenAiAgent: () -> Unit,
     onOpenMusicStudio: () -> Unit = {},
     onOpenDadaMemorial: () -> Unit = {},
-    onOpenGokulGopal: () -> Unit = {}
+    onOpenGokulGopal: () -> Unit = {},
+    onOpenSmartNotebook: () -> Unit = {},
+    noticesUnreadCount: Int = 0
 ) {
     Text(
         text = if (isGu) "બગલા પરિવાર ડિજિટલ સેવાઓ" else "Digital Family Services",
@@ -446,6 +449,7 @@ internal fun HomeDigitalServicesGrid(
                 icon = Icons.Filled.Notifications,
                 label = if (isGu) "સૂચના" else "Notices",
                 darkTheme = darkTheme,
+                badgeCount = noticesUnreadCount,
                 onClick = onOpenNotices
             )
         }
@@ -549,6 +553,100 @@ internal fun HomeDigitalServicesGrid(
                 label = if (isGu) "બાળ ગોપાલ" else "Bal Gopal",
                 darkTheme = darkTheme,
                 onClick = onOpenGokulGopal
+            )
+        }
+
+        // Full-Width Search-Bar-Sized Anchor Bar: "📓 બગલા સ્માર્ટ નોટબુક (AI Study & Document Notebook)"
+        HomeSmartNotebookAnchorBar(
+            isGu = isGu,
+            darkTheme = darkTheme,
+            onClick = onOpenSmartNotebook
+        )
+    }
+}
+
+/**
+ * Symmetrical full-width 48dp anchor tab bar directly below "બગલા પરિવાર ડિજિટલ સેવાઓ",
+ * matching the horizontal alignment, 48dp height, and 14dp rounded border of the top Search Bar.
+ */
+@Composable
+internal fun HomeSmartNotebookAnchorBar(
+    isGu: Boolean,
+    darkTheme: Boolean,
+    onClick: () -> Unit
+) {
+    val sageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val surfaceColor = if (darkTheme) Color(0xFF1D2722) else Color(0xFFF4F8F5)
+    val chipBg = if (darkTheme) Color(0xFF283A31) else Color(0xFFE6F0EA)
+    val titleColor = if (darkTheme) Color(0xFFF8FAFC) else DeepInk
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("home_smart_notebook_bar"),
+        shape = RoundedCornerShape(14.dp),
+        color = surfaceColor,
+        border = BorderStroke(1.2.dp, sageAccent),
+        tonalElevation = 0.dp,
+        shadowElevation = if (darkTheme) 1.dp else 1.5.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = RoyalSageGreen,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "📓",
+                        fontSize = 15.sp
+                    )
+                }
+            }
+            Text(
+                text = if (isGu) "બગલા સ્માર્ટ નોટબુક" else "Bagla Smart Notebook",
+                style = TextStyle(
+                    fontFamily = NotoSansGujaratiFamily,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = titleColor
+                ),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = chipBg,
+                border = BorderStroke(0.7.dp, sageAccent.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = if (isGu) "AI નોટ્સ • Quiz • Audio" else "AI Notes • Quiz • Audio",
+                    style = TextStyle(
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sageAccent
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (isGu) "બગલા સ્માર્ટ નોટબુક ખોલો" else "Open Smart Notebook",
+                tint = sageAccent,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -725,6 +823,7 @@ internal fun EcosystemActionTile(
     iconSize: Dp = 19.dp,
     label: String,
     subtitle: String? = null,
+    badgeCount: Int = 0,
     darkTheme: Boolean,
     onClick: () -> Unit
 ) {
@@ -734,6 +833,7 @@ internal fun EcosystemActionTile(
     val iconTint = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
     val titleColor = if (darkTheme) Color(0xFFF8FAFC) else DeepInk
     val subtitleColor = if (darkTheme) Color(0xFFA7B5AD) else HomeMutedGray
+    val badgeText = com.example.domain.BulletinNotificationHelper.formatBadgeCount(badgeCount)
 
     Surface(
         onClick = onClick,
@@ -744,67 +844,92 @@ internal fun EcosystemActionTile(
         tonalElevation = 0.dp,
         shadowElevation = if (darkTheme) 1.dp else 1.5.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 8.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Surface(
-                color = iconCircleBg,
-                shape = CircleShape,
-                modifier = Modifier.size(36.dp)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (iconPainter != null) {
-                        Icon(
-                            painter = iconPainter,
-                            contentDescription = label,
-                            tint = iconTint,
-                            modifier = Modifier.size(iconSize)
-                        )
-                    } else if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = iconTint,
-                            modifier = Modifier.size(iconSize)
-                        )
+                Surface(
+                    color = iconCircleBg,
+                    shape = CircleShape,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (iconPainter != null) {
+                            Icon(
+                                painter = iconPainter,
+                                contentDescription = label,
+                                tint = iconTint,
+                                modifier = Modifier.size(iconSize)
+                            )
+                        } else if (icon != null) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = iconTint,
+                                modifier = Modifier.size(iconSize)
+                            )
+                        }
                     }
                 }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = label,
-                style = TextStyle(
-                    fontFamily = NotoSansGujaratiFamily,
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.1.sp,
-                    color = titleColor
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = subtitle,
+                    text = label,
                     style = TextStyle(
                         fontFamily = NotoSansGujaratiFamily,
-                        fontSize = 9.sp,
-                        lineHeight = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.1.sp,
-                        color = subtitleColor
+                        color = titleColor
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = subtitle,
+                        style = TextStyle(
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 9.sp,
+                            lineHeight = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.1.sp,
+                            color = subtitleColor
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+            if (badgeText.isNotEmpty()) {
+                Surface(
+                    color = HomeActionRed,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, cardBg),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .testTag("eco_bulletin_unread_badge")
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = TextStyle(
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFeatureSettings = "tnum",
+                            color = Color.White
+                        ),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }

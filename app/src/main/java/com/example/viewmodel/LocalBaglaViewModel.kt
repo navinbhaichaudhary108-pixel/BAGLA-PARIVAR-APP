@@ -22,6 +22,7 @@ import com.example.domain.BaglaIdSystem
 import com.example.domain.FamilyLineageEngine
 import com.example.domain.IdGenerationHistoryEntry
 import com.example.domain.MemberIdGenerator
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -552,9 +553,13 @@ class LocalBaglaViewModel(
             _statusBanner.value = if (isGu) "શીર્ષક દાખલ કરો." else "Enter a title."
             return
         }
+        val safeId = record.id.ifBlank { "local_c_${UUID.randomUUID().toString().take(8)}" }
+        val existing = _communityRecords.value.firstOrNull { it.id == safeId }
         val safe = record.copy(
-            id = record.id.ifBlank { "local_c_${UUID.randomUUID().toString().take(8)}" },
-            title = safeTitle
+            id = safeId,
+            title = safeTitle,
+            createdBy = record.createdBy.ifBlank { existing?.createdBy?.ifBlank { "LOCAL_DEVICE" } ?: "LOCAL_DEVICE" },
+            createdAt = record.createdAt ?: existing?.createdAt ?: Timestamp.now()
         )
         val updated = listOf(safe) + _communityRecords.value.filterNot { it.id == safe.id }
         _communityRecords.value = updated

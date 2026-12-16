@@ -1,10 +1,19 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +27,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountTree
@@ -53,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,11 +110,14 @@ import com.example.data.UiState
 import com.example.data.UpdateCheckResult
 import com.example.data.UserRole
 import com.example.data.VyavaharEntry
+import com.example.domain.BulletinNotificationHelper
 import com.example.firebase.CrashDiagnostics
 import com.example.firebase.initializeFirebase
+import com.example.notifications.BulletinSystemNotifier
 import com.example.sync.GlobalBaglaSyncService
 import com.example.ui.components.BotanicalDeepForest
 import com.example.ui.components.BotanicalNavInactive
+import com.example.ui.components.LiveNoticeSlideDownBanner
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiNavBadgeIcon
 import com.example.ui.components.NavinSageDeep
@@ -133,6 +147,7 @@ import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.AiAgentScreen
 import com.example.ui.screens.SarthiAiScreen
 import com.example.ui.screens.SettingsAndApkOverlayScreen
+import com.example.ui.screens.SmartNotebookRootScreen
 import com.example.domain.CloudPhotoEncoder
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.AiAgentViewModel
@@ -145,6 +160,7 @@ import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     private var pendingQrMemberRef by mutableStateOf<String?>(null)
+    private var pendingOpenBulletin by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,6 +171,9 @@ class MainActivity : ComponentActivity() {
 
         // Capture any incoming Digital Family ID Card QR deep link (baglaparivar://member/<ref>)
         pendingQrMemberRef = extractMemberRefFromIntent(intent)
+        if (intent?.getBooleanExtra(BulletinSystemNotifier.EXTRA_OPEN_BULLETIN, false) == true) {
+            pendingOpenBulletin = true
+        }
 
         // STEP 1: Initialize FirebaseApp for Firestore & Auth (no Firebase App Check)
         val firebaseReady = initializeFirebase(this)
@@ -216,7 +235,9 @@ class MainActivity : ComponentActivity() {
                                 prefStore.saveMorningReminders(enabled)
                             },
                             pendingQrMemberRef = pendingQrMemberRef,
-                            onConsumeQrMemberRef = { pendingQrMemberRef = null }
+                            onConsumeQrMemberRef = { pendingQrMemberRef = null },
+                            pendingOpenBulletin = pendingOpenBulletin,
+                            onConsumeOpenBulletin = { pendingOpenBulletin = false }
                         )
                     }
                 }
@@ -229,6 +250,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         extractMemberRefFromIntent(intent)?.let { ref ->
             pendingQrMemberRef = ref
+        }
+        if (intent.getBooleanExtra(BulletinSystemNotifier.EXTRA_OPEN_BULLETIN, false)) {
+            pendingOpenBulletin = true
         }
     }
 
@@ -274,7 +298,9 @@ private fun AppContent(
     morningReminders: Boolean,
     onToggleMorningReminders: (Boolean) -> Unit,
     pendingQrMemberRef: String? = null,
-    onConsumeQrMemberRef: () -> Unit = {}
+    onConsumeQrMemberRef: () -> Unit = {},
+    pendingOpenBulletin: Boolean = false,
+    onConsumeOpenBulletin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var currentUser by remember {
@@ -331,7 +357,9 @@ private fun AppContent(
                     onToggleMorningReminders = onToggleMorningReminders,
                     onSessionSignedOut = { authSessionNonce++ },
                     pendingQrMemberRef = pendingQrMemberRef,
-                    onConsumeQrMemberRef = onConsumeQrMemberRef
+                    onConsumeQrMemberRef = onConsumeQrMemberRef,
+                    pendingOpenBulletin = pendingOpenBulletin,
+                    onConsumeOpenBulletin = onConsumeOpenBulletin
                 )
             }
         }
@@ -354,7 +382,9 @@ private fun AppContent(
                         localModeActive = false
                     },
                     pendingQrMemberRef = pendingQrMemberRef,
-                    onConsumeQrMemberRef = onConsumeQrMemberRef
+                    onConsumeQrMemberRef = onConsumeQrMemberRef,
+                    pendingOpenBulletin = pendingOpenBulletin,
+                    onConsumeOpenBulletin = onConsumeOpenBulletin
                 )
             }
         }
@@ -389,7 +419,9 @@ private fun LocalBaglaApp(
     onToggleMorningReminders: (Boolean) -> Unit,
     onOpenGoogleSignIn: () -> Unit,
     pendingQrMemberRef: String? = null,
-    onConsumeQrMemberRef: () -> Unit = {}
+    onConsumeQrMemberRef: () -> Unit = {},
+    pendingOpenBulletin: Boolean = false,
+    onConsumeOpenBulletin: () -> Unit = {}
 ) {
     val localViewModel: LocalBaglaViewModel = viewModel(
         key = "local_bagla_vm",
@@ -545,7 +577,10 @@ private fun LocalBaglaApp(
         isResettingMemberIdCounter = false,
         onResetMemberIdCounter = { onDone -> localViewModel.resetMemberIdCounter(onDone) },
         pendingQrMemberRef = pendingQrMemberRef,
-        onConsumeQrMemberRef = onConsumeQrMemberRef
+        onConsumeQrMemberRef = onConsumeQrMemberRef,
+        pendingOpenBulletin = pendingOpenBulletin,
+        onConsumeOpenBulletin = onConsumeOpenBulletin,
+        isCommunityFeedLoaded = true
     )
 }
 
@@ -567,7 +602,9 @@ private fun AuthenticatedBaglaApp(
     onToggleMorningReminders: (Boolean) -> Unit,
     onSessionSignedOut: () -> Unit,
     pendingQrMemberRef: String? = null,
-    onConsumeQrMemberRef: () -> Unit = {}
+    onConsumeQrMemberRef: () -> Unit = {},
+    pendingOpenBulletin: Boolean = false,
+    onConsumeOpenBulletin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -849,7 +886,10 @@ private fun AuthenticatedBaglaApp(
         isResettingMemberIdCounter = isResettingMemberIdCounter,
         onResetMemberIdCounter = { onDone -> viewModel.resetMemberIdCounter(onDone) },
         pendingQrMemberRef = pendingQrMemberRef,
-        onConsumeQrMemberRef = onConsumeQrMemberRef
+        onConsumeQrMemberRef = onConsumeQrMemberRef,
+        pendingOpenBulletin = pendingOpenBulletin,
+        onConsumeOpenBulletin = onConsumeOpenBulletin,
+        isCommunityFeedLoaded = communityRecordsState !is UiState.Loading
     )
 }
 
@@ -943,8 +983,12 @@ private fun BaglaAppScaffold(
     isResettingMemberIdCounter: Boolean = false,
     onResetMemberIdCounter: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(false, "") },
     pendingQrMemberRef: String? = null,
-    onConsumeQrMemberRef: () -> Unit = {}
+    onConsumeQrMemberRef: () -> Unit = {},
+    pendingOpenBulletin: Boolean = false,
+    onConsumeOpenBulletin: () -> Unit = {},
+    isCommunityFeedLoaded: Boolean = true
 ) {
+    val context = LocalContext.current
     val wishState by aiViewModel.wishState.collectAsStateWithLifecycle()
     val isGu = language == AppLanguage.GUJARATI
 
@@ -964,12 +1008,161 @@ private fun BaglaAppScaffold(
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
     var showAiAgentOverlay by remember { mutableStateOf(false) }
     var showMusicStudioOverlay by remember { mutableStateOf(false) }
+    var showSmartNotebookOverlay by remember { mutableStateOf(false) }
     var showSettingsApkOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
     var treeHighlightedPathIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var treeHighlightLabel by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // --- LIVE BULLETIN NOTIFICATIONS & PERMISSIONS ---
+    val ecoStore = remember(context) { LocalEcosystemStore(context) }
+    var lastSeenNoticeTimestamp by remember(userId) {
+        mutableLongStateOf(ecoStore.loadLastSeenNoticeTimestamp(userId))
+    }
+    var dismissedPinnedIds by remember(userId) {
+        mutableStateOf(ecoStore.loadDismissedPinnedNoticeIds(userId))
+    }
+    var alreadyNotifiedIds by remember(userId) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var baselineInitialized by remember(userId) { mutableStateOf(false) }
+    var activeLiveBannerNotice by remember(userId) { mutableStateOf<CommunityRecord?>(null) }
+    var notificationPermissionPrompted by remember(userId) { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Granted or denied handled gracefully via BulletinSystemNotifier */ }
+
+    LaunchedEffect(userId) {
+        BulletinSystemNotifier.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !BulletinSystemNotifier.hasNotificationPermission(context) &&
+            !notificationPermissionPrompted
+        ) {
+            notificationPermissionPrompted = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val markAllNoticesSeen: () -> Unit = {
+        val latestInFeed = communityRecords
+            .filter(BulletinNotificationHelper::isBulletinOrAlertNotice)
+            .maxOfOrNull(BulletinNotificationHelper::extractCreatedAtMillis) ?: 0L
+        val seenTs = maxOf(lastSeenNoticeTimestamp, latestInFeed, System.currentTimeMillis())
+        lastSeenNoticeTimestamp = seenTs
+        ecoStore.saveLastSeenNoticeTimestamp(userId, seenTs)
+        activeLiveBannerNotice = null
+    }
+
+    val saveCommunityRecordWithSelfMute: (CommunityRecord, () -> Unit) -> Unit = { record, onDone ->
+        if (BulletinNotificationHelper.isBulletinOrAlertNotice(record)) {
+            val nowMs = System.currentTimeMillis()
+            val nextSeen = maxOf(lastSeenNoticeTimestamp, nowMs)
+            lastSeenNoticeTimestamp = nextSeen
+            ecoStore.saveLastSeenNoticeTimestamp(userId, nextSeen)
+            if (record.id.isNotBlank()) {
+                alreadyNotifiedIds = alreadyNotifiedIds + record.id
+            }
+        }
+        onSaveCommunityRecord(record, onDone)
+    }
+
+    val feedEvaluation = remember(
+        communityRecords,
+        userId,
+        lastSeenNoticeTimestamp,
+        alreadyNotifiedIds,
+        dismissedPinnedIds,
+        baselineInitialized
+    ) {
+        BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = communityRecords,
+            currentUserId = userId,
+            lastSeenTimestampMillis = lastSeenNoticeTimestamp,
+            alreadyNotifiedIds = alreadyNotifiedIds,
+            dismissedPinnedIds = dismissedPinnedIds,
+            hasInitializedBaseline = baselineInitialized
+        )
+    }
+
+    LaunchedEffect(isCommunityFeedLoaded, communityRecords, activePrivateModule) {
+        if (!isCommunityFeedLoaded) return@LaunchedEffect
+        val eval = BulletinNotificationHelper.evaluateBulletinFeedState(
+            records = communityRecords,
+            currentUserId = userId,
+            lastSeenTimestampMillis = lastSeenNoticeTimestamp,
+            alreadyNotifiedIds = alreadyNotifiedIds,
+            dismissedPinnedIds = dismissedPinnedIds,
+            hasInitializedBaseline = baselineInitialized
+        )
+        if (!baselineInitialized) {
+            eval.baselineTimestampToPersist?.let { baseline ->
+                lastSeenNoticeTimestamp = baseline
+                ecoStore.saveLastSeenNoticeTimestamp(userId, baseline)
+            }
+            baselineInitialized = true
+        }
+        if (activePrivateModule == PrivateModuleType.NOTIFICATIONS_BULLETIN) {
+            if (eval.newlyArrivedNotices.isNotEmpty()) {
+                alreadyNotifiedIds = alreadyNotifiedIds + eval.newlyArrivedNotices.map { it.id }
+            }
+            markAllNoticesSeen()
+        } else if (eval.newlyArrivedNotices.isNotEmpty()) {
+            val latestNew = eval.newlyArrivedNotices.first()
+            alreadyNotifiedIds = alreadyNotifiedIds + eval.newlyArrivedNotices.map { it.id }
+            activeLiveBannerNotice = latestNew
+            BulletinSystemNotifier.showNoticeNotification(
+                context = context,
+                notice = latestNew,
+                isGu = isGu
+            )
+        }
+    }
+
+    LaunchedEffect(pendingOpenBulletin) {
+        if (pendingOpenBulletin) {
+            activeMemberProfileId = null
+            showDigitalIdOverlay = false
+            showFamilyProfilesOverlay = false
+            showSarthiAiOverlay = false
+            showEventsOverlay = false
+            showDirectoryOverlay = false
+            showRelationshipFinderOverlay = false
+            showAppCreatorOverlay = false
+            showAiAgentOverlay = false
+            showMusicStudioOverlay = false
+            showSmartNotebookOverlay = false
+            showSettingsApkOverlay = false
+            activeHubSection = null
+            activeEcosystemHub = null
+            activeLiveBannerNotice = null
+            activePrivateModule = PrivateModuleType.NOTIFICATIONS_BULLETIN
+            markAllNoticesSeen()
+            onConsumeOpenBulletin()
+        }
+    }
+
+    val openBulletinFromNotification: () -> Unit = {
+        activeMemberProfileId = null
+        showDigitalIdOverlay = false
+        showFamilyProfilesOverlay = false
+        showSarthiAiOverlay = false
+        showEventsOverlay = false
+        showDirectoryOverlay = false
+        showRelationshipFinderOverlay = false
+        showAppCreatorOverlay = false
+        showAiAgentOverlay = false
+        showMusicStudioOverlay = false
+        showSmartNotebookOverlay = false
+        showSettingsApkOverlay = false
+        activeHubSection = null
+        activeEcosystemHub = null
+        activeLiveBannerNotice = null
+        activePrivateModule = PrivateModuleType.NOTIFICATIONS_BULLETIN
+        markAllNoticesSeen()
+    }
 
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
@@ -1006,6 +1199,7 @@ private fun BaglaAppScaffold(
         showAppCreatorOverlay ||
         showAiAgentOverlay ||
         showMusicStudioOverlay ||
+        showSmartNotebookOverlay ||
         showSettingsApkOverlay ||
         activeHubSection != null ||
         activeEcosystemHub != null ||
@@ -1015,477 +1209,475 @@ private fun BaglaAppScaffold(
         selectedTab = MainTab.HOME
     }
 
-    // 1. Digital Family ID Card Overlay
-    if (showDigitalIdOverlay) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { idPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(idPadding)) {
-                DigitalIdCardScreen(
-                    language = language,
-                    members = members,
-                    initialMemberId = digitalIdMemberId,
-                    onSaveMember = { updated -> onSaveMember(updated) {} },
-                    onOpenMemberProfile = { targetMemberId ->
-                        showDigitalIdOverlay = false
-                        digitalIdMemberId = null
-                        activeMemberProfileId = targetMemberId
-                    },
-                    onBack = {
-                        showDigitalIdOverlay = false
-                        digitalIdMemberId = null
-                    },
-                    familyProfiles = familyProfiles
-                )
-            }
-        }
-        return
-    }
-
-    // 2. Full Dedicated Individual Member Profile Overlay
     val activeMember = activeMemberProfileId?.let { id -> members.firstOrNull { it.id == id } }
-    if (activeMember != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { profilePadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(profilePadding)) {
-                MemberProfileScreen(
-                    member = activeMember,
-                    allMembers = members,
-                    language = language,
-                    onBack = { activeMemberProfileId = null },
-                    onOpenMember = { nextId -> activeMemberProfileId = nextId },
-                    onEdit = { editingMemberFromProfile = it },
-                    onSaveMember = { updated -> onSaveMember(updated) {} },
-                    onDelete = { id ->
-                        onDeleteMember(id)
-                        activeMemberProfileId = null
-                    },
-                    onOpenDigitalIdCard = { m ->
-                        digitalIdMemberId = m.id
-                        showDigitalIdOverlay = true
-                    }
-                )
-            }
-        }
-        editingMemberFromProfile?.let { target ->
-            MemberRegistrationDialog(
-                initial = target,
-                allMembers = members,
-                language = language,
-                onDismiss = { editingMemberFromProfile = null },
-                onSave = { updated ->
-                    editingMemberFromProfile = null
-                    onSaveMember(updated) {}
-                },
-                familyProfiles = familyProfiles
-            )
-        }
-        return
-    }
-
-    // 2b. App Creator ("એપ નિર્માતા") Screen Overlay — visible to all users
-    if (showAppCreatorOverlay) {
-        AppCreatorScreen(
-            language = language,
-            currentUserName = userName,
-            members = members,
-            familyProfiles = familyProfiles,
-            onBack = { showAppCreatorOverlay = false },
-            currentUserEmail = userEmail
-        )
-        return
-    }
-
-    // 2c. Dedicated Settings & GitHub APK Updater Overlay (from Home "સેટિંગ્સ & APK" tile)
-    if (showSettingsApkOverlay) {
-        SettingsAndApkOverlayScreen(
-            language = language,
-            updateResult = updateResult,
-            onRecheckUpdates = onRecheckUpdates,
-            onOpenProfileSettings = {
-                showSettingsApkOverlay = false
-                selectedTab = MainTab.PROFILE
-            },
-            onBack = { showSettingsApkOverlay = false }
-        )
-        return
-    }
-
-    // 2d. Standalone Independent "AI Agent" Overlay (completely isolated from Navin AI)
-    if (showAiAgentOverlay) {
-        AiAgentScreen(
-            agentViewModel = aiAgentViewModel,
-            members = members,
-            familyProfiles = familyProfiles,
-            smartNotes = smartNotes,
-            language = language,
-            isAdmin = isAdmin || isLocalMode,
-            onSaveMember = onSaveMember,
-            onBulkUpdateMembers = onBulkUpdateMembers,
-            onSaveEvent = onSaveEvent,
-            onSaveSmartNote = onSaveSmartNote,
-            onDeleteSmartNote = onDeleteSmartNote,
-            onOpenMember = { memberId -> activeMemberProfileId = memberId },
-            onOpenDigitalIdCard = { memberId ->
-                digitalIdMemberId = memberId
-                showDigitalIdOverlay = true
-            },
-            onHighlightPathInTree = { pathIds, label ->
-                treeHighlightedPathIds = pathIds
-                treeHighlightLabel = label
-                showAiAgentOverlay = false
-                selectedTab = MainTab.TREE
-            },
-            onOpenSettings = {
-                showAiAgentOverlay = false
-                selectedTab = MainTab.PROFILE
-            },
-            onBack = { showAiAgentOverlay = false }
-        )
-        return
-    }
-
-    // 2e. AI Heritage & Celebration Music Studio Overlay ("🎵 પરિવાર મ્યુઝિક અને ધૂન સ્ટુડિયો")
-    if (showMusicStudioOverlay) {
-        ParivarMusicStudioScreen(
-            language = language,
-            apiKey = aiViewModel.resolveActiveApiKey(),
-            onBack = { showMusicStudioOverlay = false }
-        )
-        return
-    }
-
-    // 3. SARTHI AI Full Assistant Overlay
-    if (showSarthiAiOverlay) {
-        BackHandler { showSarthiAiOverlay = false }
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NavinAiBanyanEmblem(
-                                size = 26.dp,
-                                showGoldenLeafAccents = false,
-                                contentDescriptionText = "Navin AI"
-                            )
-                            Text("Navin AI")
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = { showSarthiAiOverlay = false },
-                            modifier = Modifier.testTag("sarthi_ai_back")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                )
-            }
-        ) { aiPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(aiPadding)
-                    .consumeWindowInsets(aiPadding)
-            ) {
-                SarthiAiScreen(
-                    aiViewModel = aiViewModel,
-                    members = members,
-                    familyProfiles = familyProfiles,
-                    events = events,
-                    language = language,
-                    businesses = businesses,
-                    communityRecords = communityRecords,
-                    onOpenMember = { m ->
-                        activeMemberProfileId = m.id
-                    },
-                    onOpenInTree = { m ->
-                        treeHighlightedPathIds = setOf(m.id)
-                        treeHighlightLabel = m.displayName(language)
-                        showSarthiAiOverlay = false
-                        selectedTab = MainTab.TREE
-                    },
-                    onOpenSettings = {
-                        showSarthiAiOverlay = false
-                        selectedTab = MainTab.PROFILE
-                    },
-                    onOpenMusicStudio = {
-                        showSarthiAiOverlay = false
-                        showMusicStudioOverlay = true
-                    }
-                )
-            }
-        }
-        return
-    }
-
-    // 4. Events, RSVP & Photo Gallery Overlay
-    if (showEventsOverlay) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { evPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(evPadding)) {
-                EventsGalleryScreen(
-                    language = language,
-                    members = members,
-                    events = events,
-                    galleryItems = gallery,
-                    onSaveEvent = onSaveEvent,
-                    onDeleteEvent = onDeleteEvent,
-                    onAddGalleryItem = onAddGalleryItem,
-                    onUpdateGalleryItem = onUpdateGalleryItem,
-                    onDeleteGalleryItem = onDeleteGalleryItem,
-                    onUpdateRsvp = onUpdateEventRsvp,
-                    communityRecords = communityRecords,
-                    onSaveCommunityRecord = onSaveCommunityRecord,
-                    onDeleteCommunityRecord = onDeleteCommunityRecord,
-                    currentUserId = userId,
-                    currentUserName = userName,
-                    onBack = { showEventsOverlay = false }
-                )
-            }
-        }
-        return
-    }
-
-    // 5. Full Dedicated Family Profile System Overlay
-    if (showFamilyProfilesOverlay) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { fpPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(fpPadding)) {
-                FamilyProfileScreen(
-                    profiles = familyProfiles,
-                    members = members,
-                    events = events,
-                    language = language,
-                    isAdmin = isAdmin,
-                    onBack = { showFamilyProfilesOverlay = false },
-                    onSaveProfile = onSaveFamilyProfile,
-                    onDeleteProfile = onDeleteFamilyProfile,
-                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
-                    onLinkBranchToAncestor = onLinkBranchToAncestor
-                )
-            }
-        }
-        return
-    }
-
-    // 6. Blood 4x2 / 4-Type Emergency SOS / Analytics & PDF Hub Overlay
     val hubSection = activeHubSection
-    if (hubSection != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { hubPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(hubPadding)) {
-                BloodAndBusinessScreen(
-                    language = language,
-                    members = members,
-                    initialSection = hubSection,
-                    sosHistory = communityRecords.filter { it.moduleType == "SOS_ALERT" },
-                    familyProfiles = familyProfiles,
-                    allCommunityRecords = communityRecords,
-                    currentUserName = userName,
-                    currentUserEmail = userEmail,
-                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
-                    onSaveSosRecord = onSaveCommunityRecord,
-                    onSaveMember = onSaveMember,
-                    onAddNewMember = {
-                        activeHubSection = null
-                        showAddMemberFromHome = true
-                    },
-                    onBack = { activeHubSection = null }
-                )
-            }
-        }
-        return
-    }
-
-    // 7. Community Ecosystem Hubs (Family Pride, Jobs & Gujarat Exams, Rural Support, Heritage & Bal Gokul)
     val ecoHub = activeEcosystemHub
-    if (ecoHub != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { ecoPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(ecoPadding)) {
-                CommunityEcosystemScreen(
-                    hubType = ecoHub,
-                    language = language,
-                    records = communityRecords,
-                    members = members,
-                    isAdmin = isAdmin,
-                    currentUserId = userId,
-                    currentUserName = userName,
-                    onSaveRecord = onSaveCommunityRecord,
-                    onDeleteRecord = onDeleteCommunityRecord,
-                    onOpenSarthiAi = { showSarthiAiOverlay = true },
-                    onBack = { activeEcosystemHub = null }
-                )
-            }
-        }
-        return
-    }
-
-    // 8. Private & Special Modules (Health Vault, Vyavahar Diary, Matrimonial, Seva Exchange, Notification Bulletin)
     val privModule = activePrivateModule
-    if (privModule != null) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-        ) { privPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(privPadding)) {
-                PrivateModulesScreen(
-                    moduleType = privModule,
-                    language = language,
-                    members = members,
-                    events = events,
-                    activityLogs = activityLogs,
-                    healthRecords = healthRecords,
-                    vyavaharEntries = vyavaharEntries,
-                    communityRecords = communityRecords,
-                    onSaveHealthRecord = onSaveHealthRecord,
-                    onDeleteHealthRecord = onDeleteHealthRecord,
-                    onSaveVyavaharEntry = onSaveVyavaharEntry,
-                    onDeleteVyavaharEntry = onDeleteVyavaharEntry,
-                    onSaveCommunityRecord = onSaveCommunityRecord,
-                    onDeleteCommunityRecord = onDeleteCommunityRecord,
-                    currentUserName = userName,
-                    onBack = { activePrivateModule = null }
-                )
-            }
-        }
-        return
-    }
 
-    // 8b. Family Directory Overlay (accessible from Home total members & Family Tree)
-    if (showDirectoryOverlay) {
-        BackHandler { showDirectoryOverlay = false }
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            topBar = {
-                TopAppBar(
-                    title = { Text(if (isGu) "પરિવાર સભ્ય ડિરેક્ટરી" else "Family Member Directory") },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = { showDirectoryOverlay = false },
-                            modifier = Modifier.testTag("directory_overlay_back")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            // 1. Digital Family ID Card Overlay
+            showDigitalIdOverlay -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { idPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(idPadding)) {
+                        DigitalIdCardScreen(
+                            language = language,
+                            members = members,
+                            initialMemberId = digitalIdMemberId,
+                            onSaveMember = { updated -> onSaveMember(updated) {} },
+                            onOpenMemberProfile = { targetMemberId ->
+                                showDigitalIdOverlay = false
+                                digitalIdMemberId = null
+                                activeMemberProfileId = targetMemberId
+                            },
+                            onBack = {
+                                showDigitalIdOverlay = false
+                                digitalIdMemberId = null
+                            },
+                            familyProfiles = familyProfiles
+                        )
                     }
-                )
+                }
             }
-        ) { dirPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(dirPadding)) {
-                FamilyDirectoryScreen(
-                    language = language,
-                    members = members,
-                    branches = branches,
-                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                    onSaveMember = onSaveMember,
-                    onOpenDigitalIdCard = { m ->
-                        digitalIdMemberId = m.id
-                        showDigitalIdOverlay = true
-                    }
-                )
-            }
-        }
-        return
-    }
-
-    // 8c. Relationship Finder Dedicated Overlay (accessible from Digital Services -> સંબંધ શોધક)
-    if (showRelationshipFinderOverlay) {
-        BackHandler { showRelationshipFinderOverlay = false }
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            topBar = {
-                val relSageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
-                Column {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (darkTheme) Color(0xFF161C19) else Color.White,
-                            titleContentColor = relSageAccent,
-                            navigationIconContentColor = relSageAccent
-                        ),
-                        title = {
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = if (isGu) "સંબંધ શોધક" else "Relationship Finder",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 18.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isGu) "ચોક્કસ ગુજરાતી સંબંધ, પૂર્વજ માર્ગ અને વ્યવહાર સૂચન" else "Exact Gujarati kinship, lineage path & etiquette",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+            // 2. Full Dedicated Individual Member Profile Overlay
+            activeMember != null -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { profilePadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(profilePadding)) {
+                        MemberProfileScreen(
+                            member = activeMember,
+                            allMembers = members,
+                            language = language,
+                            onBack = { activeMemberProfileId = null },
+                            onOpenMember = { nextId -> activeMemberProfileId = nextId },
+                            onEdit = { editingMemberFromProfile = it },
+                            onSaveMember = { updated -> onSaveMember(updated) {} },
+                            onDelete = { id ->
+                                onDeleteMember(id)
+                                activeMemberProfileId = null
+                            },
+                            onOpenDigitalIdCard = { m ->
+                                digitalIdMemberId = m.id
+                                showDigitalIdOverlay = true
                             }
+                        )
+                    }
+                }
+                editingMemberFromProfile?.let { target ->
+                    MemberRegistrationDialog(
+                        initial = target,
+                        allMembers = members,
+                        language = language,
+                        onDismiss = { editingMemberFromProfile = null },
+                        onSave = { updated ->
+                            editingMemberFromProfile = null
+                            onSaveMember(updated) {}
                         },
-                        navigationIcon = {
-                            IconButton(
-                                onClick = { showRelationshipFinderOverlay = false },
-                                modifier = Modifier.testTag("relationship_finder_back")
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                            }
-                        }
-                    )
-                    HorizontalDivider(
-                        color = if (darkTheme) Color(0xFF2B3A32) else Color(0xFFC8D8CE)
+                        familyProfiles = familyProfiles
                     )
                 }
             }
-        ) { relPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(relPadding)) {
-                FamilyTreeScreen(
+
+            // 2b. App Creator ("એપ નિર્માતા") Screen Overlay — visible to all users
+            showAppCreatorOverlay -> {
+                AppCreatorScreen(
                     language = language,
-                    members = members,
-                    branches = branches,
-                    onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
-                    relationshipFinderOnly = true,
                     currentUserName = userName,
-                    currentUserEmail = userEmail,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    onBack = { showAppCreatorOverlay = false },
+                    currentUserEmail = userEmail
+                )
+            }
+
+            // 2c. Dedicated Settings & GitHub APK Updater Overlay (from Home "સેટિંગ્સ & APK" tile)
+            showSettingsApkOverlay -> {
+                SettingsAndApkOverlayScreen(
+                    language = language,
+                    updateResult = updateResult,
+                    onRecheckUpdates = onRecheckUpdates,
+                    onOpenProfileSettings = {
+                        showSettingsApkOverlay = false
+                        selectedTab = MainTab.PROFILE
+                    },
+                    onBack = { showSettingsApkOverlay = false }
+                )
+            }
+
+            // 2d. Standalone Independent "AI Agent" Overlay (completely isolated from Navin AI)
+            showAiAgentOverlay -> {
+                AiAgentScreen(
+                    agentViewModel = aiAgentViewModel,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    smartNotes = smartNotes,
+                    language = language,
+                    isAdmin = isAdmin || isLocalMode,
+                    onSaveMember = onSaveMember,
+                    onBulkUpdateMembers = onBulkUpdateMembers,
+                    onSaveEvent = onSaveEvent,
+                    onSaveSmartNote = onSaveSmartNote,
+                    onDeleteSmartNote = onDeleteSmartNote,
+                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
+                    onOpenDigitalIdCard = { memberId ->
+                        digitalIdMemberId = memberId
+                        showDigitalIdOverlay = true
+                    },
                     onHighlightPathInTree = { pathIds, label ->
                         treeHighlightedPathIds = pathIds
                         treeHighlightLabel = label
-                        showRelationshipFinderOverlay = false
+                        showAiAgentOverlay = false
                         selectedTab = MainTab.TREE
-                    }
+                    },
+                    onOpenSettings = {
+                        showAiAgentOverlay = false
+                        selectedTab = MainTab.PROFILE
+                    },
+                    onBack = { showAiAgentOverlay = false }
                 )
             }
-        }
-        return
-    }
 
-    // 9. Primary 5-Tab Navigation Scaffold (હોમ, વંશવૃક્ષ, Sarthi AI, બિઝનેસ, પ્રોફાઈલ)
+            // 2e. AI Heritage & Celebration Music Studio Overlay ("🎵 પરિવાર મ્યુઝિક અને ધૂન સ્ટુડિયો")
+            showMusicStudioOverlay -> {
+                ParivarMusicStudioScreen(
+                    language = language,
+                    apiKey = aiViewModel.resolveActiveApiKey(),
+                    onBack = { showMusicStudioOverlay = false }
+                )
+            }
+
+            // 2f. Bagla Smart Notebook Overlay ("📓 બગલા સ્માર્ટ નોટબુક")
+            showSmartNotebookOverlay -> {
+                SmartNotebookRootScreen(
+                    language = language,
+                    onBack = { showSmartNotebookOverlay = false }
+                )
+            }
+
+            // 3. SARTHI AI Full Assistant Overlay
+            showSarthiAiOverlay -> {
+                BackHandler { showSarthiAiOverlay = false }
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    NavinAiBanyanEmblem(
+                                        size = 26.dp,
+                                        showGoldenLeafAccents = false,
+                                        contentDescriptionText = "Navin AI"
+                                    )
+                                    Text("Navin AI")
+                                }
+                            },
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = { showSarthiAiOverlay = false },
+                                    modifier = Modifier.testTag("sarthi_ai_back")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                }
+                            }
+                        )
+                    }
+                ) { aiPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(aiPadding)
+                            .consumeWindowInsets(aiPadding)
+                    ) {
+                        SarthiAiScreen(
+                            aiViewModel = aiViewModel,
+                            members = members,
+                            familyProfiles = familyProfiles,
+                            events = events,
+                            language = language,
+                            businesses = businesses,
+                            communityRecords = communityRecords,
+                            onOpenMember = { m ->
+                                activeMemberProfileId = m.id
+                            },
+                            onOpenInTree = { m ->
+                                treeHighlightedPathIds = setOf(m.id)
+                                treeHighlightLabel = m.displayName(language)
+                                showSarthiAiOverlay = false
+                                selectedTab = MainTab.TREE
+                            },
+                            onOpenSettings = {
+                                showSarthiAiOverlay = false
+                                selectedTab = MainTab.PROFILE
+                            },
+                            onOpenMusicStudio = {
+                                showSarthiAiOverlay = false
+                                showMusicStudioOverlay = true
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 4. Events, RSVP & Photo Gallery Overlay
+            showEventsOverlay -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { evPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(evPadding)) {
+                        EventsGalleryScreen(
+                            language = language,
+                            members = members,
+                            events = events,
+                            galleryItems = gallery,
+                            onSaveEvent = onSaveEvent,
+                            onDeleteEvent = onDeleteEvent,
+                            onAddGalleryItem = onAddGalleryItem,
+                            onUpdateGalleryItem = onUpdateGalleryItem,
+                            onDeleteGalleryItem = onDeleteGalleryItem,
+                            onUpdateRsvp = onUpdateEventRsvp,
+                            communityRecords = communityRecords,
+                            onSaveCommunityRecord = saveCommunityRecordWithSelfMute,
+                            onDeleteCommunityRecord = onDeleteCommunityRecord,
+                            currentUserId = userId,
+                            currentUserName = userName,
+                            onBack = { showEventsOverlay = false }
+                        )
+                    }
+                }
+            }
+
+            // 5. Full Dedicated Family Profile System Overlay
+            showFamilyProfilesOverlay -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { fpPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(fpPadding)) {
+                        FamilyProfileScreen(
+                            profiles = familyProfiles,
+                            members = members,
+                            events = events,
+                            language = language,
+                            isAdmin = isAdmin,
+                            onBack = { showFamilyProfilesOverlay = false },
+                            onSaveProfile = onSaveFamilyProfile,
+                            onDeleteProfile = onDeleteFamilyProfile,
+                            onOpenMember = { memberId -> activeMemberProfileId = memberId },
+                            onLinkBranchToAncestor = onLinkBranchToAncestor
+                        )
+                    }
+                }
+            }
+
+            // 6. Blood 4x2 / 4-Type Emergency SOS / Analytics & PDF Hub Overlay
+            hubSection != null -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { hubPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(hubPadding)) {
+                        BloodAndBusinessScreen(
+                            language = language,
+                            members = members,
+                            initialSection = hubSection,
+                            sosHistory = communityRecords.filter { it.moduleType == "SOS_ALERT" },
+                            familyProfiles = familyProfiles,
+                            allCommunityRecords = communityRecords,
+                            currentUserName = userName,
+                            currentUserEmail = userEmail,
+                            onOpenMember = { memberId -> activeMemberProfileId = memberId },
+                            onSaveSosRecord = saveCommunityRecordWithSelfMute,
+                            onSaveMember = onSaveMember,
+                            onAddNewMember = {
+                                activeHubSection = null
+                                showAddMemberFromHome = true
+                            },
+                            onBack = { activeHubSection = null }
+                        )
+                    }
+                }
+            }
+
+            // 7. Community Ecosystem Hubs (Family Pride, Jobs & Gujarat Exams, Rural Support, Heritage & Bal Gokul)
+            ecoHub != null -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { ecoPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(ecoPadding)) {
+                        CommunityEcosystemScreen(
+                            hubType = ecoHub,
+                            language = language,
+                            records = communityRecords,
+                            members = members,
+                            isAdmin = isAdmin,
+                            currentUserId = userId,
+                            currentUserName = userName,
+                            onSaveRecord = saveCommunityRecordWithSelfMute,
+                            onDeleteRecord = onDeleteCommunityRecord,
+                            onOpenSarthiAi = { showSarthiAiOverlay = true },
+                            onBack = { activeEcosystemHub = null }
+                        )
+                    }
+                }
+            }
+
+            // 8. Private & Special Modules (Health Vault, Vyavahar Diary, Matrimonial, Seva Exchange, Notification Bulletin)
+            privModule != null -> {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                ) { privPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(privPadding)) {
+                        PrivateModulesScreen(
+                            moduleType = privModule,
+                            language = language,
+                            members = members,
+                            events = events,
+                            activityLogs = activityLogs,
+                            healthRecords = healthRecords,
+                            vyavaharEntries = vyavaharEntries,
+                            communityRecords = communityRecords,
+                            onSaveHealthRecord = onSaveHealthRecord,
+                            onDeleteHealthRecord = onDeleteHealthRecord,
+                            onSaveVyavaharEntry = onSaveVyavaharEntry,
+                            onDeleteVyavaharEntry = onDeleteVyavaharEntry,
+                            onSaveCommunityRecord = saveCommunityRecordWithSelfMute,
+                            onDeleteCommunityRecord = onDeleteCommunityRecord,
+                            currentUserName = userName,
+                            onMarkBulletinSeen = markAllNoticesSeen,
+                            onBack = { activePrivateModule = null }
+                        )
+                    }
+                }
+            }
+
+            // 8b. Family Directory Overlay (accessible from Home total members & Family Tree)
+            showDirectoryOverlay -> {
+                BackHandler { showDirectoryOverlay = false }
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        TopAppBar(
+                            title = { Text(if (isGu) "પરિવાર સભ્ય ડિરેક્ટરી" else "Family Member Directory") },
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = { showDirectoryOverlay = false },
+                                    modifier = Modifier.testTag("directory_overlay_back")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                }
+                            }
+                        )
+                    }
+                ) { dirPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(dirPadding)) {
+                        FamilyDirectoryScreen(
+                            language = language,
+                            members = members,
+                            branches = branches,
+                            onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                            onSaveMember = onSaveMember,
+                            onOpenDigitalIdCard = { m ->
+                                digitalIdMemberId = m.id
+                                showDigitalIdOverlay = true
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 8c. Relationship Finder Dedicated Overlay (accessible from Digital Services -> સંબંધ શોધક)
+            showRelationshipFinderOverlay -> {
+                BackHandler { showRelationshipFinderOverlay = false }
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        val relSageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
+                        Column {
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = if (darkTheme) Color(0xFF161C19) else Color.White,
+                                    titleContentColor = relSageAccent,
+                                    navigationIconContentColor = relSageAccent
+                                ),
+                                title = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = if (isGu) "સંબંધ શોધક" else "Relationship Finder",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 18.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isGu) "ચોક્કસ ગુજરાતી સંબંધ, પૂર્વજ માર્ગ અને વ્યવહાર સૂચન" else "Exact Gujarati kinship, lineage path & etiquette",
+                                            fontSize = 11.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                navigationIcon = {
+                                    IconButton(
+                                        onClick = { showRelationshipFinderOverlay = false },
+                                        modifier = Modifier.testTag("relationship_finder_back")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                    }
+                                }
+                            )
+                            HorizontalDivider(
+                                color = if (darkTheme) Color(0xFF2B3A32) else Color(0xFFC8D8CE)
+                            )
+                        }
+                    }
+                ) { relPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(relPadding)) {
+                        FamilyTreeScreen(
+                            language = language,
+                            members = members,
+                            branches = branches,
+                            onOpenMemberProfile = { memberId -> activeMemberProfileId = memberId },
+                            relationshipFinderOnly = true,
+                            currentUserName = userName,
+                            currentUserEmail = userEmail,
+                            onHighlightPathInTree = { pathIds, label ->
+                                treeHighlightedPathIds = pathIds
+                                treeHighlightLabel = label
+                                showRelationshipFinderOverlay = false
+                                selectedTab = MainTab.TREE
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 9. Primary 5-Tab Navigation Scaffold (હોમ, વંશવૃક્ષ, Sarthi AI, બિઝનેસ, પ્રોફાઈલ)
+            else -> {
     val sarthiGreen = Color(0xFF1B873F)
     var isSarthiChatInputActive by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
@@ -1617,6 +1809,16 @@ private fun BaglaAppScaffold(
                     onOpenAppCreator = { showAppCreatorOverlay = true },
                     onOpenAiAgent = { showAiAgentOverlay = true },
                     onOpenMusicStudio = { showMusicStudioOverlay = true },
+                    onOpenSmartNotebook = { showSmartNotebookOverlay = true },
+                    unreadNoticesCount = feedEvaluation.unreadCount,
+                    pinnedNotice = feedEvaluation.topPinnedNotice,
+                    onDismissPinnedNotice = { noticeId ->
+                        if (noticeId.isNotBlank()) {
+                            val updated = dismissedPinnedIds + noticeId
+                            dismissedPinnedIds = updated
+                            ecoStore.saveDismissedPinnedNoticeIds(userId, updated)
+                        }
+                    },
                     syncDiagnostics = syncDiagnostics
                 )
 
@@ -1736,6 +1938,30 @@ private fun BaglaAppScaffold(
             }
         }
     }
+        } // end else -> Primary 5-Tab Navigation Scaffold
+        } // end when
+
+        // Live Slide-Down Notification Banner overlaid at top of Home or active screen
+        val bannerNotice = activeLiveBannerNotice
+        AnimatedVisibility(
+            visible = bannerNotice != null && activePrivateModule != PrivateModuleType.NOTIFICATIONS_BULLETIN,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (bannerNotice != null) {
+                LiveNoticeSlideDownBanner(
+                    notice = bannerNotice,
+                    language = language,
+                    onOpen = openBulletinFromNotification,
+                    onDismiss = { activeLiveBannerNotice = null }
+                )
+            }
+        }
+    } // end root Box
 
     if (showAddMemberFromHome) {
         MemberRegistrationDialog(

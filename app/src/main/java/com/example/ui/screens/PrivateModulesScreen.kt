@@ -119,6 +119,7 @@ fun PrivateModulesScreen(
     onSaveCommunityRecord: (CommunityRecord, () -> Unit) -> Unit,
     onDeleteCommunityRecord: (String) -> Unit,
     currentUserName: String = "",
+    onMarkBulletinSeen: () -> Unit = {},
     onBack: () -> Unit
 ) {
     if (moduleType == PrivateModuleType.NOTIFICATIONS_BULLETIN) {
@@ -131,6 +132,7 @@ fun PrivateModulesScreen(
             currentUserName = currentUserName,
             onSaveCommunityRecord = onSaveCommunityRecord,
             onDeleteCommunityRecord = onDeleteCommunityRecord,
+            onMarkNoticesSeen = onMarkBulletinSeen,
             onBack = onBack
         )
         return

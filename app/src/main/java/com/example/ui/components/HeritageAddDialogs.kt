@@ -7,7 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,28 +25,35 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,33 +68,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
+import com.example.domain.BalGokulHelper
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.FamilyHeritageHelper
 import com.example.domain.FamilyInsightsHelper
-import com.example.ui.theme.RoyalMaroon
+import com.example.ui.theme.NotoSansGujaratiFamily
+import com.example.ui.theme.RoyalSageGreen
 
-val HERITAGE_CATEGORIES_GU = listOf(
-    "કુળદેવી & મંદિર",
-    "મૂળ ગામ & ગોત્ર",
-    "રીત-રિવાજો & પરંપરા",
-    "વડીલોની જીવનગાથા",
-    "જૂની યાદો & ફોટા"
-)
+val HERITAGE_CATEGORIES_GU = FamilyHeritageHelper.CATEGORY_CODES
 
-val BAL_GOKUL_CATEGORIES_GU = listOf(
-    "ચિત્રકળા / Drawing",
-    "શ્લોક & ભજન",
-    "અભ્યાસ સિદ્ધિ",
-    "રમતગમત",
-    "અન્ય કલા"
-)
+val BAL_GOKUL_CATEGORIES_GU = BalGokulHelper.CATEGORY_CODES
 
 /**
- * Elder-friendly Add / Edit Family Heritage Modal with Gujarati Voice-to-Text ("🎤 બોલીને લખો")
- * and optional Photo upload via zero-permission Android Photo Picker.
+ * Smart "+ નવો વારસો ઉમેરો" modal with Royal Sage-Green (#1E4635) & Antique Gold (#C5A059) styling,
+ * 4 Heritage category pills, optional Year/Tithi, Google Maps location/link,
+ * Gujarati Voice-to-Text ("🎤 બોલીને લખો"), and zero-permission Android Photo Picker.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,16 +103,16 @@ fun AddEditHeritageDialog(
     val isEditing = !initial?.id.isNullOrBlank()
 
     var category by remember(initial, presetCategory) {
-        mutableStateOf(
-            initial?.category?.takeIf { it.isNotBlank() }
-                ?: presetCategory?.takeIf { it.isNotBlank() }
-                ?: HERITAGE_CATEGORIES_GU.first()
-        )
+        val raw = initial?.category?.takeIf { it.isNotBlank() }
+            ?: presetCategory?.takeIf { it.isNotBlank() }
+            ?: FamilyHeritageHelper.CAT_KULDEVI
+        mutableStateOf(FamilyHeritageHelper.normalizeCategoryCode(raw))
     }
     var title by remember(initial) {
         mutableStateOf(initial?.gujaratiTitle?.ifBlank { initial.title }.orEmpty())
     }
     var subtitle by remember(initial) { mutableStateOf(initial?.subtitle.orEmpty()) }
+    var yearOrTithi by remember(initial) { mutableStateOf(initial?.amountOrSeats.orEmpty()) }
     var location by remember(initial) { mutableStateOf(initial?.location.orEmpty()) }
     var details by remember(initial) { mutableStateOf(initial?.details.orEmpty()) }
     var photoUri by remember(initial) { mutableStateOf(initial?.photoUri.orEmpty()) }
@@ -165,20 +168,56 @@ fun AddEditHeritageDialog(
         }
     }
 
-    val isKuldevi = category == "કુળદેવી & મંદિર"
-    val isGotraVillage = category == "મૂળ ગામ & ગોત્ર"
+    val isKuldevi = category == FamilyHeritageHelper.CAT_KULDEVI
+    val sageSoftBg = Color(0xFFE8F0EC)
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = RoyalSageGreen,
+        focusedLabelColor = RoyalSageGreen,
+        cursorColor = RoyalSageGreen
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text(
-                text = if (isEditing) {
-                    if (isGu) "વારસાની નોંધ સુધારો" else "Edit Heritage Note"
-                } else {
-                    if (isGu) "નવી વારસાની નોંધ ઉમેરો" else "Add Heritage Note"
-                },
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = RoyalSageGreen,
+                    border = BorderStroke(1.2.dp, HeritageAntiqueGold),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalance,
+                            contentDescription = null,
+                            tint = HeritageAntiqueGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = if (isEditing) {
+                            if (isGu) "વારસાની નોંધ સુધારો" else "Edit Heritage Record"
+                        } else {
+                            if (isGu) "નવો વારસો ઉમેરો" else "Add New Heritage"
+                        },
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
+                    )
+                    Text(
+                        text = if (isGu) "બગલા પરિવાર ડિજિટલ આર્કાઇવ" else "Bagla Parivar Living Archive",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         },
         text = {
             Column(
@@ -190,18 +229,46 @@ fun AddEditHeritageDialog(
                 Text(
                     text = if (isGu) "શ્રેણી પસંદ કરો" else "Select Category",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = RoyalSageGreen
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    HERITAGE_CATEGORIES_GU.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
+                    FamilyHeritageHelper.CATEGORIES.forEach { spec ->
+                        val selected = category == spec.code
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable { category = spec.code }
+                                .testTag("heritage_dialog_cat_${spec.code}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                modifier = Modifier.height(36.dp),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) RoyalSageGreen else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) RoyalSageGreen else Color(0xFFE2E8E4)
+                                )
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${spec.emoji} ${if (isGu) spec.guLabel else spec.enLabel}",
+                                        fontFamily = NotoSansGujaratiFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -210,14 +277,16 @@ fun AddEditHeritageDialog(
                     onValueChange = { title = it },
                     label = {
                         Text(
-                            when {
-                                isKuldevi -> if (isGu) "કુળદેવીનું નામ *" else "Kuldevi Name *"
-                                isGotraVillage -> if (isGu) "મૂળ ગામનું નામ *" else "Ancestral Village Name *"
-                                else -> if (isGu) "શીર્ષક *" else "Title *"
+                            if (isKuldevi) {
+                                if (isGu) "કુળદેવી / મંદિરનું શીર્ષક *" else "Kuldevi / Temple Title *"
+                            } else {
+                                if (isGu) "શીર્ષક *" else "Title *"
                             }
                         )
                     },
                     singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("heritage_title_input")
@@ -228,14 +297,44 @@ fun AddEditHeritageDialog(
                     onValueChange = { subtitle = it },
                     label = {
                         Text(
-                            when {
-                                isKuldevi || isGotraVillage -> if (isGu) "ગોત્ર / કુળ / શાખા" else "Gotra / Clan"
-                                else -> if (isGu) "વડીલનું નામ / લેખક" else "Elder Name / Author"
+                            if (isKuldevi) {
+                                if (isGu) "ગોત્ર / કુળ / શાખા" else "Gotra / Clan / Branch"
+                            } else {
+                                if (isGu) "વડીલનું નામ / ગોત્ર / લેખક" else "Elder Name / Gotra / Author"
                             }
                         )
                     },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heritage_subtitle_input")
+                )
+
+                OutlinedTextField(
+                    value = yearOrTithi,
+                    onValueChange = { yearOrTithi = it },
+                    label = {
+                        Text(
+                            if (isGu) "વર્ષ / તિથિ (દા.ત. ૧૯૭૫ / ચૈત્ર સુદ આઠમ)"
+                            else "Year / Tithi (Optional, e.g. 1975 / Chaitra Sud 8)"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.CalendarMonth,
+                            contentDescription = null,
+                            tint = RoyalSageGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heritage_year_tithi_input")
                 )
 
                 OutlinedTextField(
@@ -243,35 +342,51 @@ fun AddEditHeritageDialog(
                     onValueChange = { location = it },
                     label = {
                         Text(
-                            if (isKuldevi) {
-                                if (isGu) "મંદિરનું સરનામું અથવા Google Maps લિંક (વૈકલ્પિક)" else "Temple Location / Google Maps Link"
-                            } else {
-                                if (isGu) "ગામ / તાલુકો / જિલ્લો (વૈકલ્પિક)" else "Village / District (Optional)"
-                            }
+                            if (isGu) "મંદિર / સ્થળ લોકેશન અથવા Google Maps લિંક"
+                            else "Temple / Village Location or Google Maps Link"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = null,
+                            tint = RoyalSageGreen,
+                            modifier = Modifier.size(18.dp)
                         )
                     },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heritage_location_input")
                 )
 
-                // Voice Typing Button ("🎤 બોલીને લખો") right above details!
+                // Gujarati Voice Typing Button ("🎤 બોલીને લખો")
                 FilledTonalButton(
                     onClick = { launchGujaratiVoiceTyping() },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = sageSoftBg,
+                        contentColor = RoyalSageGreen
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("heritage_voice_typing_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Mic,
                         contentDescription = "Voice typing",
+                        tint = RoyalSageGreen,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isGu) "🎤 બોલીને લખો (ગુજરાતી અવાજ)" else "🎤 Speak to Type (Gujarati Voice)",
-                        fontWeight = FontWeight.Bold
+                        text = if (isGu) "બોલીને લખો (ગુજરાતી અવાજ)" else "Speak to Type (Gujarati Voice)",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
                     )
                 }
 
@@ -279,31 +394,54 @@ fun AddEditHeritageDialog(
                     Text(
                         text = voiceNotice!!,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = RoyalSageGreen
                     )
                 }
 
                 OutlinedTextField(
                     value = details,
                     onValueChange = { details = it },
-                    label = { Text(if (isGu) "વિગતવાર ઇતિહાસ / જીવનગાથા / પરંપરા" else "Heritage Story / Details") },
+                    label = {
+                        Text(
+                            if (isGu) "વિગતવાર ઇતિહાસ / જીવનગાથા / પરંપરા"
+                            else "Detailed Story / Biography / Tradition"
+                        )
+                    },
                     minLines = 3,
                     maxLines = 8,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("heritage_details_input")
                 )
 
                 if (photoUri.isNotBlank()) {
-                    AsyncImage(
-                        model = photoUri,
-                        contentDescription = "Selected photo",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        AsyncImage(
+                            model = photoUri,
+                            contentDescription = "Selected photo",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        IconButton(
+                            onClick = { photoUri = "" },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = if (isGu) "ફોટો દૂર કરો" else "Remove photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
 
                 OutlinedButton(
@@ -312,18 +450,30 @@ fun AddEditHeritageDialog(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    border = BorderStroke(1.dp, RoyalSageGreen.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalSageGreen),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("heritage_photo_picker_btn")
                 ) {
-                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = Icons.Filled.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = RoyalSageGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (photoUri.isBlank()) {
-                            if (isGu) "ફોટો ઉમેરો (વૈકલ્પિક)" else "Upload Photo (Optional)"
+                        text = if (photoUri.isBlank()) {
+                            if (isGu) "ફોટો ઉમેરો (વૈકલ્પિક)" else "Add Photo (Optional)"
                         } else {
                             if (isGu) "ફોટો બદલો ✓" else "Change Photo ✓"
-                        }
+                        },
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RoyalSageGreen
                     )
                 }
             }
@@ -342,7 +492,9 @@ fun AddEditHeritageDialog(
                                 gujaratiTitle = cleanTitle,
                                 subtitle = subtitle.trim(),
                                 location = location.trim(),
-                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() } ?: ContactAndExportHelpers.todayIsoDate(),
+                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() }
+                                    ?: ContactAndExportHelpers.todayIsoDate(),
+                                amountOrSeats = yearOrTithi.trim(),
                                 details = details.trim(),
                                 photoUri = photoUri.trim(),
                                 status = "ACTIVE",
@@ -355,26 +507,42 @@ fun AddEditHeritageDialog(
                 },
                 enabled = title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalMaroon,
+                    containerColor = RoyalSageGreen,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.testTag("heritage_save_button")
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("heritage_save_button")
             ) {
-                Text(if (isGu) "સેવ કરો" else "Save", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isGu) "સેવ કરો" else "Save",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     )
 }
 
 /**
- * Enhanced "બાળ ગોકુળ (Kids Talent)" Add / Edit Modal:
+ * Upgraded "બાળ ગોપાલ (Kids Talent)" Add / Edit Modal in Royal Sage-Green (#1E4635) & Antique Gold (#C5A059):
  * - Select child directly from family members (with search) OR type name
- * - Choose from 5 Gujarati talent categories
+ * - Choose from 5 normalized Gujarati talent categories
+ * - Add child's standard/age & village (`location`)
  * - Upload photo / certificate via zero-permission Android Photo Picker
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -391,18 +559,23 @@ fun AddEditBalGokulDialog(
     val isEditing = !initial?.id.isNullOrBlank()
 
     var selectedChildName by remember(initial) { mutableStateOf(initial?.subtitle.orEmpty()) }
+    var standardAndVillage by remember(initial) { mutableStateOf(initial?.location.orEmpty()) }
     var showChildPicker by remember { mutableStateOf(false) }
     var category by remember(initial) {
-        mutableStateOf(
-            initial?.category?.takeIf { it in BAL_GOKUL_CATEGORIES_GU }
-                ?: BAL_GOKUL_CATEGORIES_GU.first()
-        )
+        val raw = initial?.category?.takeIf { it.isNotBlank() } ?: BalGokulHelper.CAT_ART
+        mutableStateOf(BalGokulHelper.normalizeCategoryCode(raw))
     }
     var title by remember(initial) {
         mutableStateOf(initial?.gujaratiTitle?.ifBlank { initial.title }.orEmpty())
     }
     var details by remember(initial) { mutableStateOf(initial?.details.orEmpty()) }
     var photoUri by remember(initial) { mutableStateOf(initial?.photoUri.orEmpty()) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = RoyalSageGreen,
+        focusedLabelColor = RoyalSageGreen,
+        cursorColor = RoyalSageGreen
+    )
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -420,15 +593,46 @@ fun AddEditBalGokulDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         title = {
-            Text(
-                text = if (isEditing) {
-                    if (isGu) "બાળ પ્રતિભા સુધારો" else "Edit Kids Talent Post"
-                } else {
-                    if (isGu) "બાળ ગોકુળ પ્રતિભા ઉમેરો" else "Add Kids Talent Post"
-                },
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = RoyalSageGreen,
+                    border = BorderStroke(1.2.dp, HeritageAntiqueGold),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.ChildCare,
+                            contentDescription = null,
+                            tint = HeritageAntiqueGold,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = if (isEditing) {
+                            if (isGu) "બાળ ગોપાલ પ્રતિભા સુધારો" else "Edit Bal Gopal Talent"
+                        } else {
+                            if (isGu) "બાળ ગોપાલ પ્રતિભા ઉમેરો" else "Add Bal Gopal Talent"
+                        },
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
+                    )
+                    Text(
+                        text = if (isGu) "બગલા પરિવાર • બાળ પ્રતિભા મંચ" else "Bagla Parivar Kids Talent Stage",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         },
         text = {
             Column(
@@ -442,16 +646,17 @@ fun AddEditBalGokulDialog(
                     Text(
                         text = if (isGu) "પરિવારના સભ્યોમાંથી બાળક પસંદ કરો" else "Select Child from Family Members",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
                     )
                     Surface(
                         onClick = { showChildPicker = true },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFE8F0EC),
+                        border = BorderStroke(1.dp, RoyalSageGreen.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("bal_gokul_child_selector")
                     ) {
                         Row(
@@ -464,50 +669,105 @@ fun AddEditBalGokulDialog(
                             Icon(
                                 Icons.Filled.Person,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = RoyalSageGreen,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = selectedChildName.ifBlank {
                                     if (isGu) "સભ્ય યાદીમાંથી પસંદ કરો..." else "Pick child from family..."
                                 },
+                                fontFamily = NotoSansGujaratiFamily,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (selectedChildName.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (selectedChildName.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                                color = if (selectedChildName.isBlank()) RoyalSageGreen.copy(alpha = 0.78f) else RoyalSageGreen,
+                                fontWeight = if (selectedChildName.isBlank()) FontWeight.Normal else FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
-                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = RoyalSageGreen)
                         }
                     }
                 }
 
-                // Editable child name & age (auto-filled when chosen from members, or typed directly)
+                // Editable child name & age
                 OutlinedTextField(
                     value = selectedChildName,
                     onValueChange = { selectedChildName = it },
                     label = { Text(if (isGu) "બાળકનું નામ અને ઉંમર *" else "Child Name & Age *") },
                     singleLine = true,
+                    colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bal_gokul_child_name_input")
                 )
 
-                // 2. Talent Category Chips (5 Gujarati Categories)
+                // Standard / Age & Village field
+                OutlinedTextField(
+                    value = standardAndVillage,
+                    onValueChange = { standardAndVillage = it },
+                    label = {
+                        Text(
+                            if (isGu) "ધોરણ / ઉંમર & ગામ (દા.ત. ધોરણ ૪ • રાણેસરી)"
+                            else "Standard / Age & Village (e.g., Std 4 • Ranesari)"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.School,
+                            contentDescription = null,
+                            tint = RoyalSageGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bal_gokul_location_input")
+                )
+
+                // 2. Talent Category Pills (5 Gujarati Categories)
                 Text(
                     text = if (isGu) "પ્રતિભાની શ્રેણી પસંદ કરો" else "Select Talent Category",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = RoyalSageGreen
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BAL_GOKUL_CATEGORIES_GU.forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
+                    BalGokulHelper.CATEGORIES.forEach { spec ->
+                        val selected = category == spec.code
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .clickable { category = spec.code }
+                                .testTag("bal_gopal_dialog_cat_${spec.code}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                modifier = Modifier.height(36.dp),
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) RoyalSageGreen else Color.White,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) RoyalSageGreen else Color(0xFFD5DFD9)
+                                )
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${spec.emoji} ${if (isGu) spec.guLabel else spec.enLabel}",
+                                        fontFamily = NotoSansGujaratiFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else RoyalSageGreen
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -517,6 +777,7 @@ fun AddEditBalGokulDialog(
                     onValueChange = { title = it },
                     label = { Text(if (isGu) "સિદ્ધિ / કલાનું શીર્ષક *" else "Achievement / Talent Title *") },
                     singleLine = true,
+                    colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bal_gokul_title_input")
@@ -528,20 +789,44 @@ fun AddEditBalGokulDialog(
                     label = { Text(if (isGu) "વિગત (શાળા, સ્પર્ધા, શ્લોક કે ખાસ વાત)" else "Details (School, Award, Story)") },
                     minLines = 2,
                     maxLines = 6,
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 4. Photo / Certificate Upload
+                // 4. Photo / Certificate Upload with clear remove icon
                 if (photoUri.isNotBlank()) {
-                    AsyncImage(
-                        model = photoUri,
-                        contentDescription = "Uploaded certificate or photo",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(130.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        AsyncImage(
+                            model = photoUri,
+                            contentDescription = "Uploaded certificate or photo",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(136.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        IconButton(
+                            onClick = { photoUri = "" },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.65f),
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = if (isGu) "ફોટો દૂર કરો" else "Remove photo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 OutlinedButton(
@@ -550,18 +835,24 @@ fun AddEditBalGokulDialog(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    border = BorderStroke(1.dp, RoyalSageGreen),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalSageGreen),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("bal_gokul_photo_upload_btn")
                 ) {
                     Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (photoUri.isBlank()) {
-                            if (isGu) "ફોટો / પ્રમાણપત્ર (Certificate) અપલોડ કરો" else "Upload Photo / Certificate"
+                        text = if (photoUri.isBlank()) {
+                            if (isGu) "ફોટો / પ્રમાણપત્ર અપલોડ કરો" else "Upload Photo / Certificate"
                         } else {
                             if (isGu) "ફોટો / પ્રમાણપત્ર બદલો ✓" else "Change Photo / Certificate ✓"
-                        }
+                        },
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -579,13 +870,19 @@ fun AddEditBalGokulDialog(
                                 title = cleanTitle,
                                 gujaratiTitle = cleanTitle,
                                 subtitle = selectedChildName.trim(),
-                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() } ?: ContactAndExportHelpers.todayIsoDate(),
+                                location = standardAndVillage.trim(),
+                                eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() }
+                                    ?: ContactAndExportHelpers.todayIsoDate(),
+                                publicContact = initial?.publicContact.orEmpty(),
                                 amountOrSeats = initial?.amountOrSeats?.takeIf { it.toIntOrNull() != null } ?: "0",
+                                upiId = initial?.upiId.orEmpty(),
                                 details = details.trim(),
                                 photoUri = photoUri.trim(),
                                 status = "ACTIVE",
                                 verified = true,
                                 consentGiven = true,
+                                blessedBy = initial?.blessedBy.orEmpty(),
+                                createdBy = initial?.createdBy.orEmpty(),
                                 createdAt = initial?.createdAt
                             )
                         )
@@ -593,17 +890,32 @@ fun AddEditBalGokulDialog(
                 },
                 enabled = title.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalMaroon,
+                    containerColor = RoyalSageGreen,
                     contentColor = Color.White
                 ),
-                modifier = Modifier.testTag("bal_gokul_save_button")
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("bal_gokul_save_button")
             ) {
-                Text(if (isGu) "સેવ કરો" else "Save", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isGu) "સેવ કરો" else "Save",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     )
@@ -618,6 +930,13 @@ fun AddEditBalGokulDialog(
                     "${m.displayName(language)} ($age ${if (isGu) "વર્ષ" else "yrs"})"
                 } else {
                     m.displayName(language)
+                }
+                if (standardAndVillage.isBlank()) {
+                    val place = m.village.trim().ifBlank { m.city.trim() }
+                    standardAndVillage = listOfNotNull(
+                        age?.let { if (isGu) "ઉંમર $it વર્ષ" else "Age $it" },
+                        place.takeIf { it.isNotBlank() }
+                    ).joinToString(" • ")
                 }
                 showChildPicker = false
             },

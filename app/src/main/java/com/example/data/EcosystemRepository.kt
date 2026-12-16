@@ -341,6 +341,7 @@ class EcosystemRepository(
             put("status", safeStatus)
             put("verified", record.verified)
             put("consentGiven", record.consentGiven)
+            put("blessedBy", record.blessedBy.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(500))
             put("updatedAt", FieldValue.serverTimestamp())
         }
     }

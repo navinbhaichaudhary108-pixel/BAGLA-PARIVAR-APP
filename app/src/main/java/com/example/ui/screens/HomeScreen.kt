@@ -117,6 +117,7 @@ import com.example.domain.UpcomingCelebration
 import com.example.ui.components.LiveSyncStatusPill
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.MapPinIcon
+import com.example.ui.components.PinnedAnnouncementStrip
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.DeepMaroon
@@ -183,6 +184,10 @@ fun HomeScreen(
     onOpenAppCreator: () -> Unit = {},
     onOpenAiAgent: () -> Unit = {},
     onOpenMusicStudio: () -> Unit = {},
+    onOpenSmartNotebook: () -> Unit = {},
+    unreadNoticesCount: Int = 0,
+    pinnedNotice: CommunityRecord? = null,
+    onDismissPinnedNotice: (String) -> Unit = {},
     syncDiagnostics: SyncDiagnosticsState = SyncDiagnosticsState(
         status = if (isLocalMode) SyncStatus.LOCAL_ONLY else SyncStatus.ONLINE_SYNCED
     )
@@ -614,6 +619,19 @@ fun HomeScreen(
             }
         }
 
+        // 2b. Pinned Family Announcement Strip (when a pinned notice exists & is not dismissed)
+        if (pinnedNotice != null) {
+            item(key = "pinned_notice_${pinnedNotice.id}") {
+                PinnedAnnouncementStrip(
+                    notice = pinnedNotice,
+                    language = language,
+                    darkTheme = darkTheme,
+                    onOpenBulletin = { onOpenPrivateModule(PrivateModuleType.NOTIFICATIONS_BULLETIN) },
+                    onDismiss = onDismissPinnedNotice
+                )
+            }
+        }
+
         if (trimmedQuery.isNotEmpty()) {
             item {
                 Card(
@@ -878,7 +896,9 @@ fun HomeScreen(
                 onOpenAiAgent = onOpenAiAgent,
                 onOpenMusicStudio = onOpenMusicStudio,
                 onOpenDadaMemorial = { onOpenEcosystemHub(EcosystemHubType.DADA_MEMORIAL) },
-                onOpenGokulGopal = { onOpenEcosystemHub(EcosystemHubType.GOKUL_GOPAL) }
+                onOpenGokulGopal = { onOpenEcosystemHub(EcosystemHubType.GOKUL_GOPAL) },
+                onOpenSmartNotebook = onOpenSmartNotebook,
+                noticesUnreadCount = unreadNoticesCount
             )
         }
 

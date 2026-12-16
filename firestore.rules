@@ -368,7 +368,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
                'moduleType', 'category', 'title', 'gujaratiTitle', 'subtitle', 'details',
                'location', 'eventDate', 'publicContact', 'whatsappNumber', 'amountOrSeats',
-               'upiId', 'photoUri', 'status', 'verified', 'consentGiven',
+               'upiId', 'photoUri', 'status', 'verified', 'consentGiven', 'blessedBy',
                'createdBy', 'createdAt', 'updatedAt'
              ]) &&
              data.moduleType in ['PRIDE_VIP', 'JOB_CAREER', 'RIDE_SHARE', 'FAMILY_SUPPORT', 'LOCAL_SKILL', 'HERITAGE_STORY', 'BAL_GOKUL', 'SEVA_EXCHANGE', 'MATRIMONIAL', 'SOS_ALERT', 'FARMER_UPDATE'] &&
@@ -376,6 +376,7 @@ service cloud.firestore {
              data.status in ['ACTIVE', 'PENDING', 'RESOLVED', 'CANCELLED', 'ARCHIVED'] &&
              (!('verified' in data) || data.verified is bool) &&
              (!('consentGiven' in data) || data.consentGiven is bool) &&
+             (!('blessedBy' in data) || (data.blessedBy is list && data.blessedBy.size() <= 500)) &&
              (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
              hasValidTimestamps(data);
     }

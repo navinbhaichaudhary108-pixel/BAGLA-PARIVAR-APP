@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.google.firebase.Timestamp
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,6 +45,27 @@ class LocalEcosystemStore(context: Context) {
     fun loadMorningReminders(): Boolean = prefs.getBoolean(KEY_REMINDERS, true)
     fun saveMorningReminders(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_REMINDERS, enabled).apply()
+    }
+
+    // --- BULLETIN NOTIFICATIONS: PER-USER LAST SEEN & DISMISSED PINNED ---
+    fun loadLastSeenNoticeTimestamp(userKey: String): Long {
+        val safeKey = KEY_LAST_SEEN_NOTICE_PREFIX + userKey.trim().ifBlank { "default" }
+        return prefs.getLong(safeKey, 0L)
+    }
+
+    fun saveLastSeenNoticeTimestamp(userKey: String, timestampMillis: Long) {
+        val safeKey = KEY_LAST_SEEN_NOTICE_PREFIX + userKey.trim().ifBlank { "default" }
+        prefs.edit().putLong(safeKey, timestampMillis.coerceAtLeast(0L)).apply()
+    }
+
+    fun loadDismissedPinnedNoticeIds(userKey: String): Set<String> {
+        val safeKey = KEY_DISMISSED_PINNED_PREFIX + userKey.trim().ifBlank { "default" }
+        return prefs.getStringSet(safeKey, emptySet())?.toSet().orEmpty()
+    }
+
+    fun saveDismissedPinnedNoticeIds(userKey: String, ids: Set<String>) {
+        val safeKey = KEY_DISMISSED_PINNED_PREFIX + userKey.trim().ifBlank { "default" }
+        prefs.edit().putStringSet(safeKey, ids.toSet()).apply()
     }
 
     // --- SARTHI AI DIRECT GEMINI API KEY (ANDROID KEYSTORE AES-256-GCM ENCRYPTED) ---
@@ -173,6 +195,17 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putStringSet(safeKey, ids.toSet()).apply()
     }
 
+    // --- PER-USER ONE-BLESSING-PER-POST LOCAL GUARD (BAL GOPAL) ---
+    fun loadBlessedBalGokulIds(userKey: String): Set<String> {
+        val safeKey = KEY_BLESSED_BAL_GOPAL_PREFIX + userKey.trim().ifBlank { "default" }
+        return prefs.getStringSet(safeKey, emptySet())?.toSet().orEmpty()
+    }
+
+    fun saveBlessedBalGokulIds(userKey: String, ids: Set<String>) {
+        val safeKey = KEY_BLESSED_BAL_GOPAL_PREFIX + userKey.trim().ifBlank { "default" }
+        prefs.edit().putStringSet(safeKey, ids.toSet()).apply()
+    }
+
     // --- COMMUNITY RECORDS ---
     fun loadCommunityRecords(): List<CommunityRecord> = runCatching {
         val raw = prefs.getString(KEY_COMMUNITY, null) ?: return emptyList()
@@ -180,6 +213,15 @@ class LocalEcosystemStore(context: Context) {
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val createdSeconds = o.optLong("createdAtSeconds", 0L)
+                val createdNanos = o.optInt("createdAtNanos", 0)
+                val blessedArr = o.optJSONArray("blessedBy")
+                val blessedList = if (blessedArr == null) emptyList() else buildList {
+                    for (j in 0 until blessedArr.length()) {
+                        val s = blessedArr.optString(j).trim()
+                        if (s.isNotEmpty()) add(s)
+                    }
+                }
                 add(
                     CommunityRecord(
                         id = o.optString("id"),
@@ -198,7 +240,10 @@ class LocalEcosystemStore(context: Context) {
                         photoUri = o.optString("photoUri"),
                         status = o.optString("status", "ACTIVE"),
                         verified = o.optBoolean("verified", false),
-                        consentGiven = o.optBoolean("consentGiven", false)
+                        consentGiven = o.optBoolean("consentGiven", false),
+                        blessedBy = blessedList,
+                        createdBy = o.optString("createdBy"),
+                        createdAt = if (createdSeconds > 0L) Timestamp(createdSeconds, createdNanos) else null
                     )
                 )
             }
@@ -227,6 +272,12 @@ class LocalEcosystemStore(context: Context) {
                     put("status", r.status)
                     put("verified", r.verified)
                     put("consentGiven", r.consentGiven)
+                    put("blessedBy", JSONArray().apply { r.blessedBy.forEach { put(it) } })
+                    put("createdBy", r.createdBy)
+                    r.createdAt?.let { ts ->
+                        put("createdAtSeconds", ts.seconds)
+                        put("createdAtNanos", ts.nanoseconds)
+                    }
                 }
             )
         }
@@ -364,11 +415,14 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_REMINDERS = "ui_morning_reminders"
         private const val KEY_BUSINESSES = "eco_businesses_json"
         private const val KEY_LIKED_BUSINESSES_PREFIX = "eco_liked_businesses_"
+        private const val KEY_BLESSED_BAL_GOPAL_PREFIX = "eco_blessed_bal_gopal_"
         private const val KEY_COMMUNITY = "eco_community_json"
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_SMART_NOTES = "eco_smart_notes_json"
         private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
+        private const val KEY_LAST_SEEN_NOTICE_PREFIX = "bulletin_last_seen_ms_"
+        private const val KEY_DISMISSED_PINNED_PREFIX = "bulletin_dismissed_pinned_"
         private val LEGACY_PLACEHOLDER_GITHUB_REPOS = setOf(
             "baglaparivar/android",
             "YOUR_GITHUB_USERNAME/YOUR_REPO_NAME"
