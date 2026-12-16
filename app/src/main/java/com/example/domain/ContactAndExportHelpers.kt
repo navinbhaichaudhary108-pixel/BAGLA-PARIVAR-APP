@@ -818,7 +818,8 @@ object ContactAndExportHelpers {
         memberCodeOverride: String = "",
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
         renderBackSide: Boolean = false,
-        familyCodeOverride: String = ""
+        familyCodeOverride: String = "",
+        allMembers: List<FamilyMember> = emptyList()
     ): Result<File> = runCatching {
         val width = 1200
         val height = 760
@@ -850,7 +851,8 @@ object ContactAndExportHelpers {
                 memberCode = resolvedCode,
                 familyCode = resolvedFamilyCode,
                 language = language,
-                theme = theme
+                theme = theme,
+                allMembers = allMembers
             )
         }
 
@@ -884,7 +886,8 @@ object ContactAndExportHelpers {
         spouseName: String = "",
         memberCodeOverride: String = "",
         theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
-        familyCodeOverride: String = ""
+        familyCodeOverride: String = "",
+        allMembers: List<FamilyMember> = emptyList()
     ): Result<File> = runCatching {
         val pdf = PdfDocument()
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
@@ -905,7 +908,8 @@ object ContactAndExportHelpers {
             memberCode = resolvedCode,
             familyCode = resolvedFamilyCode,
             language = language,
-            theme = theme
+            theme = theme,
+            allMembers = allMembers
         )
         page1.canvas.restore()
         pdf.finishPage(page1)
@@ -1060,28 +1064,35 @@ object ContactAndExportHelpers {
         val centerAreaRight = pillRect.left - 14f
         val centerAreaCx = (centerAreaLeft + centerAreaRight) / 2f
 
+        val gujaratiTypeface = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_sans_gujarati)
+        }.getOrNull() ?: Typeface.DEFAULT
+
         val line1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.headerTitleArgb
-            textSize = 27.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (headerLine3.isNullOrBlank()) 31f else 27.5f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         val line2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.headerSubtitleArgb
-            textSize = 23f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = if (headerLine3.isNullOrBlank()) 24f else 23f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val line3Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.headerTitleArgb
-            alpha = 235
-            textSize = 18.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(headerLine1, centerAreaCx, 62f, line1Paint)
-        canvas.drawText(headerLine2, centerAreaCx, 102f, line2Paint)
-        if (!headerLine3.isNullOrBlank()) {
+        if (headerLine3.isNullOrBlank()) {
+            canvas.drawText(headerLine1, centerAreaCx, 80f, line1Paint)
+            canvas.drawText(headerLine2, centerAreaCx, 124f, line2Paint)
+        } else {
+            val line3Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.headerTitleArgb
+                alpha = 235
+                textSize = 18.5f
+                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(headerLine1, centerAreaCx, 62f, line1Paint)
+            canvas.drawText(headerLine2, centerAreaCx, 102f, line2Paint)
             canvas.drawText(headerLine3, centerAreaCx, 138f, line3Paint)
         }
 
@@ -1169,15 +1180,19 @@ object ContactAndExportHelpers {
         memberCode: String,
         familyCode: String,
         language: AppLanguage,
-        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON
+        theme: DigitalIdCardTheme = DigitalIdCardTheme.ROYAL_CREAM_MAROON,
+        allMembers: List<FamilyMember> = emptyList()
     ) {
         val isGu = language == AppLanguage.GUJARATI
         val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
         val forestGreen = Color.rgb(27, 77, 62)
         val antiqueGold = Color.rgb(197, 155, 39)
         val antiqueGoldBright = Color.rgb(232, 200, 104)
+        val gujaratiTypeface = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_sans_gujarati)
+        }.getOrNull() ?: Typeface.DEFAULT
 
-        // 1. Unified Header: Logo + બગલા પરિવાર • Bagla Parivar + ડિજિટલ પરિવાર ઓળખપત્ર + Family ID / Member ID
+        // 1. Unified Clean Header: Logo + બગલા પરિવાર • Bagla Parivar + ડિજિટલ પરિવાર ઓળખપત્ર + Family ID / Member ID
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -1185,7 +1200,7 @@ object ContactAndExportHelpers {
             height = height,
             headerLine1 = "બગલા પરિવાર • Bagla Parivar",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
-            headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
+            headerLine3 = null,
             familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
@@ -1238,7 +1253,7 @@ object ContactAndExportHelpers {
             val initPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.headerStartArgb
                 textSize = 72f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
             canvas.drawText(initial, avatarCx, avatarCy + 24f, initPaint)
@@ -1266,7 +1281,7 @@ object ContactAndExportHelpers {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 textSize = 23f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
         )
@@ -1281,7 +1296,7 @@ object ContactAndExportHelpers {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.labelInkArgb
                 textSize = 22f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
         )
@@ -1293,7 +1308,7 @@ object ContactAndExportHelpers {
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
             textSize = 42f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
         drawWrappedText(
             canvas = canvas,
@@ -1318,9 +1333,9 @@ object ContactAndExportHelpers {
         canvas.drawLine(infoX, 286f, infoRight, 286f, dividerPaint)
 
         // Clean Scannable Real ZXing QR Code on Bottom-Right — STRICTLY NO TEXT BELOW QR CODE
-        val qrBoxSize = 236f
+        val qrBoxSize = 244f
         val qrLeft = infoRight - qrBoxSize
-        val qrTop = 342f
+        val qrTop = 336f
         val qrBox = RectF(qrLeft, qrTop, qrLeft + qrBoxSize, qrTop + qrBoxSize)
         canvas.drawRoundRect(qrBox, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
         drawGoldCornerBrackets(canvas, qrBox, antiqueGold, strokeWidth = 5f, cornerLen = 30f, inset = 6f)
@@ -1334,25 +1349,25 @@ object ContactAndExportHelpers {
             sidePx = qrBoxSize - 40f
         )
 
-        // Details Column (Left of QR): સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ, Family ID & Member ID
+        // Details Column (Left of QR): સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ
         val detailMaxW = qrLeft - infoX - 24f
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
             textSize = 23f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
             textSize = 27f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
         val bloodPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(153, 27, 27)
+            color = if (theme.isDarkSurface) antiqueGoldBright else Color.rgb(153, 27, 27)
             textSize = 28f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
 
-        val relationValue = resolveMemberRelationLabel(member, emptyList(), language)
+        val relationValue = resolveMemberRelationLabel(member, allMembers, language)
         val bloodValue = member.bloodGroup.trim().takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) } ?: notRecorded
         val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
         val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
@@ -1402,7 +1417,11 @@ object ContactAndExportHelpers {
         val antiqueGold = Color.rgb(197, 155, 39)
         val antiqueGoldBright = Color.rgb(232, 200, 104)
 
-        // 1. Unified Header: Identical Royal Maroon + Antique Gold Header on Back Side
+        val gujaratiTypeface = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, com.example.R.font.noto_sans_gujarati)
+        }.getOrNull() ?: Typeface.DEFAULT
+
+        // 1. Unified Clean Header: Identical Royal Maroon + Antique Gold Header on Back Side
         drawSharedSmartCardFrameAndWatermark(
             context = context,
             canvas = canvas,
@@ -1410,7 +1429,7 @@ object ContactAndExportHelpers {
             height = height,
             headerLine1 = "બગલા પરિવાર • Bagla Parivar",
             headerLine2 = "ડિજિટલ પરિવાર ઓળખપત્ર",
-            headerLine3 = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
+            headerLine3 = null,
             familyCode = familyCode,
             memberCode = memberCode,
             theme = theme
@@ -1433,17 +1452,17 @@ object ContactAndExportHelpers {
         val sectionTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (theme.isDarkSurface) antiqueGoldBright else forestGreenDark
             textSize = 25f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryInkArgb
             textSize = 23f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.labelInkArgb
             textSize = 22f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
         }
 
         var curY = 236f
@@ -1485,25 +1504,38 @@ object ContactAndExportHelpers {
             lineHeight = 30f,
             maxLines = 2,
             paint = bodyPaint
-        ) + 14f
+        ) + 12f
 
-        // 5. પરિવારની સેવાઓ (Family Services Pill Strip)
-        canvas.drawText(if (isGu) "પરિવારની સેવાઓ:" else "Family Services:", leftX, curY, sectionTitlePaint)
-        val servicesText = "વંશવૃક્ષ  •  બ્લડ બેંક  •  બિઝનેસ ડિરેક્ટરી  •  પરિવાર પ્રસંગો"
-        drawWrappedText(
-            canvas = canvas,
-            text = servicesText,
-            x = leftX + 216f,
-            startY = curY,
-            maxWidth = contentW - 216f,
-            lineHeight = 28f,
-            maxLines = 1,
-            paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.accentInkArgb
-                textSize = 22f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        // 5. પરિવારની સેવાઓ (Family Services Forest Green Pill Strip)
+        canvas.drawText(if (isGu) "પરિવારની સેવાઓ" else "Family Services", leftX, curY, sectionTitlePaint)
+        val pillLabels = listOf("વંશવૃક્ષ", "બ્લડ બેંક", "બિઝનેસ ડિરેક્ટરી", "પરિવાર પ્રસંગો")
+        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) Color.rgb(255, 252, 245) else forestGreenDark
+            textSize = 20f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) Color.argb(140, 27, 77, 62) else Color.argb(28, 27, 77, 62)
+        }
+        val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(120, 27, 77, 62)
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        var pillX = leftX
+        val pillTop = curY + 14f
+        val pillH = 38f
+        pillLabels.forEach { pill ->
+            val w = pillTextPaint.measureText(pill) + 34f
+            if (pillX + w <= width - 52f) {
+                val rect = RectF(pillX, pillTop, pillX + w, pillTop + pillH)
+                canvas.drawRoundRect(rect, 19f, 19f, pillFillPaint)
+                canvas.drawRoundRect(rect, 19f, 19f, pillStrokePaint)
+                canvas.drawText(pill, rect.centerX(), rect.centerY() + 7f, pillTextPaint)
+                pillX += w + 14f
             }
-        )
+        }
 
         // 6. Centered Forest Green & Antique Gold Sanskrit Motto Banner:
         //    वसुधैव कुटुम्बकम्  (Devanagari ONLY)
@@ -1528,9 +1560,9 @@ object ContactAndExportHelpers {
             16f, 16f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = antiqueGoldBright
-                alpha = 180
+                alpha = 185
                 style = Paint.Style.STROKE
-                strokeWidth = 1.6f
+                strokeWidth = 1.8f
             }
         )
 
@@ -1540,7 +1572,7 @@ object ContactAndExportHelpers {
 
         val sanskritPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(248, 224, 155)
-            textSize = 42f
+            textSize = 44f
             typeface = Typeface.create(sanskritTypeface, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -1548,11 +1580,11 @@ object ContactAndExportHelpers {
 
         val meaningPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(255, 253, 248)
-            textSize = 25f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = 26f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("સમગ્ર વિશ્વ એક પરિવાર છે.", bannerRect.centerX(), bannerRect.top + 110f, meaningPaint)
+        canvas.drawText("સમગ્ર વિશ્વ એક પરિવાર છે.", bannerRect.centerX(), bannerRect.top + 112f, meaningPaint)
 
         drawDoubleThemeBorder(canvas, width, height, theme)
     }

@@ -115,14 +115,14 @@ internal val SmartCardCornerRadius = 16.dp
  * BAGLA PARIVAR – Final Digital Family ID Card Screen ("ડિજિટલ પરિવાર આઈડી કાર્ડ")
  *
  * FRONT SIDE:
- *  - Header: Logo, બગલા પરિવાર – BAGLA PARIVAR, ડિજિટલ પરિવાર ઓળખપત્ર, DIGITAL FAMILY IDENTITY CARD, Smart Family ID
- *  - Left: Double Golden Ring photograph + member short name below (no "ચકાસાયેલ સભ્ય")
- *  - Right (exact vertical order): સભ્યનું પૂરું નામ → પરિવાર શાખા → પેઢી → ગામ → મોબાઈલ નંબર
+ *  - Header: Bagla Parivar Logo, બગલા પરિવાર • Bagla Parivar, ડિજિટલ પરિવાર ઓળખપત્ર, Family ID & Member ID
+ *  - Left: Double Antique Gold Ring Member Photo, Active Member Status pill (Forest Green + Gold, NO VVIP), Joining Year
+ *  - Right: Full Name, સંબંધ, બ્લડ ગ્રુપ, મોબાઇલ નંબર, ગામ, and Real Scannable QR Code (ZERO text below QR)
  *
  * BACK SIDE:
- *  - Header: Logo, બગલા પરિવાર, વસુધૈવ કુટુંબકમ્ ("वसुधैव कुटुम्बकम्"), Smart Family ID (no "ખાનગી ઓળખપત્ર")
- *  - Left: સરનામું → ૧. કાયમી સરનામું → ૨. હાલનું સરનામું → ૩. પિનકોડ નંબર (fallback "નોંધાયેલ નથી")
- *  - Right: Functional QR Code + visible Unique Family ID opening the authorized member profile
+ *  - Same unified Royal Maroon & Antique Gold Header
+ *  - પરિવાર સંકલ્પ, સરનામું, પરિવારની સેવાઓ, વડલાનું વૃક્ષ motif
+ *  - Centered Forest Green & Antique Gold banner: वसुधैव कुटुम्बकम् / સમગ્ર વિશ્વ એક પરિવાર છે.
  *
  * All 4 Signature Card Themes apply consistently to Front, Back, PDF, and PNG exports.
  */
@@ -680,7 +680,8 @@ fun DigitalIdCardScreen(
                                     spouseName = spouseName,
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
-                                    familyCodeOverride = familyCode
+                                    familyCodeOverride = familyCode,
+                                    allMembers = members
                                 )
                                 Toast.makeText(
                                     context,
@@ -726,7 +727,8 @@ fun DigitalIdCardScreen(
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
                                     renderBackSide = isBackSide,
-                                    familyCodeOverride = familyCode
+                                    familyCodeOverride = familyCode,
+                                    allMembers = members
                                 )
                                 Toast.makeText(
                                     context,
@@ -777,7 +779,8 @@ fun DigitalIdCardScreen(
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
                                     renderBackSide = isBackSide,
-                                    familyCodeOverride = familyCode
+                                    familyCodeOverride = familyCode,
+                                    allMembers = members
                                 )
                                 Toast.makeText(
                                     context,
@@ -821,7 +824,8 @@ fun DigitalIdCardScreen(
                                     spouseName = spouseName,
                                     memberCodeOverride = memberCode,
                                     theme = activeTheme,
-                                    familyCodeOverride = familyCode
+                                    familyCodeOverride = familyCode,
+                                    allMembers = members
                                 )
                                 Toast.makeText(
                                     context,

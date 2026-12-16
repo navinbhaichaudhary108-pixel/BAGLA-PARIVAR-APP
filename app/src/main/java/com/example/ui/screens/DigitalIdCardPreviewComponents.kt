@@ -242,13 +242,13 @@ private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = "બગલા પરિવાર • Bagla Parivar",
             fontFamily = NotoSansGujaratiFamily,
-            fontSize = 8.6.sp,
-            lineHeight = 10.5.sp,
+            fontSize = 9.6.sp,
+            lineHeight = 12.sp,
             color = Color(theme.headerTitleArgb),
             fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center,
@@ -260,23 +260,10 @@ private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
         Text(
             text = "ડિજિટલ પરિવાર ઓળખપત્ર",
             fontFamily = NotoSansGujaratiFamily,
-            fontSize = 7.2.sp,
-            lineHeight = 9.sp,
+            fontSize = 7.8.sp,
+            lineHeight = 10.sp,
             color = Color(theme.headerSubtitleArgb),
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
-            fontFamily = NotoSansGujaratiFamily,
-            fontSize = 6.1.sp,
-            lineHeight = 7.8.sp,
-            color = Color(theme.headerTitleArgb).copy(alpha = 0.90f),
-            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -473,14 +460,14 @@ internal fun LuxuryDigitalIdFrontCard(
                     // Clean, Real Scannable QR Code ONLY — STRICTLY NO TEXT BELOW QR CODE
                     Box(
                         modifier = Modifier
-                            .padding(start = 2.dp)
+                            .padding(start = 4.dp)
                             .clickable(onClick = onQrClick)
                             .testTag("digital_id_qr_box"),
                         contentAlignment = Alignment.Center
                     ) {
                         GoldBracketQrBox(
                             payload = safePayload,
-                            qrSize = 62.dp,
+                            qrSize = 66.dp,
                             bracketColor = accentBorder
                         )
                     }
@@ -512,12 +499,12 @@ private fun FrontDetailRow(
             color = labelColor,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.width(48.dp)
+            modifier = Modifier.width(50.dp)
         )
         Text(
             text = value,
             fontFamily = if (tabular) InterFontFamily else NotoSansGujaratiFamily,
-            fontSize = 9.5.sp,
+            fontSize = 9.6.sp,
             lineHeight = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             color = valueColor,
@@ -666,13 +653,12 @@ internal fun LuxuryDigitalIdBackCard(
                 }
 
                 // 3. પરિવારની સેવાઓ (Family Services)
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = if (isGu) "સેવાઓ:" else "Services:",
+                        text = if (isGu) "પરિવારની સેવાઓ" else "Family Services",
                         fontFamily = NotoSansGujaratiFamily,
                         fontSize = 8.2.sp,
                         lineHeight = 10.sp,
@@ -683,8 +669,8 @@ internal fun LuxuryDigitalIdBackCard(
                     )
                     val serviceItems = listOf("વંશવૃક્ષ", "બ્લડ બેંક", "બિઝનેસ", "પ્રસંગો")
                     Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         serviceItems.forEach { svc ->
@@ -695,18 +681,18 @@ internal fun LuxuryDigitalIdBackCard(
                                 } else {
                                     IdCardForestGreen.copy(alpha = 0.11f)
                                 },
-                                border = BorderStroke(0.6.dp, IdCardForestGreen.copy(alpha = 0.45f))
+                                border = BorderStroke(0.7.dp, IdCardForestGreen.copy(alpha = 0.48f))
                             ) {
                                 Text(
                                     text = svc,
                                     fontFamily = NotoSansGujaratiFamily,
-                                    fontSize = 7.2.sp,
-                                    lineHeight = 9.sp,
+                                    fontSize = 7.4.sp,
+                                    lineHeight = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (theme.isDarkSurface) IdCardIvory else IdCardForestGreenDark,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -725,9 +711,9 @@ internal fun LuxuryDigitalIdBackCard(
                                 listOf(IdCardForestGreenDark, IdCardForestGreenLight, IdCardForestGreenDark)
                             )
                         )
-                        .border(1.2.dp, IdCardMetallicGold, RoundedCornerShape(10.dp))
+                        .border(1.3.dp, IdCardMetallicGold, RoundedCornerShape(10.dp))
                         .padding(2.dp)
-                        .border(0.6.dp, IdCardMetallicGoldBright.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                        .border(0.7.dp, IdCardMetallicGoldBright.copy(alpha = 0.70f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag("digital_id_back_motto_banner"),
                     contentAlignment = Alignment.Center
@@ -739,8 +725,8 @@ internal fun LuxuryDigitalIdBackCard(
                         Text(
                             text = "वसुधैव कुटुम्बकम्",
                             fontFamily = TiroDevanagariSanskritFamily,
-                            fontSize = 13.5.sp,
-                            lineHeight = 16.sp,
+                            fontSize = 14.5.sp,
+                            lineHeight = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFF8E09B),
                             textAlign = TextAlign.Center,
@@ -750,8 +736,8 @@ internal fun LuxuryDigitalIdBackCard(
                         Text(
                             text = "સમગ્ર વિશ્વ એક પરિવાર છે.",
                             fontFamily = NotoSansGujaratiFamily,
-                            fontSize = 8.6.sp,
-                            lineHeight = 11.sp,
+                            fontSize = 9.sp,
+                            lineHeight = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFFFFDF8),
                             textAlign = TextAlign.Center,
