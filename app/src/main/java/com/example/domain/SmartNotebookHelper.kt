@@ -73,13 +73,14 @@ object SmartNotebookHelper {
 
     fun buildGroundedSourceContext(
         sources: List<NotebookSource>,
-        maxTotalChars: Int = 24_000
+        maxTotalChars: Int = 25_000
     ): String {
         val active = sources.filter { it.selected && it.contentText.isNotBlank() }
-        if (active.isEmpty()) return ""
-        val perSourceCap = (maxTotalChars / active.size.coerceAtLeast(1)).coerceIn(1_500, 10_000)
+        if (active.isEmpty() || maxTotalChars <= 0) return ""
+        val perSourceCap = (maxTotalChars / active.size.coerceAtLeast(1)).coerceIn(1_500, 12_000)
         return buildString {
             active.forEachIndexed { idx, src ->
+                if (length >= maxTotalChars) return@forEachIndexed
                 appendLine("=== [સ્ત્રોત ${idx + 1}: ${src.title}] (${src.type.enLabel}) ===")
                 if (src.uriOrUrl.isNotBlank()) {
                     appendLine("URL/Ref: ${src.uriOrUrl}")
@@ -87,7 +88,7 @@ object SmartNotebookHelper {
                 appendLine(src.contentText.trim().take(perSourceCap))
                 appendLine()
             }
-        }.trim()
+        }.trim().take(maxTotalChars)
     }
 
     fun extractCitedSourceTitles(replyText: String, sources: List<NotebookSource>): List<String> {
@@ -113,18 +114,56 @@ object SmartNotebookHelper {
     }
 
     fun stripJsonCodeFence(raw: String): String {
-        val trimmed = raw.trim()
-        val startBrace = trimmed.indexOf('{')
-        val endBrace = trimmed.lastIndexOf('}')
-        if (startBrace >= 0 && endBrace > startBrace) {
-            return trimmed.substring(startBrace, endBrace + 1)
-        }
-        return trimmed
-            .removePrefix("```json")
-            .removePrefix("```JSON")
-            .removePrefix("```")
-            .removeSuffix("```")
+        val unfenced = raw
+            .replace(Regex("```json", RegexOption.IGNORE_CASE), "")
+            .replace("```", "")
             .trim()
+        val match = Regex("""\{[\s\S]*\}|\[[\s\S]*\]""").find(unfenced)
+        return match?.value?.trim() ?: unfenced
+    }
+
+    fun extractJsonSafely(raw: String): String = stripJsonCodeFence(raw)
+
+    fun normalizeStudioJson(
+        toolType: StudioToolType,
+        rawResponse: String,
+        notebookTitle: String
+    ): String {
+        val extracted = extractJsonSafely(rawResponse)
+        if (extracted.startsWith("{")) {
+            return JSONObject(extracted).toString()
+        }
+        if (extracted.startsWith("[")) {
+            val arr = JSONArray(extracted)
+            val wrapperKey = when (toolType) {
+                StudioToolType.AUDIO -> "turns"
+                StudioToolType.VIDEO -> "scenes"
+                StudioToolType.MIND_MAP -> "branches"
+                StudioToolType.SLIDE_DECK -> "slides"
+                StudioToolType.FLASHCARDS -> "cards"
+                StudioToolType.QUIZ -> "questions"
+                StudioToolType.INFOGRAPHIC -> "stats"
+                StudioToolType.REPORTS -> {
+                    val joined = (0 until arr.length()).joinToString("\n\n") { idx -> arr.optString(idx) }
+                    return JSONObject()
+                        .put("title", "${toolType.guTitle} — $notebookTitle")
+                        .put("reportMarkdown", joined.ifBlank { rawResponse.trim() })
+                        .toString()
+                }
+                StudioToolType.COMICS -> "panels"
+            }
+            return JSONObject()
+                .put("title", "${toolType.guTitle} — $notebookTitle")
+                .put(wrapperKey, arr)
+                .toString()
+        }
+        if (toolType == StudioToolType.REPORTS && rawResponse.isNotBlank()) {
+            return JSONObject()
+                .put("title", "${toolType.guTitle} — $notebookTitle")
+                .put("reportMarkdown", rawResponse.trim())
+                .toString()
+        }
+        return JSONObject(extracted).toString()
     }
 
     fun isYouTubeUrl(url: String): Boolean {

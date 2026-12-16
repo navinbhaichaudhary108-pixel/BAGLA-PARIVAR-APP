@@ -486,27 +486,33 @@ class SmartNotebookViewModel(
 
     private fun formatAiError(e: Exception, isGu: Boolean): String = when {
         e is GeminiMissingKeyException -> if (isGu) {
-            "Gemini API Key સેટ નથી. કૃપા કરીને 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
+            "API Key ખૂટે છે — 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
         } else {
-            "Gemini API Key is not configured. Add it in Settings & APK."
+            "API Key is missing — add Gemini API Key in Settings & APK."
         }
-        GeminiDirectClient.isAuthFailure(e) -> if (isGu) {
-            "Gemini API Key અમાન્ય છે. 'સેટિંગ્સ & APK' માં તમારી API Key તપાસો."
-        } else {
-            "Gemini API Key is invalid or unauthorized. Please check Settings & APK."
+        GeminiDirectClient.isAuthFailure(e) -> {
+            val code = (e as? GeminiApiException)?.httpCode ?: 401
+            val reason = e.message.orEmpty().take(100)
+            if (isGu) "API Key અમાન્ય છે (HTTP $code): $reason" else "Invalid API Key (HTTP $code): $reason"
         }
-        GeminiDirectClient.isModelUnsupportedOrDeprecated(e) -> if (isGu) {
-            "AI મોડલ અત્યારે ઉપલબ્ધ નથી — કૃપા કરીને થોડી ક્ષણો પછી ફરી પ્રયાસ કરો."
-        } else {
-            "The AI model is temporarily unavailable — please try again shortly."
+        GeminiDirectClient.isNetworkException(e) -> {
+            val reason = e.message?.take(100).orEmpty().ifBlank { e.javaClass.simpleName }
+            if (isGu) "ઈન્ટરનેટ કનેક્શન તપાસો ($reason)" else "Check internet connection ($reason)"
         }
         e is GeminiApiException && e.httpCode == 429 -> if (isGu) {
-            "ઘણી બધી વિનંતીઓ આવી છે. કૃપા કરીને 15-20 સેકન્ડ પછી ફરી પ્રયાસ કરો."
+            "ક્વોટા / રેટ લિમિટ (HTTP 429): ${e.message.take(110)}"
         } else {
-            "Rate limit reached. Please try again in 15–20 seconds."
+            "Quota / rate limit reached (HTTP 429): ${e.message.take(110)}"
         }
-        else -> e.localizedMessage?.take(180)
-            ?: if (isGu) "AI પ્રક્રિયામાં મુશ્કેલી આવી. ફરી પ્રયાસ કરો." else "AI processing failed. Please try again."
+        e is GeminiApiException -> if (isGu) {
+            "AI ત્રુટિ (HTTP ${e.httpCode}): ${e.message.take(140)}"
+        } else {
+            "AI error (HTTP ${e.httpCode}): ${e.message.take(140)}"
+        }
+        else -> {
+            val detail = e.localizedMessage?.take(140).orEmpty().ifBlank { e.javaClass.simpleName }
+            if (isGu) "AI ત્રુટિ (${e.javaClass.simpleName}): $detail" else "AI error (${e.javaClass.simpleName}): $detail"
+        }
     }
 
     companion object {

@@ -1203,9 +1203,9 @@ class BaglaDomainUnitTest {
 
     @Test
     fun aiAgentService_modelChainAndInstantOfflineFallbackWorkWithoutApi() {
-        assertEquals("gemini-2.5-flash", com.example.ai.AiAgentService.PRIMARY_MODEL)
+        assertEquals("gemini-3-flash-preview", com.example.ai.AiAgentService.PRIMARY_MODEL)
         assertEquals(
-            listOf("gemini-2.5-flash", "gemini-2.5-pro"),
+            listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash"),
             com.example.ai.AiAgentService.MODEL_FALLBACK_CHAIN
         )
 
@@ -1217,6 +1217,7 @@ class BaglaDomainUnitTest {
         )
         assertTrue(service.isModelUnsupportedOrDeprecated(deprecatedErr))
         assertTrue(com.example.ai.GeminiDirectClient.isModelUnsupportedOrDeprecated(deprecatedErr))
+        assertTrue(com.example.ai.GeminiDirectClient.shouldCascadeToNextModel(deprecatedErr))
         assertTrue(com.example.ai.GeminiDirectClient.shouldFallbackToPro(deprecatedErr))
         assertFalse(service.isAuthFailure(deprecatedErr))
 
@@ -1313,9 +1314,10 @@ class BaglaDomainUnitTest {
 
     @Test
     fun navinAiImagePipeline_modelsPromptTranslationAndDiagnosticsAreAccurate() {
-        assertEquals("gemini-2.5-flash", com.example.ai.GeminiDirectClient.PRIMARY_MODEL)
-        assertEquals("gemini-2.5-pro", com.example.ai.GeminiDirectClient.FALLBACK_MODEL)
-        assertEquals("gemini-2.5-flash", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
+        assertEquals("gemini-3-flash-preview", com.example.ai.GeminiDirectClient.PRIMARY_MODEL)
+        assertEquals("gemini-2.5-flash", com.example.ai.GeminiDirectClient.SECONDARY_FALLBACK_MODEL)
+        assertEquals("gemini-2.0-flash", com.example.ai.GeminiDirectClient.FALLBACK_MODEL)
+        assertEquals("gemini-3-flash-preview", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
         assertEquals(
             listOf(
                 "gemini-2.5-flash-image",
@@ -2598,10 +2600,24 @@ class BaglaDomainUnitTest {
         )
         assertEquals(listOf("ગુજરાત વનરક્ષક માર્ગદર્શિકા"), citations)
 
-        // 3. YouTube detection & JSON fence stripping
+        // 2b. Grounded context strictly caps combined source output to 25,000 chars
+        val hugeSources = (1..5).map { idx ->
+            com.example.data.NotebookSource(
+                id = "huge_$idx",
+                title = "મોટો દસ્તાવેજ $idx",
+                type = com.example.data.NotebookSourceType.PDF,
+                contentText = "અ".repeat(12_000),
+                selected = true
+            )
+        }
+        val cappedCtx = com.example.domain.SmartNotebookHelper.buildGroundedSourceContext(hugeSources)
+        assertTrue(cappedCtx.length <= 25_000)
+
+        // 3. YouTube detection & safe regex JSON extraction (objects + arrays inside prose/fences)
         assertTrue(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://youtu.be/abc123"))
         assertFalse(com.example.domain.SmartNotebookHelper.isYouTubeUrl("https://gujarat.gov.in/forest"))
-        assertEquals("""{"a":1}""", com.example.domain.SmartNotebookHelper.stripJsonCodeFence("```json\n{\"a\":1}\n```"))
+        assertEquals("""{"a":1}""", com.example.domain.SmartNotebookHelper.stripJsonCodeFence("Here is the JSON:\n```json\n{\"a\":1}\n```\nHope this helps!"))
+        assertEquals("""[{"q":"1"}]""", com.example.domain.SmartNotebookHelper.extractJsonSafely("Output:\n```json\n[{\"q\":\"1\"}]\n```"))
 
         // 4. Share text includes notebook title and sources
         val share = com.example.domain.SmartNotebookHelper.buildNotebookShareText(nb1, isGu = true)
@@ -2610,24 +2626,45 @@ class BaglaDomainUnitTest {
     }
 
     @Test
-    fun geminiDirectClient_callGeminiWithFallbackRetriesProOn404AndTransientErrors() {
+    fun geminiDirectClient_callGeminiWithFallbackCascadesThreeModelsAndFailsFastOnAuth() {
         val client = com.example.ai.GeminiDirectClient()
         val attemptedModels = mutableListOf<String>()
 
-        // 1. 404 on gemini-2.5-flash automatically retries once with gemini-2.5-pro
-        val res404 = kotlinx.coroutines.runBlocking {
+        // 1. 404/unavailable cascades across gemini-3-flash-preview -> gemini-2.5-flash -> gemini-2.0-flash
+        val resCascade = kotlinx.coroutines.runBlocking {
             client.callGeminiWithFallback { model ->
                 attemptedModels.add(model)
-                if (model == "gemini-2.5-flash") {
-                    throw com.example.ai.GeminiApiException(404, "NOT_FOUND", "Model not found")
+                when (model) {
+                    "gemini-3-flash-preview" ->
+                        throw com.example.ai.GeminiApiException(404, "NOT_FOUND", "Model not found")
+                    "gemini-2.5-flash" ->
+                        throw com.example.ai.GeminiApiException(503, "UNAVAILABLE", "Temporarily overloaded")
+                    else -> "ok-from-$model"
                 }
-                "ok-from-$model"
             }
         }
-        assertEquals("ok-from-gemini-2.5-pro", res404)
-        assertEquals(listOf("gemini-2.5-flash", "gemini-2.5-pro"), attemptedModels)
+        assertEquals("ok-from-gemini-2.0-flash", resCascade)
+        assertEquals(
+            listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash"),
+            attemptedModels
+        )
 
-        // 2. 401 unauthorized fails fast without unnecessary fallback retry
+        // 2. When all 3 cascade models fail, exception preserves full per-model diagnostic chain
+        var combinedDiagnostic = ""
+        try {
+            kotlinx.coroutines.runBlocking {
+                client.callGeminiWithFallback { model ->
+                    throw com.example.ai.GeminiApiException(404, "NOT_FOUND", "No access for $model")
+                }
+            }
+        } catch (e: com.example.ai.GeminiApiException) {
+            combinedDiagnostic = e.message
+        }
+        assertTrue(combinedDiagnostic.contains("gemini-3-flash-preview(HTTP 404)"))
+        assertTrue(combinedDiagnostic.contains("gemini-2.5-flash(HTTP 404)"))
+        assertTrue(combinedDiagnostic.contains("gemini-2.0-flash(HTTP 404)"))
+
+        // 3. 401 unauthorized fails fast without unnecessary fallback retries
         val authAttempts = mutableListOf<String>()
         var authThrown = false
         try {
@@ -2641,7 +2678,7 @@ class BaglaDomainUnitTest {
             authThrown = true
         }
         assertTrue(authThrown)
-        assertEquals(listOf("gemini-2.5-flash"), authAttempts)
+        assertEquals(listOf("gemini-3-flash-preview"), authAttempts)
     }
 }
 

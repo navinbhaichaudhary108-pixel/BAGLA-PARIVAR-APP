@@ -89,5 +89,23 @@ class SmartNotebookRobolectricTest {
         assertEquals("nb_persist_1", loaded.first().id)
         assertEquals("ફોરેસ્ટ ગાર્ડ નોટ્સ", loaded.first().title)
         assertTrue(loaded.first().isDownloaded)
+
+        // Verify normalizeStudioJson handles bare arrays, prose wrappers, and raw markdown reports
+        val bareQuizJson = SmartNotebookHelper.normalizeStudioJson(
+            toolType = com.example.data.StudioToolType.QUIZ,
+            rawResponse = "Sure! Here is your quiz:\n```json\n[{\"question\":\"સિંહ ક્યાં મળે?\",\"options\":[\"ગીર\",\"કચ્છ\"],\"correctIndex\":0,\"explanation\":\"ગીરમાં\"}]\n```",
+            notebookTitle = "ગીર નોટ્સ"
+        )
+        val parsedBareQuiz = SmartNotebookHelper.parseQuizPayload(bareQuizJson)
+        assertEquals(1, parsedBareQuiz.questions.size)
+        assertEquals("સિંહ ક્યાં મળે?", parsedBareQuiz.questions.first().question)
+
+        val rawReportJson = SmartNotebookHelper.normalizeStudioJson(
+            toolType = com.example.data.StudioToolType.REPORTS,
+            rawResponse = "## મુખ્ય સારાંશ\n- ગીર એશિયાઈ સિંહોનું ઘર છે.",
+            notebookTitle = "ગીર નોટ્સ"
+        )
+        val parsedRawReport = SmartNotebookHelper.parseReportPayload(rawReportJson)
+        assertTrue(parsedRawReport.reportMarkdown.contains("મુખ્ય સારાંશ"))
     }
 }

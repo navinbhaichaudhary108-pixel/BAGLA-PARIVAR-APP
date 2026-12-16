@@ -29,10 +29,10 @@ data class ExtractedWebContent(
 
 /**
  * Gemini-powered AI engine for "📓 બગલા સ્માર્ટ નોટબુક":
- * - Grounded Q&A with inline source citations (`gemini-2.5-flash` primary + failover)
+ * - Grounded Q&A with inline source citations (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`)
  * - Photo OCR & PDF content extraction via Gemini multimodal attachments
  * - Website & YouTube link metadata/text extraction + AI summarization
- * - All 9 Studio Generators returning strictly structured JSON
+ * - All 9 Studio Generators using `callGeminiStudio` + regex JSON extraction
  */
 class SmartNotebookAiEngine(
     private val ecosystemStore: LocalEcosystemStore,
@@ -92,17 +92,16 @@ class SmartNotebookAiEngine(
             }
             """.trimIndent()
         }
-        val raw = runWithModelFailover(timeoutPerAttemptMs = 45_000L) { model, key ->
-            geminiClient.generateContent(
-                apiKey = key,
-                modelName = model,
-                systemInstruction = sys,
-                prompt = prompt,
-                attachments = listOf(attachment)
-            )
-        }
+        val raw = geminiClient.callGeminiStudio(
+            apiKey = requireApiKey(),
+            prompt = prompt,
+            systemInstruction = sys,
+            expectsJson = true,
+            attachments = listOf(attachment),
+            timeoutPerAttemptMs = 45_000L
+        )
         return runCatching {
-            val o = JSONObject(SmartNotebookHelper.stripJsonCodeFence(raw))
+            val o = JSONObject(SmartNotebookHelper.extractJsonSafely(raw))
             val text = o.optString("extractedText").trim().ifBlank { raw.trim() }
             val sum = o.optString("summary").trim()
             text to sum
@@ -179,14 +178,13 @@ class SmartNotebookAiEngine(
             Content:
             ${source.contentText.take(8_000)}
         """.trimIndent()
-        return runWithModelFailover { model, key ->
-            geminiClient.generateContent(
-                apiKey = key,
-                modelName = model,
-                systemInstruction = "You are a concise study assistant.",
-                prompt = prompt
-            )
-        }
+        return geminiClient.callGeminiStudio(
+            apiKey = requireApiKey(),
+            prompt = prompt,
+            systemInstruction = "You are a concise study assistant.",
+            expectsJson = false,
+            timeoutPerAttemptMs = 45_000L
+        )
     }
 
     suspend fun generateNotebookOverview(
@@ -195,7 +193,7 @@ class SmartNotebookAiEngine(
         language: AppLanguage
     ): NotebookSummaryAndQuestions {
         val isGu = language == AppLanguage.GUJARATI
-        val context = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 16_000)
+        val context = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 25_000)
         if (context.isBlank()) {
             return NotebookSummaryAndQuestions("", emptyList())
         }
@@ -214,16 +212,15 @@ class SmartNotebookAiEngine(
             SOURCES:
             $context
         """.trimIndent()
-        val raw = runWithModelFailover { model, key ->
-            geminiClient.generateContent(
-                apiKey = key,
-                modelName = model,
-                systemInstruction = "Return strictly valid JSON only.",
-                prompt = prompt
-            )
-        }
+        val raw = geminiClient.callGeminiStudio(
+            apiKey = requireApiKey(),
+            prompt = prompt,
+            systemInstruction = "Return strictly valid raw JSON only.",
+            expectsJson = true,
+            timeoutPerAttemptMs = 45_000L
+        )
         return runCatching {
-            val o = JSONObject(SmartNotebookHelper.stripJsonCodeFence(raw))
+            val o = JSONObject(SmartNotebookHelper.extractJsonSafely(raw))
             val qArr = o.optJSONArray("suggestedQuestions")
             val qs = buildList {
                 if (qArr != null) {
@@ -251,7 +248,7 @@ class SmartNotebookAiEngine(
         onChunk: (String) -> Unit
     ): String {
         val isGu = language == AppLanguage.GUJARATI
-        val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources)
+        val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 25_000)
         val systemInstruction = """
             You are "બગલા સ્માર્ટ નોટબુક AI" (Google NotebookLM-style grounded study & document assistant).
             Notebook: $notebookTitle
@@ -288,7 +285,7 @@ class SmartNotebookAiEngine(
     ): Pair<String, String> {
         val isGu = language == AppLanguage.GUJARATI
         val langLabel = if (isGu) "Gujarati (with key English technical terms in parentheses)" else "English"
-        val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 20_000)
+        val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 25_000)
         if (sourceContext.isBlank()) {
             throw IllegalStateException(
                 if (isGu) "પહેલાં ઓછામાં ઓછો એક સ્ત્રોત (Source) ઉમેરો અને પસંદ કરો."
@@ -427,15 +424,18 @@ class SmartNotebookAiEngine(
             $sourceContext
         """.trimIndent()
 
-        val raw = runWithModelFailover(timeoutPerAttemptMs = 55_000L) { model, key ->
-            geminiClient.generateContent(
-                apiKey = key,
-                modelName = model,
-                systemInstruction = "You are Bagla Smart Notebook Studio AI. Return strictly valid raw JSON matching the exact schema without extra commentary.",
-                prompt = prompt
-            )
-        }
-        val cleanJson = SmartNotebookHelper.stripJsonCodeFence(raw)
+        val raw = geminiClient.callGeminiStudio(
+            apiKey = requireApiKey(),
+            prompt = prompt,
+            systemInstruction = "You are Bagla Smart Notebook Studio AI. Follow the JSON shape in the prompt strictly and do not add extra commentary.",
+            expectsJson = true,
+            timeoutPerAttemptMs = 55_000L
+        )
+        val cleanJson = SmartNotebookHelper.normalizeStudioJson(
+            toolType = toolType,
+            rawResponse = raw,
+            notebookTitle = notebookTitle
+        )
         val obj = JSONObject(cleanJson)
         val resolvedTitle = obj.optString("title")
             .ifBlank { obj.optString("deckTitle") }

@@ -287,9 +287,9 @@ class GeminiDirectClient(
 
     /**
      * Silently translates and enriches a Gujarati / Hindi / short user image prompt into a
-     * detailed, culturally respectful English visual prompt using `gemini-2.5-flash`
-     * (with automatic fallback to `gemini-2.5-pro`, and a built-in local Gujarati cultural
-     * dictionary if the key is missing or temporarily unavailable).
+     * detailed, culturally respectful English visual prompt using `gemini-3-flash-preview`
+     * (with automatic cascade to `gemini-2.5-flash` and `gemini-2.0-flash`, and a built-in
+     * local Gujarati cultural dictionary if the key is missing or temporarily unavailable).
      */
     suspend fun translateAndEnhanceImagePrompt(
         apiKey: String,
@@ -381,45 +381,115 @@ class GeminiDirectClient(
     }
 
     /**
-     * Centralized Gemini execution helper:
-     * Runs [block] using [PRIMARY_MODEL] (`gemini-2.5-flash`). If it returns HTTP 404
-     * (model not found / deprecated) or a transient failure (timeout / 429 / 5xx / IO),
-     * automatically retries once with [FALLBACK_MODEL] (`gemini-2.5-pro`) before surfacing any error.
+     * Centralized Gemini 3-model cascade helper (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`):
+     * Tries each model in sequence on 404 / model-unavailable / transient 429/5xx/network/timeout errors
+     * until one succeeds. Fails fast only on invalid API key (401/403).
+     * If all models fail, surfaces the exact HTTP status & diagnostic chain in [GeminiApiException].
      */
     suspend fun <T> callGeminiWithFallback(
         timeoutPerAttemptMs: Long = 45_000L,
         onAttemptStart: () -> Unit = {},
         block: suspend (modelName: String) -> T
     ): T {
-        return try {
-            onAttemptStart()
-            withTimeout(timeoutPerAttemptMs) {
-                block(PRIMARY_MODEL)
-            }
-        } catch (e: CancellationException) {
-            if (e is TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
+        val attemptErrors = mutableListOf<String>()
+        var lastError: Exception? = null
+        var lastHttpCode = 503
+        var lastStatus: String? = "UNAVAILABLE"
+
+        for (modelName in TEXT_MODEL_FALLBACK_CHAIN) {
+            try {
                 onAttemptStart()
-                withTimeout(timeoutPerAttemptMs) {
-                    block(FALLBACK_MODEL)
+                return withTimeout(timeoutPerAttemptMs) {
+                    block(modelName)
                 }
-            } else {
-                throw e
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    lastError = e
+                    lastHttpCode = 408
+                    lastStatus = "TIMEOUT"
+                    attemptErrors.add("$modelName(timeout)")
+                    continue
+                } else {
+                    throw e
+                }
+            } catch (e: Exception) {
+                if (isAuthFailure(e)) {
+                    throw e
+                }
+                lastError = e
+                if (e is GeminiApiException) {
+                    lastHttpCode = e.httpCode
+                    lastStatus = e.status
+                    attemptErrors.add("$modelName(HTTP ${e.httpCode})")
+                } else {
+                    attemptErrors.add("$modelName(${e.javaClass.simpleName})")
+                }
+                if (!shouldCascadeToNextModel(e)) {
+                    throw e
+                }
             }
-        } catch (e: Exception) {
-            if (!shouldFallbackToPro(e)) {
-                throw e
-            }
-            onAttemptStart()
-            withTimeout(timeoutPerAttemptMs) {
-                block(FALLBACK_MODEL)
-            }
+        }
+
+        val lastMsg = lastError?.message?.take(160).orEmpty().ifBlank { "Request failed" }
+        val diagnostic = if (attemptErrors.isNotEmpty()) {
+            "${attemptErrors.joinToString(" -> ")}: $lastMsg"
+        } else {
+            lastMsg
+        }
+        if (lastError != null && lastError !is GeminiApiException && isNetworkException(lastError)) {
+            throw IOException(diagnostic, lastError)
+        }
+        throw GeminiApiException(
+            httpCode = lastHttpCode,
+            status = lastStatus,
+            message = diagnostic
+        )
+    }
+
+    /**
+     * Centralized Studio / Notebook helper (`callGeminiStudio`) with automatic model cascade
+     * (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`).
+     * Avoids fragile `responseSchema` parameters and optionally extracts clean JSON via regex.
+     */
+    suspend fun callGeminiStudio(
+        apiKey: String,
+        prompt: String,
+        systemInstruction: String = "",
+        expectsJson: Boolean = false,
+        attachments: List<GeminiInlineAttachment> = emptyList(),
+        timeoutPerAttemptMs: Long = 55_000L
+    ): String {
+        val effectiveSystem = if (expectsJson) {
+            buildString {
+                if (systemInstruction.isNotBlank()) {
+                    appendLine(systemInstruction.trim())
+                }
+                append("IMPORTANT: Return ONLY valid, raw JSON with no extra conversational text.")
+            }.trim()
+        } else {
+            systemInstruction
+        }
+
+        val raw = callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
+            generateContent(
+                apiKey = apiKey,
+                modelName = modelName,
+                systemInstruction = effectiveSystem,
+                prompt = prompt,
+                attachments = attachments
+            )
+        }
+        return if (expectsJson) {
+            extractJsonWithRegex(raw)
+        } else {
+            raw
         }
     }
 
     /**
-     * Executes a pre-built Gemini REST JSON [payload] against [PRIMARY_MODEL] (`gemini-2.5-flash`)
-     * and automatically retries once against [FALLBACK_MODEL] (`gemini-2.5-pro`) on 404 or transient errors.
+     * Executes a pre-built Gemini REST JSON [payload] across the 3-model cascade
+     * (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`).
      */
     suspend fun callGeminiWithFallback(
         apiKey: String,
@@ -703,10 +773,10 @@ class GeminiDirectClient(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-2.5-flash"
-        const val SECONDARY_FALLBACK_MODEL = "gemini-2.5-pro"
-        const val FALLBACK_MODEL = "gemini-2.5-pro"
-        const val PROMPT_TRANSLATOR_MODEL = "gemini-2.5-flash"
+        const val PRIMARY_MODEL = "gemini-3-flash-preview"
+        const val SECONDARY_FALLBACK_MODEL = "gemini-2.5-flash"
+        const val FALLBACK_MODEL = "gemini-2.0-flash"
+        const val PROMPT_TRANSLATOR_MODEL = "gemini-3-flash-preview"
         const val NANO_BANANA_PRIMARY_MODEL = "gemini-2.5-flash-image"
         const val NANO_BANANA_FALLBACK_MODEL = "gemini-3.1-flash-image-preview"
         const val POLLINATIONS_MODEL_ID = "pollinations-free-ai"
@@ -717,8 +787,28 @@ class GeminiDirectClient(
 
         val TEXT_MODEL_FALLBACK_CHAIN = listOf(
             PRIMARY_MODEL,
+            SECONDARY_FALLBACK_MODEL,
             FALLBACK_MODEL
         ).distinct()
+
+        fun extractJsonWithRegex(raw: String): String {
+            val unfenced = raw
+                .replace(Regex("```json", RegexOption.IGNORE_CASE), "")
+                .replace("```", "")
+                .trim()
+            val match = Regex("""\{[\s\S]*\}|\[[\s\S]*\]""").find(unfenced)
+            return match?.value?.trim() ?: unfenced
+        }
+
+        fun isNetworkException(err: Throwable): Boolean {
+            if (err is IOException || err is TimeoutCancellationException) return true
+            val msg = err.message.orEmpty().lowercase(Locale.ROOT)
+            return "unable to resolve host" in msg ||
+                "failed to connect" in msg ||
+                "network" in msg ||
+                "socket" in msg ||
+                "timeout" in msg
+        }
 
         fun isAuthFailure(err: Throwable): Boolean {
             if (err !is GeminiApiException) return false
@@ -743,19 +833,20 @@ class GeminiDirectClient(
                 err.status.equals("NOT_FOUND", ignoreCase = true)
         }
 
-        fun shouldFallbackToPro(err: Throwable): Boolean {
+        fun shouldCascadeToNextModel(err: Throwable): Boolean {
             if (isAuthFailure(err)) return false
             if (isModelUnsupportedOrDeprecated(err)) return true
             if (err is GeminiApiException) {
-                return err.httpCode in setOf(404, 408, 429, 500, 502, 503, 504) ||
+                return err.httpCode in setOf(400, 404, 408, 429, 500, 502, 503, 504) ||
                     err.status.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
                     err.status.equals("UNAVAILABLE", ignoreCase = true)
             }
-            if (err is IOException || err is TimeoutCancellationException) return true
+            if (isNetworkException(err)) return true
             val msg = err.message.orEmpty().lowercase(Locale.ROOT)
-            return "429" in msg || "503" in msg || "404" in msg || "timeout" in msg ||
-                "unavailable" in msg || "overloaded" in msg
+            return "429" in msg || "503" in msg || "404" in msg || "unavailable" in msg || "overloaded" in msg
         }
+
+        fun shouldFallbackToPro(err: Throwable): Boolean = shouldCascadeToNextModel(err)
 
         val NANO_BANANA_MODELS = listOf(
             NANO_BANANA_PRIMARY_MODEL,

@@ -2999,7 +2999,7 @@ class AiAgentService(
 
     companion object {
         const val PRIMARY_MODEL = GeminiDirectClient.PRIMARY_MODEL
-        const val SECONDARY_FALLBACK_MODEL = GeminiDirectClient.FALLBACK_MODEL
+        const val SECONDARY_FALLBACK_MODEL = GeminiDirectClient.SECONDARY_FALLBACK_MODEL
         const val FALLBACK_MODEL = GeminiDirectClient.FALLBACK_MODEL
         const val LOCAL_OFFLINE_MODEL = "local-family-engine"
 
