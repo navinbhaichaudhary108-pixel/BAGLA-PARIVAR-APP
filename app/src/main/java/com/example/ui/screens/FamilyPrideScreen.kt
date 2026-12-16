@@ -1,11 +1,7 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,17 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
@@ -48,17 +39,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,9 +76,9 @@ import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
-import com.example.data.PRIDE_CATEGORIES
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyPrideCardExporter
+import com.example.domain.FamilyPrideMetadata
 import com.example.ui.components.toGujaratiDigits
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NavinAiGujaratiSerifFamily
@@ -103,6 +92,7 @@ import kotlinx.coroutines.withContext
 private val AntiqueGoldRing = Color(0xFFC5A059)
 private val KhadiIvoryTop = Color(0xFFF4EFE6)
 private val KhadiIvoryBottom = Color(0xFFEAE1D0)
+private val VipCardWarmBottom = Color(0xFFFAF6ED)
 private val WhatsAppGreen = Color(0xFF1B8A4B)
 
 private enum class PrideFilterChipOption(
@@ -116,7 +106,7 @@ private enum class PrideFilterChipOption(
     FOREST("forest", "🌳 ફોરેસ્ટ", "🌳 Forest"),
     DOCTOR("doctor", "🩺 ડૉક્ટર", "🩺 Doctor"),
     LAWYER_CA("lawyer_ca", "⚖️ વકીલ/CA", "⚖️ Lawyer/CA"),
-    OTHER("other", "🏆 અન્ય", "🏆 Others");
+    OTHER("other", "✨ અન્ય", "✨ Other");
 
     fun matchesCategory(rawCategory: String): Boolean {
         val lower = rawCategory.trim().lowercase()
@@ -125,8 +115,8 @@ private enum class PrideFilterChipOption(
             GOVERNMENT -> lower.contains("government") || lower.contains("સરકારી") || lower.contains("ias") || lower.contains("gpsc")
             POLICE -> lower.contains("police") || lower.contains("પોલીસ") || lower.contains("psi")
             FOREST -> lower.contains("forest") || lower.contains("ફોરેસ્ટ") || lower.contains("વન")
-            DOCTOR -> lower.contains("doctor") || lower.contains("ડૉક્ટર") || lower.contains("medical")
-            LAWYER_CA -> lower.contains("lawyer") || lower == "ca" || lower.contains("chartered") || lower.contains("વકીલ")
+            DOCTOR -> lower.contains("doctor") || lower.contains("ડૉક્ટર") || lower.contains("medical") || lower.contains("healthcare")
+            LAWYER_CA -> lower.contains("lawyer") || lower.contains("law") || lower == "ca" || lower.contains("chartered") || lower.contains("finance") || lower.contains("વકીલ")
             OTHER -> !GOVERNMENT.matchesCategory(rawCategory) &&
                 !POLICE.matchesCategory(rawCategory) &&
                 !FOREST.matchesCategory(rawCategory) &&
@@ -184,20 +174,8 @@ fun FamilyPrideScreen(
         }
     }
 
-    val hasOtherCategories = remember(prideRecords) {
-        prideRecords.any { PrideFilterChipOption.OTHER.matchesCategory(it.category) }
-    }
-
-    val visibleFilterOptions = remember(hasOtherCategories) {
-        buildList {
-            add(PrideFilterChipOption.ALL)
-            add(PrideFilterChipOption.GOVERNMENT)
-            add(PrideFilterChipOption.POLICE)
-            add(PrideFilterChipOption.FOREST)
-            add(PrideFilterChipOption.DOCTOR)
-            add(PrideFilterChipOption.LAWYER_CA)
-            if (hasOtherCategories) add(PrideFilterChipOption.OTHER)
-        }
+    val visibleFilterOptions = remember {
+        PrideFilterChipOption.entries
     }
 
     val filteredRecords = remember(prideRecords, selectedFilter, searchQuery) {
@@ -357,9 +335,7 @@ fun FamilyPrideScreen(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = { searchQuery = "" },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("family_pride_search_clear")
+                            modifier = Modifier.testTag("family_pride_search_clear")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -374,7 +350,7 @@ fun FamilyPrideScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // 3. Single-Row Horizontal Category Filter (36dp height, #1E4635 active / #FFFFFF inactive)
+            // 3. Single-Row Horizontal Category Filter (36dp visual height, #1E4635 active / #FFFFFF inactive)
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -394,6 +370,7 @@ fun FamilyPrideScreen(
                             if (selected) RoyalSageGreen else borderColor
                         ),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(36.dp)
                             .testTag("pride_cat_${option.id}")
                     ) {
@@ -527,7 +504,7 @@ fun FamilyPrideScreen(
                         border = BorderStroke(1.2.dp, accentSage),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
+                            .height(48.dp)
                             .testTag("family_pride_add_button")
                     ) {
                         Row(
@@ -644,8 +621,14 @@ private fun FamilyPrideMemberCard(
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val uiFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
-    val cardSurface = if (isDark) Color(0xFF1F2421) else Color.White
-    val borderColor = if (isDark) Color(0xFF33443B) else Color(0xFFE0E7E3)
+    val info = remember(record) { FamilyPrideMetadata.parse(record) }
+    val postingSummary = remember(info, isGu) { info.buildPostingSummaryLine(isGu) }
+
+    val cardTop = if (isDark) Color(0xFF222825) else Color.White
+    val cardBottom = if (isDark) Color(0xFF1A201D) else VipCardWarmBottom
+    val stripBg = if (isDark) Color(0xFF171D1A) else Color(0xFFFBF8F1)
+    val stripBorder = if (isDark) Color(0xFF33443B) else AntiqueGoldRing.copy(alpha = 0.35f)
+    val borderColor = if (isDark) Color(0xFF33443B) else Color(0xFFDCE3DF)
     val titleInk = if (isDark) Color(0xFFF8FAFC) else Color(0xFF1A2420)
     val mutedInk = if (isDark) Color(0xFFA7B5AD) else Color(0xFF55625B)
     val accentSage = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
@@ -656,18 +639,22 @@ private fun FamilyPrideMemberCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("pride_member_card_${record.id}"),
-        shape = RoundedCornerShape(16.dp),
-        color = cardSurface,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 1.dp
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.2.dp,
+            color = if (isDark) AntiqueGoldRing.copy(alpha = 0.55f) else AntiqueGoldRing.copy(alpha = 0.72f)
+        ),
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(cardTop, cardBottom)))
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: 54dp Gold-Ring Avatar + Name/Verified/Dept/Designation/Village + Admin-Only Edit/Delete
+            // Top Row: 58dp Gold-Ring Avatar + Bold 18sp Name + Verified + Dept & Degree Pill + Admin Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
@@ -675,14 +662,14 @@ private fun FamilyPrideMemberCard(
                 PrideMemberAvatar(
                     name = record.displayTitle(language),
                     photoUri = resolvedPhotoUri,
-                    sizeDp = 54
+                    sizeDp = 58
                 )
 
                 Spacer(Modifier.width(12.dp))
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -691,9 +678,9 @@ private fun FamilyPrideMemberCard(
                         Text(
                             text = record.displayTitle(language),
                             style = TextStyle(
-                                fontFamily = uiFont,
-                                fontSize = 17.sp,
-                                lineHeight = 22.sp,
+                                fontFamily = if (isGu) NavinAiGujaratiSerifFamily else uiFont,
+                                fontSize = 18.sp,
+                                lineHeight = 23.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = titleInk
                             ),
@@ -706,97 +693,163 @@ private fun FamilyPrideMemberCard(
                                 imageVector = Icons.Filled.Verified,
                                 contentDescription = if (isGu) "વેરિફાઇડ સભ્ય" else "Verified Member",
                                 tint = if (isDark) RoyalSageGreenDarkAccent else Color(0xFF1B8A4B),
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
 
-                    if (record.category.isNotBlank()) {
+                    val deptBadgeText = info.buildDepartmentBadgeText().trim()
+                    if (deptBadgeText.isNotBlank()) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = deptPillBg
+                            shape = RoundedCornerShape(9.dp),
+                            color = deptPillBg,
+                            border = BorderStroke(0.8.dp, accentSage.copy(alpha = 0.35f))
                         ) {
                             Text(
-                                text = "${FamilyPrideCardExporter.departmentEmojiFor(record.category)} ${record.category}",
+                                text = deptBadgeText,
                                 style = TextStyle(
                                     fontFamily = uiFont,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accentSage
                                 ),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
-
-                    if (record.subtitle.isNotBlank()) {
-                        Text(
-                            text = record.subtitle,
-                            style = TextStyle(
-                                fontFamily = uiFont,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = titleInk.copy(alpha = 0.88f)
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (record.location.isNotBlank()) {
-                        Text(
-                            text = "📍 ${record.location}",
-                            style = TextStyle(
-                                fontFamily = uiFont,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = mutedInk
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
 
-                // Admin-Only Edit & Delete Icons
+                // Admin-Only Edit & Delete Icons (48dp accessible touch target)
                 if (isAdmin) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = onEdit,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("pride_edit_${record.id}")
+                            modifier = Modifier.testTag("pride_edit_${record.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = if (isGu) "સુધારો" else "Edit",
                                 tint = accentSage,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
                             onClick = onDelete,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("pride_delete_${record.id}")
+                            modifier = Modifier.testTag("pride_delete_${record.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = if (isGu) "દૂર કરો" else "Delete",
                                 tint = Color(0xFFDC2626).copy(alpha = 0.85f),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Bottom Action Row: 3 Full-Width Equal Columns (38dp height): 📞 કોલ | 💬 WhatsApp | 🏅 ગૌરવ કાર્ડ
+            // 2-Column Strip: 🏡 મૂળ ગામ | 📍 ફરજનું સ્થળ
+            if (info.nativeVillage.isNotBlank() || info.postingLocation.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(11.dp),
+                    color = stripBg,
+                    border = BorderStroke(1.dp, stripBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (info.nativeVillage.isNotBlank()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "🏡 મૂળ ગામ" else "🏡 Native Village",
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = mutedInk
+                                    ),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = info.nativeVillage,
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = titleInk
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (info.nativeVillage.isNotBlank() && info.postingLocation.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(26.dp)
+                                    .background(stripBorder)
+                            )
+                        }
+                        if (info.postingLocation.isNotBlank()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isGu) "📍 ફરજનું સ્થળ" else "📍 Current Posting",
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = mutedInk
+                                    ),
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = info.postingLocation,
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = titleInk
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Subtle Sage-Tinted Summary Pill for Beat / Round / Range / Division or Workplace
+            if (postingSummary.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = deptPillBg.copy(alpha = 0.78f)
+                ) {
+                    Text(
+                        text = postingSummary,
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentSage
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            // Bottom Action Row: 3 Equal-Width Buttons (📞 કોલ | 💬 WhatsApp | 🏅 ગૌરવ કાર્ડ in solid #1E4635)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -806,14 +859,15 @@ private fun FamilyPrideMemberCard(
                     onClick = onCall,
                     enabled = hasPhone,
                     shape = RoundedCornerShape(10.dp),
-                    color = cardSurface,
+                    color = if (isDark) Color(0xFF1F2421) else Color.White,
                     border = BorderStroke(
                         1.dp,
                         if (hasPhone) accentSage else borderColor
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
                         .testTag("pride_call_${record.id}")
                 ) {
                     Box(
@@ -841,14 +895,15 @@ private fun FamilyPrideMemberCard(
                     onClick = onWhatsApp,
                     enabled = hasPhone,
                     shape = RoundedCornerShape(10.dp),
-                    color = cardSurface,
+                    color = if (isDark) Color(0xFF1F2421) else Color.White,
                     border = BorderStroke(
                         1.dp,
                         if (hasPhone) WhatsAppGreen else borderColor
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
                         .testTag("pride_wa_${record.id}")
                 ) {
                     Box(
@@ -879,7 +934,8 @@ private fun FamilyPrideMemberCard(
                     border = BorderStroke(1.dp, RoyalSageGreen),
                     modifier = Modifier
                         .weight(1.12f)
-                        .height(38.dp)
+                        .minimumInteractiveComponentSize()
+                        .height(40.dp)
                         .testTag("pride_card_btn_${record.id}")
                 ) {
                     Box(
@@ -968,6 +1024,8 @@ private fun DigitalPrideCardModal(
     val isGu = language == AppLanguage.GUJARATI
     val uiFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
     var busyAction by remember { mutableStateOf<String?>(null) }
+    val info = remember(record) { FamilyPrideMetadata.parse(record) }
+    val postingSummary = remember(info, isGu) { info.buildPostingSummaryLine(isGu) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1004,9 +1062,7 @@ private fun DigitalPrideCardModal(
                     )
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .testTag("pride_card_modal_close")
+                        modifier = Modifier.testTag("pride_card_modal_close")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -1033,7 +1089,7 @@ private fun DigitalPrideCardModal(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(13.dp))
                             .border(1.dp, AntiqueGoldRing.copy(alpha = 0.55f), RoundedCornerShape(13.dp))
-                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -1057,12 +1113,10 @@ private fun DigitalPrideCardModal(
                             )
                         }
 
-                        Spacer(Modifier.height(2.dp))
-
                         // Portrait with soft gold halo
                         Box(
                             modifier = Modifier
-                                .size(98.dp)
+                                .size(96.dp)
                                 .clip(CircleShape)
                                 .background(AntiqueGoldRing.copy(alpha = 0.20f)),
                             contentAlignment = Alignment.Center
@@ -1070,7 +1124,7 @@ private fun DigitalPrideCardModal(
                             PrideMemberAvatar(
                                 name = record.displayTitle(language),
                                 photoUri = resolvedPhotoUri,
-                                sizeDp = 86
+                                sizeDp = 84
                             )
                         }
 
@@ -1101,37 +1155,133 @@ private fun DigitalPrideCardModal(
                             }
                         }
 
-                        // Department Pill
-                        if (record.category.isNotBlank()) {
+                        // Clean Department & Degree/Designation Pill
+                        val badgeText = info.buildDepartmentBadgeText().trim()
+                        if (badgeText.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(99.dp),
                                 color = Color(0xFFE6EFEA),
                                 border = BorderStroke(1.dp, RoyalSageGreen.copy(alpha = 0.65f))
                             ) {
                                 Text(
-                                    text = "${FamilyPrideCardExporter.departmentEmojiFor(record.category)} ${record.category}",
+                                    text = badgeText,
                                     style = TextStyle(
                                         fontFamily = uiFont,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = RoyalSageGreen
                                     ),
-                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
                             }
                         }
 
-                        // Designation
-                        if (record.subtitle.isNotBlank()) {
+                        // Two-Column Native Village & Current Posting Strip
+                        if (info.nativeVillage.isNotBlank() || info.postingLocation.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(11.dp),
+                                color = Color(0xFFFAF6ED),
+                                border = BorderStroke(1.dp, AntiqueGoldRing.copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (info.nativeVillage.isNotBlank()) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = if (isGu) "🏡 મૂળ ગામ" else "🏡 Native Village",
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 10.5.sp,
+                                                    color = Color(0xFF4D5D56)
+                                                ),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = info.nativeVillage,
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF1A2420)
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (info.postingLocation.isNotBlank()) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = if (isGu) "📍 ફરજનું સ્થળ" else "📍 Current Posting",
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 10.5.sp,
+                                                    color = Color(0xFF4D5D56)
+                                                ),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = info.postingLocation,
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF1A2420)
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Structured Beat/Round/Range/Division or Workplace Summary
+                        if (postingSummary.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFE6EFEA)
+                            ) {
+                                Text(
+                                    text = postingSummary,
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = RoyalSageGreen
+                                    ),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        if (info.achievementNote.isNotBlank()) {
                             Text(
-                                text = record.subtitle,
+                                text = info.achievementNote,
                                 style = TextStyle(
                                     fontFamily = uiFont,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF1A2420)
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF4D5D56)
                                 ),
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
@@ -1139,23 +1289,6 @@ private fun DigitalPrideCardModal(
                             )
                         }
 
-                        // Village
-                        if (record.location.isNotBlank()) {
-                            Text(
-                                text = "📍 ${record.location}",
-                                style = TextStyle(
-                                    fontFamily = uiFont,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFF4D5D56)
-                                ),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Spacer(Modifier.height(2.dp))
                         HorizontalDivider(
                             thickness = 1.dp,
                             color = AntiqueGoldRing.copy(alpha = 0.45f),
@@ -1211,7 +1344,7 @@ private fun DigitalPrideCardModal(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1.15f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("pride_card_download_png_btn")
                     ) {
                         if (busyAction == "download") {
@@ -1272,7 +1405,7 @@ private fun DigitalPrideCardModal(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(0.95f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("pride_card_whatsapp_share_btn")
                     ) {
                         if (busyAction == "whatsapp") {
@@ -1304,167 +1437,4 @@ private fun DigitalPrideCardModal(
             }
         }
     }
-}
-
-@Composable
-private fun AddOrEditPrideMemberDialog(
-    initial: CommunityRecord?,
-    isGu: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (CommunityRecord) -> Unit
-) {
-    val context = LocalContext.current
-    var guTitle by remember(initial?.id) { mutableStateOf(initial?.gujaratiTitle.orEmpty()) }
-    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
-    var category by remember(initial?.id) {
-        mutableStateOf(initial?.category?.ifBlank { PRIDE_CATEGORIES.first() } ?: PRIDE_CATEGORIES.first())
-    }
-    var subtitle by remember(initial?.id) { mutableStateOf(initial?.subtitle.orEmpty()) }
-    var location by remember(initial?.id) { mutableStateOf(initial?.location.orEmpty()) }
-    var contact by remember(initial?.id) {
-        mutableStateOf(initial?.publicContact?.ifBlank { initial.whatsappNumber }.orEmpty())
-    }
-    var details by remember(initial?.id) { mutableStateOf(initial?.details.orEmpty()) }
-    var photoUri by remember(initial?.id) { mutableStateOf(initial?.photoUri.orEmpty()) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            photoUri = uri.toString()
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (initial != null) {
-                    if (isGu) "રત્ન વિગત સુધારો" else "Edit Family Pride Member"
-                } else {
-                    if (isGu) "નવું રત્ન ઉમેરો" else "Add Family Pride Member"
-                },
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = guTitle,
-                    onValueChange = { guTitle = it },
-                    label = { Text(if (isGu) "ગુજરાતી નામ *" else "Gujarati Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(if (isGu) "English નામ" else "English Name *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(PRIDE_CATEGORIES) { c ->
-                        FilterChip(
-                            selected = category.equals(c, ignoreCase = true),
-                            onClick = { category = c },
-                            label = { Text("${FamilyPrideCardExporter.departmentEmojiFor(c)} $c") }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = subtitle,
-                    onValueChange = { subtitle = it },
-                    label = { Text(if (isGu) "હોદ્દો / પદવી *" else "Designation *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    label = { Text(if (isGu) "ગામ / શહેર" else "Village / City") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = contact,
-                    onValueChange = { contact = it },
-                    label = { Text(if (isGu) "પબ્લિક કોલ / WhatsApp નંબર" else "Public Phone / WhatsApp") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = details,
-                    onValueChange = { details = it },
-                    label = { Text(if (isGu) "સિદ્ધિ / વિગત (વૈકલ્પિક)" else "Achievement Note (Optional)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = {
-                        picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (photoUri.isBlank()) {
-                            if (isGu) "ફોટો પસંદ કરો" else "Pick Portrait Photo"
-                        } else {
-                            if (isGu) "ફોટો પસંદ થયો ✓" else "Photo Selected ✓"
-                        }
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val cleanEn = title.trim().ifBlank { guTitle.trim() }
-                    val cleanGu = guTitle.trim().ifBlank { cleanEn }
-                    if (cleanEn.isNotBlank()) {
-                        val updated = (initial ?: CommunityRecord(moduleType = "PRIDE_VIP")).copy(
-                            moduleType = "PRIDE_VIP",
-                            category = category,
-                            title = cleanEn,
-                            gujaratiTitle = cleanGu,
-                            subtitle = subtitle.trim(),
-                            location = location.trim(),
-                            eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() }
-                                ?: ContactAndExportHelpers.todayIsoDate(),
-                            publicContact = contact.trim(),
-                            whatsappNumber = contact.trim(),
-                            details = details.trim(),
-                            photoUri = photoUri,
-                            status = "ACTIVE",
-                            verified = true,
-                            consentGiven = true
-                        )
-                        onSave(updated)
-                    }
-                },
-                enabled = title.isNotBlank() || guTitle.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalSageGreen,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(if (isGu) "સેવ કરો" else "Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
-            }
-        }
-    )
 }

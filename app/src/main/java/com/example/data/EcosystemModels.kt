@@ -192,10 +192,22 @@ val BUSINESS_CATEGORIES = listOf(
 val DEFAULT_SELECTABLE_BUSINESS_CATEGORIES =
     BUSINESS_CATEGORIES.filter { it != CUSTOM_BUSINESS_CATEGORY_OPTION }
 
+const val PRIDE_DEPT_GOVT = "Government Department"
+const val PRIDE_DEPT_POLICE = "Police Department"
+const val PRIDE_DEPT_FOREST = "Forest Department"
+const val PRIDE_DEPT_MEDICAL = "Medical & Healthcare"
+const val PRIDE_DEPT_LAW_CA = "Law, CA & Finance"
+const val PRIDE_DEPT_ENG_IT = "Engineering & IT"
+const val PRIDE_DEPT_OTHER = "અન્ય (Other)"
+
 val PRIDE_CATEGORIES = listOf(
-    "Government Officers", "Police Officers", "Forest Department Officers",
-    "Doctors", "Engineers", "Teachers", "Lawyers", "CA",
-    "Entrepreneurs", "Social Workers", "Sports Achievers", "Academic Achievers"
+    PRIDE_DEPT_GOVT,
+    PRIDE_DEPT_POLICE,
+    PRIDE_DEPT_FOREST,
+    PRIDE_DEPT_MEDICAL,
+    PRIDE_DEPT_LAW_CA,
+    PRIDE_DEPT_ENG_IT,
+    PRIDE_DEPT_OTHER
 )
 
 val JOB_CATEGORIES = listOf(

@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -14,7 +13,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -28,7 +26,6 @@ import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URL
 
 /**
  * Generates and exports a refined Khadi Ivory (#F4EFE6 -> #EAE1D0) & Antique-Gold (#C5A059)
@@ -81,7 +78,6 @@ object FamilyPrideCardExporter {
                 }
             }
             if (!savedToGallery) {
-                // Fallback to system share sheet so user can save on older Android versions
                 launchShareIntent(context, cacheFile, record, language, preferWhatsApp = false)
             }
             if (savedToGallery) {
@@ -142,6 +138,7 @@ object FamilyPrideCardExporter {
         preferWhatsApp: Boolean
     ) {
         val isGu = language == AppLanguage.GUJARATI
+        val info = FamilyPrideMetadata.parse(record)
         val contentUri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -150,9 +147,17 @@ object FamilyPrideCardExporter {
         val caption = buildString {
             appendLine(if (isGu) "🏆 બગલા પરિવારનું ગૌરવ • Family Pride" else "🏆 Bagla Parivar • Family Pride")
             appendLine("✨ ${record.displayTitle(language)}")
-            if (record.subtitle.isNotBlank()) appendLine("🎖️ ${record.subtitle}")
-            if (record.category.isNotBlank()) appendLine("🏛️ ${record.category}")
-            if (record.location.isNotBlank()) appendLine("📍 ${record.location}")
+            if (info.displayDepartment.isNotBlank() || info.degreeOrDesignation.isNotBlank()) {
+                appendLine(info.buildDepartmentBadgeText())
+            }
+            if (info.nativeVillage.isNotBlank()) {
+                appendLine("${if (isGu) "🏡 મૂળ ગામ" else "🏡 Native"}: ${info.nativeVillage}")
+            }
+            if (info.postingLocation.isNotBlank()) {
+                appendLine("${if (isGu) "📍 ફરજનું સ્થળ" else "📍 Posting"}: ${info.postingLocation}")
+            }
+            val summary = info.buildPostingSummaryLine(isGu)
+            if (summary.isNotBlank()) appendLine("🏛️ $summary")
         }.trim()
 
         if (preferWhatsApp) {
@@ -195,8 +200,9 @@ object FamilyPrideCardExporter {
         language: AppLanguage
     ): Bitmap {
         val isGu = language == AppLanguage.GUJARATI
+        val info = FamilyPrideMetadata.parse(record)
         val width = 1080
-        val height = 1280
+        val height = 1360
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -213,6 +219,7 @@ object FamilyPrideCardExporter {
         val darkInk = Color.parseColor("#1A2420")
         val mutedInk = Color.parseColor("#4D5D56")
         val sageTint = Color.parseColor("#E6EFEA")
+        val boxSurface = Color.parseColor("#FAF6ED")
 
         // 1. Khadi Ivory Gradient Background (#F4EFE6 -> #EAE1D0)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -250,19 +257,14 @@ object FamilyPrideCardExporter {
         canvas.drawRoundRect(RectF(36f, 36f, width - 36f, height - 36f), 36f, 36f, outerBorder)
         canvas.drawRoundRect(RectF(52f, 52f, width - 52f, height - 52f), 28f, 28f, innerBorder)
 
-        // Subtle corner diamond accents
         drawCornerAccent(canvas, 84f, 84f, antiqueGold)
         drawCornerAccent(canvas, width - 84f, 84f, antiqueGold)
         drawCornerAccent(canvas, 84f, height - 84f, antiqueGold)
         drawCornerAccent(canvas, width - 84f, height - 84f, antiqueGold)
 
         // 3. Top Royal Sage-Green Header Crest Pill
-        val headerPillRect = RectF(160f, 96f, width - 160f, 176f)
-        val headerPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = sageGreen
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(headerPillRect, 40f, 40f, headerPillPaint)
+        val headerPillRect = RectF(160f, 92f, width - 160f, 172f)
+        canvas.drawRoundRect(headerPillRect, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageGreen })
         canvas.drawRoundRect(headerPillRect, 40f, 40f, innerBorder)
 
         val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -271,19 +273,19 @@ object FamilyPrideCardExporter {
             typeface = Typeface.create(sansTypeface, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        val headerLabel = "બગલા પરિવારનું ગૌરવ • Family Pride"
-        canvas.drawText(headerLabel, width / 2f, headerPillRect.centerY() + 11f, headerTextPaint)
+        canvas.drawText("બગલા પરિવારનું ગૌરવ • Family Pride", width / 2f, headerPillRect.centerY() + 11f, headerTextPaint)
 
         // 4. Circular Member Portrait with Antique-Gold Ring (#C5A059)
         val avatarCenterX = width / 2f
-        val avatarCenterY = 365f
-        val avatarRadius = 132f
+        val avatarCenterY = 342f
+        val avatarRadius = 124f
 
-        val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(46, 197, 160, 89)
-            style = Paint.Style.FILL
-        }
-        canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius + 20f, haloPaint)
+        canvas.drawCircle(
+            avatarCenterX,
+            avatarCenterY,
+            avatarRadius + 18f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 197, 160, 89) }
+        )
 
         val goldRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = antiqueGold
@@ -312,11 +314,12 @@ object FamilyPrideCardExporter {
             canvas.restoreToCount(saveCount)
             photoBitmap.recycle()
         } else {
-            val fallbackCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = sageGreen
-                style = Paint.Style.FILL
-            }
-            canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius, fallbackCirclePaint)
+            canvas.drawCircle(
+                avatarCenterX,
+                avatarCenterY,
+                avatarRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageGreen }
+            )
             val initials = record.displayTitle(language)
                 .trim()
                 .split(Regex("\\s+"))
@@ -326,20 +329,19 @@ object FamilyPrideCardExporter {
                 .ifBlank { "BP" }
             val initialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 82f
+                textSize = 78f
                 typeface = Typeface.create(serifTypeface, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(initials, avatarCenterX, avatarCenterY + 28f, initialPaint)
+            canvas.drawText(initials, avatarCenterX, avatarCenterY + 26f, initialPaint)
         }
         canvas.drawCircle(avatarCenterX, avatarCenterY, avatarRadius, goldRingPaint)
 
-        // Small Verified Royal Sage Badge at bottom-right of avatar
         if (record.verified) {
             val badgeX = avatarCenterX + avatarRadius * 0.72f
             val badgeY = avatarCenterY + avatarRadius * 0.72f
-            canvas.drawCircle(badgeX, badgeY, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-            canvas.drawCircle(badgeX, badgeY, 21f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageGreen })
+            canvas.drawCircle(badgeX, badgeY, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            canvas.drawCircle(badgeX, badgeY, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageGreen })
             val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 strokeWidth = 5f
@@ -356,99 +358,168 @@ object FamilyPrideCardExporter {
         }
 
         // 5. Member Bold Gujarati Name
-        var cursorY = 562f
+        var cursorY = 526f
         val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = darkInk
-            textSize = 54f
+            textSize = 52f
             typeface = Typeface.create(serifTypeface, Typeface.BOLD)
         }
         val displayName = record.displayTitle(language).ifBlank {
             if (isGu) "પરિવારનું રત્ન" else "Family Pride Member"
         }
-        cursorY = drawCenteredWrappedText(canvas, displayName, namePaint, width - 170, width / 2f, cursorY, 2)
-        cursorY += 26f
+        cursorY = drawCenteredWrappedText(canvas, displayName, namePaint, width - 160, width / 2f, cursorY, 2)
+        cursorY += 22f
 
-        // 6. Department Pill
-        if (record.category.isNotBlank()) {
-            val deptLabel = "${departmentEmojiFor(record.category)} ${record.category}"
-            val deptPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 6. Clean Department & Degree/Designation Pill
+        val deptBadge = info.buildDepartmentBadgeText().trim()
+        if (deptBadge.isNotBlank()) {
+            val deptPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = sageGreen
-                textSize = 32f
+                textSize = 30f
                 typeface = Typeface.create(sansTypeface, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
             }
-            val pillWidth = (deptPaint.measureText(deptLabel) + 74f).coerceIn(280f, width - 170f)
+            val maxBadgeWidth = width - 190
+            val layout = StaticLayout.Builder
+                .obtain(deptBadge, 0, deptBadge.length, deptPaint, maxBadgeWidth)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(2)
+                .build()
+            val textWidth = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 260f
+            val pillWidth = (textWidth + 68f).coerceIn(280f, width - 150f)
+            val pillHeight = (layout.height + 30f).coerceAtLeast(62f)
             val pillRect = RectF(
                 (width - pillWidth) / 2f,
                 cursorY,
                 (width + pillWidth) / 2f,
-                cursorY + 66f
+                cursorY + pillHeight
             )
-            canvas.drawRoundRect(pillRect, 33f, 33f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageTint })
+            canvas.drawRoundRect(pillRect, 31f, 31f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageTint })
             canvas.drawRoundRect(
                 pillRect,
-                33f,
-                33f,
+                31f,
+                31f,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = sageGreen
                     style = Paint.Style.STROKE
                     strokeWidth = 2.2f
                 }
             )
-            canvas.drawText(deptLabel, width / 2f, pillRect.centerY() + 11f, deptPaint)
-            cursorY += 102f
+            canvas.save()
+            canvas.translate(width / 2f - maxBadgeWidth / 2f, pillRect.top + (pillHeight - layout.height) / 2f)
+            layout.draw(canvas)
+            canvas.restore()
+            cursorY = pillRect.bottom + 26f
         }
 
-        // 7. Designation (હોદ્દો)
-        if (record.subtitle.isNotBlank()) {
-            val desigPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = darkInk
-                textSize = 38f
-                typeface = Typeface.create(sansTypeface, Typeface.BOLD)
-            }
-            cursorY = drawCenteredWrappedText(canvas, record.subtitle, desigPaint, width - 180, width / 2f, cursorY, 2)
-            cursorY += 22f
-        }
+        // 7. Two-Column Strip: 🏡 મૂળ ગામ | 📍 ફરજનું સ્થળ
+        val hasNative = info.nativeVillage.isNotBlank()
+        val hasPosting = info.postingLocation.isNotBlank()
+        if (hasNative || hasPosting) {
+            val stripLeft = 98f
+            val stripRight = width - 98f
+            val colGap = 18f
+            val colWidth = (stripRight - stripLeft - colGap) / 2f
+            val stripTop = cursorY
+            val stripBottom = stripTop + 116f
 
-        // 8. Village (📍 ગામ)
-        if (record.location.isNotBlank()) {
-            val villagePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk
-                textSize = 33f
-                typeface = Typeface.create(sansTypeface, Typeface.NORMAL)
-            }
-            val villageText = "📍 ${record.location}"
-            cursorY = drawCenteredWrappedText(canvas, villageText, villagePaint, width - 190, width / 2f, cursorY, 2)
-            cursorY += 26f
-        }
-
-        // 9. Optional Short Achievement Highlight Note
-        if (record.details.isNotBlank()) {
-            val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val cardBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = boxSurface }
+            val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = goldSoft
+                style = Paint.Style.STROKE
                 strokeWidth = 2f
             }
-            canvas.drawLine(width * 0.30f, cursorY, width * 0.70f, cursorY, dividerPaint)
-            cursorY += 26f
 
+            if (hasNative && hasPosting) {
+                val leftBox = RectF(stripLeft, stripTop, stripLeft + colWidth, stripBottom)
+                val rightBox = RectF(stripLeft + colWidth + colGap, stripTop, stripRight, stripBottom)
+                drawTwoLineInfoBox(
+                    canvas = canvas,
+                    rect = leftBox,
+                    boxPaint = cardBoxPaint,
+                    borderPaint = cardBorderPaint,
+                    label = if (isGu) "🏡 મૂળ ગામ" else "🏡 Native Village",
+                    value = info.nativeVillage,
+                    labelColor = mutedInk,
+                    valueColor = darkInk,
+                    typeface = sansTypeface
+                )
+                drawTwoLineInfoBox(
+                    canvas = canvas,
+                    rect = rightBox,
+                    boxPaint = cardBoxPaint,
+                    borderPaint = cardBorderPaint,
+                    label = if (isGu) "📍 ફરજનું સ્થળ" else "📍 Current Posting",
+                    value = info.postingLocation,
+                    labelColor = mutedInk,
+                    valueColor = darkInk,
+                    typeface = sansTypeface
+                )
+            } else {
+                val fullBox = RectF(stripLeft, stripTop, stripRight, stripBottom)
+                val label = if (hasNative) {
+                    if (isGu) "🏡 મૂળ ગામ" else "🏡 Native Village"
+                } else {
+                    if (isGu) "📍 ફરજનું સ્થળ" else "📍 Current Posting"
+                }
+                val value = info.nativeVillage.ifBlank { info.postingLocation }
+                drawTwoLineInfoBox(
+                    canvas = canvas,
+                    rect = fullBox,
+                    boxPaint = cardBoxPaint,
+                    borderPaint = cardBorderPaint,
+                    label = label,
+                    value = value,
+                    labelColor = mutedInk,
+                    valueColor = darkInk,
+                    typeface = sansTypeface
+                )
+            }
+            cursorY = stripBottom + 24f
+        }
+
+        // 8. Structured Posting / Workplace Summary Pill (Beat/Round/Range/Division or Hospital/Office/Station)
+        val postingSummary = info.buildPostingSummaryLine(isGu)
+        if (postingSummary.isNotBlank()) {
+            val summaryPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = sageGreen
+                textSize = 27f
+                typeface = Typeface.create(sansTypeface, Typeface.BOLD)
+            }
+            val maxSumW = width - 220
+            val sumLayout = StaticLayout.Builder
+                .obtain(postingSummary, 0, postingSummary.length, summaryPaint, maxSumW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(2)
+                .build()
+            val sumRect = RectF(98f, cursorY, width - 98f, cursorY + sumLayout.height + 34f)
+            canvas.drawRoundRect(sumRect, 20f, 20f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sageTint })
+            canvas.save()
+            canvas.translate(width / 2f - maxSumW / 2f, sumRect.top + 17f)
+            sumLayout.draw(canvas)
+            canvas.restore()
+            cursorY = sumRect.bottom + 22f
+        }
+
+        // 9. Optional Achievement Highlight Note
+        if (info.achievementNote.isNotBlank() && cursorY < height - 210f) {
             val detailsPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = mutedInk
-                textSize = 28f
+                textSize = 26f
                 typeface = Typeface.create(sansTypeface, Typeface.NORMAL)
             }
             drawCenteredWrappedText(
                 canvas,
-                record.details.take(140),
+                info.achievementNote.take(140),
                 detailsPaint,
                 width - 210,
                 width / 2f,
                 cursorY,
-                3
+                2
             )
         }
 
         // 10. Clean Footer Crest Strip
-        val footerRect = RectF(96f, height - 154f, width - 96f, height - 86f)
+        val footerRect = RectF(96f, height - 150f, width - 96f, height - 82f)
         canvas.drawRoundRect(
             footerRect,
             18f,
@@ -469,6 +540,45 @@ object FamilyPrideCardExporter {
         )
 
         return bitmap
+    }
+
+    private fun drawTwoLineInfoBox(
+        canvas: Canvas,
+        rect: RectF,
+        boxPaint: Paint,
+        borderPaint: Paint,
+        label: String,
+        value: String,
+        labelColor: Int,
+        valueColor: Int,
+        typeface: Typeface
+    ) {
+        canvas.drawRoundRect(rect, 20f, 20f, boxPaint)
+        canvas.drawRoundRect(rect, 20f, 20f, borderPaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = labelColor
+            textSize = 24f
+            this.typeface = Typeface.create(typeface, Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(label, rect.centerX(), rect.top + 42f, labelPaint)
+
+        val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = valueColor
+            textSize = 30f
+            this.typeface = Typeface.create(typeface, Typeface.BOLD)
+        }
+        val maxValW = (rect.width() - 28f).toInt().coerceAtLeast(100)
+        val valLayout = StaticLayout.Builder
+            .obtain(value, 0, value.length, valuePaint, maxValW)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(1)
+            .build()
+        canvas.save()
+        canvas.translate(rect.centerX() - maxValW / 2f, rect.top + 56f)
+        valLayout.draw(canvas)
+        canvas.restore()
     }
 
     private fun drawCornerAccent(canvas: Canvas, cx: Float, cy: Float, color: Int) {
@@ -516,18 +626,6 @@ object FamilyPrideCardExporter {
         )
     }
 
-    fun departmentEmojiFor(category: String): String {
-        val lower = category.lowercase()
-        return when {
-            lower.contains("forest") || lower.contains("ફોરેસ્ટ") || lower.contains("વન") -> "🌳"
-            lower.contains("police") || lower.contains("પોલીસ") || lower.contains("psi") -> "👮"
-            lower.contains("government") || lower.contains("સરકારી") || lower.contains("ias") || lower.contains("gpsc") -> "🏛️"
-            lower.contains("doctor") || lower.contains("ડૉક્ટર") || lower.contains("medical") -> "🩺"
-            lower.contains("lawyer") || lower.contains("ca") || lower.contains("વકીલ") -> "⚖️"
-            lower.contains("engineer") || lower.contains("એન્જિનિયર") -> "⚙️"
-            lower.contains("teacher") || lower.contains("શિક્ષક") -> "📚"
-            lower.contains("sport") || lower.contains("રમત") -> "🏅"
-            else -> "🏆"
-        }
-    }
+    fun departmentEmojiFor(category: String): String =
+        FamilyPrideMetadata.departmentEmoji(category)
 }

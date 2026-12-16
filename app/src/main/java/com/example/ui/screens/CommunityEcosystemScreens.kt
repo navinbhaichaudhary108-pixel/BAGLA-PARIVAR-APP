@@ -298,8 +298,8 @@ fun CommunityEcosystemScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val note = when (activeModuleType) {
-                            "PRIDE_VIP" -> if (isGu) "સરકારી અધિકારીઓ, પોલીસ, ફોરેસ્ટ, ડૉક્ટર, એન્જિનિયર, વકીલ, CA અને ગૌરવવંતા સભ્યો. ખાનગી મોબાઇલ ગુપ્ત રાખી ફક્ત પબ્લિક સંપર્ક જ શેર થાય છે."
-                            else "Spotlight officers, doctors, engineers, teachers, lawyers, CA & achievers with public-only contact privacy."
+                            "PRIDE_VIP" -> if (isGu) "સરકારી વિભાગ, પોલીસ, ફોરેસ્ટ, મેડિકલ, એન્જિનિયરિંગ, વકીલ, CA અને ગૌરવવંતા સભ્યો. ખાનગી મોબાઇલ ગુપ્ત રાખી ફક્ત પબ્લિક સંપર્ક જ શેર થાય છે."
+                            else "Spotlight achievers across Government, Police, Forest, Medical, Engineering, Law & CA with public-only contact privacy."
                             "JOB_CAREER" -> if (isGu) "GPSC, GSSSB, Gujarat PSI, Forest Guard, Forester, UPSC, SSC ભરતી, શિષ્યવૃત્તિ અને મેન્ટરશિપ માર્ગદર્શન."
                             else "GPSC, GSSSB, Gujarat PSI, Forest Guard, Forester, UPSC, SSC alerts, scholarships & mentorship."
                             "RIDE_SHARE" -> if (isGu) "ઉદા. 'રાણેસરી → જૂનાગઢ' કે 'પાલનપુર → અમદાવાદ' મુસાફરીમાં ખાલી સીટ પરિવારના સભ્યો સાથે શેર કરો."

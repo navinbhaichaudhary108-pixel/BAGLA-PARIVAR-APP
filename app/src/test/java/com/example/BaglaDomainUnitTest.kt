@@ -2139,5 +2139,97 @@ class BaglaDomainUnitTest {
         assertTrue(circleIds.containsAll(setOf("father", "mother", "wife", "ybro", "sis", "son")))
         assertEquals(6, circle.size)
     }
+
+    @Test
+    fun familyPrideMetadata_departmentsStructuredFieldsAndLegacyNormalization() {
+        // 1. PRIDE_CATEGORIES must NOT contain the word "Officers"
+        assertTrue(com.example.data.PRIDE_CATEGORIES.none { it.contains("Officers", ignoreCase = true) })
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Forest Department"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Police Department"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Government Department"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Medical & Healthcare"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Law, CA & Finance"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.contains("Engineering & IT"))
+        assertTrue(com.example.data.PRIDE_CATEGORIES.any { it.contains("અન્ય") })
+
+        // 2. Legacy category labels normalize cleanly without "Officers"
+        assertEquals("Forest Department", com.example.domain.FamilyPrideMetadata.normalizeCategoryDisplay("Forest Department Officers"))
+        assertEquals("Police Department", com.example.domain.FamilyPrideMetadata.normalizeCategoryDisplay("Police Officers"))
+        assertEquals("Government Department", com.example.domain.FamilyPrideMetadata.normalizeCategoryDisplay("Government Officers"))
+
+        // 3. Forest Department structured round-trip (Beat, Round, Range, Division + Native + Posting)
+        val forestInfo = com.example.domain.PrideStructuredInfo(
+            departmentType = com.example.domain.PrideDepartmentType.FOREST,
+            degreeOrDesignation = "વનરક્ષક (Beat Guard)",
+            nativeVillage = "રાણેસરી",
+            postingLocation = "ગીર સોમનાથ",
+            beat = "જસાધાર",
+            round = "બોડીદર",
+            range = "જસાધાર",
+            division = "ગીર પૂર્વ",
+            achievementNote = "વન્યજીવ સંરક્ષણ એવોર્ડ"
+        )
+        val forestRecord = com.example.domain.FamilyPrideMetadata.applyToRecord(
+            com.example.data.CommunityRecord(id = "fp_1", title = "Navinbhai", gujaratiTitle = "નવીનભાઈ"),
+            forestInfo
+        )
+        assertEquals("Forest Department", forestRecord.category)
+        assertEquals("વનરક્ષક (Beat Guard)", forestRecord.subtitle)
+        assertEquals("રાણેસરી → ગીર સોમનાથ", forestRecord.location)
+
+        val parsedForest = com.example.domain.FamilyPrideMetadata.parse(forestRecord)
+        assertEquals(com.example.domain.PrideDepartmentType.FOREST, parsedForest.departmentType)
+        assertEquals("વનરક્ષક (Beat Guard)", parsedForest.degreeOrDesignation)
+        assertEquals("રાણેસરી", parsedForest.nativeVillage)
+        assertEquals("ગીર સોમનાથ", parsedForest.postingLocation)
+        assertEquals("જસાધાર", parsedForest.beat)
+        assertEquals("બોડીદર", parsedForest.round)
+        assertEquals("જસાધાર", parsedForest.range)
+        assertEquals("ગીર પૂર્વ", parsedForest.division)
+        assertEquals("વન્યજીવ સંરક્ષણ એવોર્ડ", parsedForest.achievementNote)
+        assertTrue(parsedForest.buildDepartmentBadgeText().contains("🌳 Forest Department • વનરક્ષક (Beat Guard)"))
+        assertEquals(
+            "બીટ: જસાધાર • રાઉન્ડ: બોડીદર • રેન્જ: જસાધાર • ડિવિઝન: ગીર પૂર્વ",
+            parsedForest.buildPostingSummaryLine(isGu = true)
+        )
+
+        // 4. Medical & Healthcare quick pills + workplace summary
+        assertTrue(com.example.domain.FamilyPrideMetadata.MEDICAL_PILLS.containsAll(listOf("MBBS", "BAMS", "BHMS", "BDS", "MD / MS", "Nursing")))
+        val medInfo = com.example.domain.PrideStructuredInfo(
+            departmentType = com.example.domain.PrideDepartmentType.MEDICAL,
+            degreeOrDesignation = "BAMS",
+            nativeVillage = "પાલનપુર",
+            postingLocation = "અમદાવાદ",
+            specialization = "આયુર્વેદ ચિકિત્સક",
+            hospitalName = "ધન્વંતરી આયુર્વેદ ક્લિનિક"
+        )
+        val medParsed = com.example.domain.FamilyPrideMetadata.parse(
+            com.example.domain.FamilyPrideMetadata.applyToRecord(com.example.data.CommunityRecord(id = "fp_2"), medInfo)
+        )
+        assertEquals("Medical & Healthcare", medParsed.displayDepartment)
+        assertEquals("🩺 Medical & Healthcare • BAMS", medParsed.buildDepartmentBadgeText())
+        assertEquals("આયુર્વેદ ચિકિત્સક • ધન્વંતરી આયુર્વેદ ક્લિનિક", medParsed.buildPostingSummaryLine(isGu = true))
+
+        // 5. Custom "અન્ય" writable department preserves custom category & institution
+        val customInfo = com.example.domain.PrideStructuredInfo(
+            departmentType = com.example.domain.PrideDepartmentType.OTHER,
+            customDepartmentName = "બેંકિંગ સેવા",
+            degreeOrDesignation = "Branch Manager",
+            nativeVillage = "ડીસા",
+            postingLocation = "રાજકોટ",
+            institutionName = "State Bank of India"
+        )
+        val customRecord = com.example.domain.FamilyPrideMetadata.applyToRecord(
+            com.example.data.CommunityRecord(id = "fp_3"),
+            customInfo
+        )
+        assertEquals("બેંકિંગ સેવા", customRecord.category)
+        val customParsed = com.example.domain.FamilyPrideMetadata.parse(customRecord)
+        assertEquals(com.example.domain.PrideDepartmentType.OTHER, customParsed.departmentType)
+        assertEquals("બેંકિંગ સેવા", customParsed.displayDepartment)
+        assertEquals("State Bank of India", customParsed.institutionName)
+        assertEquals("🏦 બેંકિંગ સેવા • Branch Manager", customParsed.buildDepartmentBadgeText())
+    }
 }
+
 
