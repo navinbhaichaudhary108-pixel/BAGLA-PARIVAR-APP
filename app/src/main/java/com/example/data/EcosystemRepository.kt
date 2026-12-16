@@ -561,6 +561,92 @@ class EcosystemRepository(
         }
     }
 
+    // --- 4b. STRICT OWNER-ONLY SMART NOTES (ALWAYS `/users/{uid}/notes/{noteId}`) ---
+    fun observeSmartNotes(
+        userId: String,
+        onMetadata: (StreamSyncMeta) -> Unit = {}
+    ): Flow<List<SmartNote>> = flow {
+        val path = "users/$userId/notes"
+        emitAll(
+            db.collection("users").document(userId).collection("notes")
+                .snapshots(MetadataChanges.EXCLUDE)
+                .map { snap ->
+                    onMetadata(
+                        StreamSyncMeta(
+                            streamKey = "smart_notes",
+                            isFromCache = snap.metadata.isFromCache,
+                            hasPendingWrites = snap.metadata.hasPendingWrites()
+                        )
+                    )
+                    snap.toObjects(SmartNote::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(
+                            compareByDescending<SmartNote> { it.pinned }
+                                .thenByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                        )
+                }
+                .catch { e -> handleStreamError(e, userId, path, "smart_notes", onMetadata); throw e }
+        )
+    }
+
+    internal fun buildSmartNoteFields(note: SmartNote): Map<String, Any> {
+        val safeTitle = note.title.trim().take(160)
+        require(safeTitle.isNotEmpty()) { "Note title is required" }
+        val rawCategory = note.category.trim().uppercase()
+        val safeCategory = if (rawCategory in SMART_NOTE_CATEGORIES) rawCategory else "PERSONAL"
+        return buildMap {
+            put("title", safeTitle)
+            put("content", note.content.trim().take(4000))
+            put("category", safeCategory)
+            put("pinned", note.pinned)
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+    }
+
+    suspend fun saveSmartNote(userId: String, note: SmartNote): Result<SmartNote> {
+        val isEdit = note.id.isNotBlank()
+        val col = db.collection("users").document(userId).collection("notes")
+        val doc = if (isEdit) col.document(note.id) else col.document()
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            val fields = buildSmartNoteFields(note)
+            if (isEdit) {
+                doc.update(fields).await()
+            } else {
+                doc.set(fields + ("createdAt" to FieldValue.serverTimestamp())).await()
+            }
+            val savedCategory = fields["category"] as? String ?: "PERSONAL"
+            Result.success(
+                note.copy(
+                    id = doc.id,
+                    title = fields["title"] as? String ?: note.title,
+                    content = fields["content"] as? String ?: note.content,
+                    category = savedCategory
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (isEdit) OperationType.UPDATE else OperationType.CREATE, doc.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSmartNote(userId: String, id: String): Result<Unit> {
+        val path = "users/$userId/notes/$id"
+        return try {
+            val uid = requireUserId()
+            check(uid == userId) { "Signed-in user mismatch" }
+            db.collection("users").document(userId).collection("notes").document(id).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- 5. ATOMIC MULTI-USER EVENT RSVP TRANSACTION (WITH HEADCOUNT & GUEST LIST) ---
     suspend fun updateEventRsvpAtomic(
         scope: FamilyDataScope,

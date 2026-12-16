@@ -93,7 +93,16 @@ fun AiAgentCardRenderer(
     onConfirmCreateEvent: (AgentCardPayload.CreateEventCard) -> Unit,
     onCancelCreateEvent: (String) -> Unit,
     onConfirmBulkUpdate: (AgentCardPayload.BulkUpdateMembersCard) -> Unit = {},
-    onCancelBulkUpdate: (String) -> Unit = {}
+    onCancelBulkUpdate: (String) -> Unit = {},
+    onConnectGmail: (String, String) -> Unit = { _, _ -> },
+    onConfirmSendEmail: (AgentCardPayload.ComposeEmailConfirmationCard, String, String, String) -> Unit = { _, _, _, _ -> },
+    onCancelComposeEmail: (String) -> Unit = {},
+    onConfirmSaveNote: (AgentCardPayload.SmartNoteCard, String, String, String) -> Unit = { _, _, _, _ -> },
+    onDeleteNote: (String) -> Unit = {},
+    onCancelNote: (String) -> Unit = {},
+    onRequestContactsPermission: (String, String) -> Unit = { _, _ -> },
+    onPlaceCall: (String) -> Unit = {},
+    onUpdatePersonalCardStatus: (String, AgentDraftStatus, String) -> Unit = { _, _, _ -> }
 ) {
     when (card) {
         is AgentCardPayload.MemberSearchResults -> MemberSearchResultsActionCard(
@@ -139,6 +148,70 @@ fun AiAgentCardRenderer(
             isDark = isDark,
             onConfirm = { onConfirmBulkUpdate(card) },
             onCancel = { onCancelBulkUpdate(card.draftId) }
+        )
+        is AgentCardPayload.MapsNavigationCard -> MapsNavigationActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onStatusChange = { id, status -> onUpdatePersonalCardStatus(id, status, "") }
+        )
+        is AgentCardPayload.TravelBookingCard -> TravelBookingActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onStatusChange = { id, status -> onUpdatePersonalCardStatus(id, status, "") }
+        )
+        is AgentCardPayload.EmailSummaryCard -> EmailSummaryActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onConnectGmail = onConnectGmail
+        )
+        is AgentCardPayload.ComposeEmailConfirmationCard -> ComposeEmailActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onConfirmSend = { to, subject, body -> onConfirmSendEmail(card, to, subject, body) },
+            onCancel = { onCancelComposeEmail(card.draftId) }
+        )
+        is AgentCardPayload.SmartNoteCard -> SmartNoteActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onConfirmSave = { title, content, category -> onConfirmSaveNote(card, title, content, category) },
+            onDeleteNote = onDeleteNote,
+            onCancel = { onCancelNote(card.draftId) }
+        )
+        is AgentCardPayload.PhoneCallWhatsAppCard -> PhoneCallWhatsAppActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onRequestContactsPermission = onRequestContactsPermission,
+            onPlaceCall = onPlaceCall,
+            onStatusChange = { id, status -> onUpdatePersonalCardStatus(id, status, "") }
+        )
+        is AgentCardPayload.CalendarAlarmCard -> CalendarAlarmActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onStatusChange = { id, status -> onUpdatePersonalCardStatus(id, status, "") }
+        )
+        is AgentCardPayload.WeatherInfoCard -> WeatherInfoActionCard(
+            card = card,
+            language = language,
+            isDark = isDark
+        )
+        is AgentCardPayload.MediaLauncherCard -> MediaLauncherActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onStatusChange = { id, status -> onUpdatePersonalCardStatus(id, status, "") }
+        )
+        is AgentCardPayload.DeviceControlCard -> DeviceControlActionCard(
+            card = card,
+            language = language,
+            isDark = isDark,
+            onResult = onUpdatePersonalCardStatus
         )
     }
 }
@@ -1092,7 +1165,7 @@ private fun BulkUpdateMembersActionCard(
 }
 
 @Composable
-private fun DetailKVRow(label: String, value: String) {
+internal fun DetailKVRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(
             text = label,
@@ -1109,7 +1182,7 @@ private fun DetailKVRow(label: String, value: String) {
 }
 
 @Composable
-private fun StatusPillBanner(text: String, bgColor: Color, textColor: Color) {
+internal fun StatusPillBanner(text: String, bgColor: Color, textColor: Color) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = bgColor,

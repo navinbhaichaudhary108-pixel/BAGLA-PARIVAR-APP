@@ -14,6 +14,7 @@ import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
+import com.example.data.SmartNote
 import com.example.data.UpdateCheckResult
 import com.example.data.VyavaharEntry
 import com.example.domain.BaglaIdRegistryEngine
@@ -129,6 +130,9 @@ class LocalBaglaViewModel(
 
     private val _vyavaharEntries = MutableStateFlow(ecosystemStore.loadVyavaharEntries())
     val vyavaharEntries: StateFlow<List<VyavaharEntry>> = _vyavaharEntries.asStateFlow()
+
+    private val _smartNotes = MutableStateFlow(ecosystemStore.loadSmartNotes())
+    val smartNotes: StateFlow<List<SmartNote>> = _smartNotes.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -613,6 +617,36 @@ class LocalBaglaViewModel(
         val updated = _vyavaharEntries.value.filterNot { it.id == entryId }
         _vyavaharEntries.value = updated
         ecosystemStore.saveVyavaharEntries(updated)
+    }
+
+    fun saveSmartNote(
+        note: SmartNote,
+        onComplete: (Result<SmartNote>) -> Unit = {}
+    ) {
+        val isGu = _language.value == AppLanguage.GUJARATI
+        val safeTitle = note.title.trim().take(160)
+        if (safeTitle.isBlank()) {
+            val msg = if (isGu) "નોટનું શીર્ષક દાખલ કરો." else "Enter note title."
+            _statusBanner.value = msg
+            onComplete(Result.failure(IllegalArgumentException(msg)))
+            return
+        }
+        val safe = note.copy(
+            id = note.id.ifBlank { "local_note_${UUID.randomUUID().toString().take(8)}" },
+            title = safeTitle,
+            content = note.content.trim().take(4000)
+        )
+        val updated = listOf(safe) + _smartNotes.value.filterNot { it.id == safe.id }
+        _smartNotes.value = updated
+        ecosystemStore.saveSmartNotes(updated)
+        _statusBanner.value = if (isGu) "સ્માર્ટ નોટ ફોનમાં સેવ થઈ." else "Smart note saved locally."
+        onComplete(Result.success(safe))
+    }
+
+    fun deleteSmartNote(noteId: String) {
+        val updated = _smartNotes.value.filterNot { it.id == noteId }
+        _smartNotes.value = updated
+        ecosystemStore.saveSmartNotes(updated)
     }
 
     fun addGalleryPhoto(item: GalleryItem, onComplete: () -> Unit) {

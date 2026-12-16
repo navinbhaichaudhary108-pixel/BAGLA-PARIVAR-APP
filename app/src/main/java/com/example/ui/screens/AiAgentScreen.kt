@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -85,10 +87,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.AgentCardPayload
+import com.example.ai.AgentDraftStatus
 import com.example.data.AppLanguage
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.data.SmartNote
+import com.example.domain.GmailAssistantClient
+import com.example.domain.PersonalAssistantHelpers
 import com.example.ui.components.AgentNotionBorderDark
 import com.example.ui.components.AgentNotionBorderLight
 import com.example.ui.components.AgentNotionCardDark
@@ -112,6 +118,55 @@ private data class AgentQuickStarter(
 )
 
 private val AGENT_QUICK_STARTERS = listOf(
+    AgentQuickStarter(
+        chipLabelGu = "📍 નકશો / રસ્તો",
+        chipLabelEn = "📍 Maps",
+        promptGu = "નજીકની હોસ્પિટલ Google Maps પર બતાવો",
+        promptEn = "Find nearby hospitals on Google Maps",
+        tag = "agent_chip_maps"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "🎫 પ્રવાસ / ટિકિટ",
+        chipLabelEn = "🎫 Travel",
+        promptGu = "અમદાવાદ થી અંબાજી જવા માટે બસ, ટ્રેન અને હોટેલ બુકિંગ બતાવો",
+        promptEn = "Plan trip from Ahmedabad to Ambaji with train, bus, and hotel bookings",
+        tag = "agent_chip_travel"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "🌤️ હવામાન",
+        chipLabelEn = "🌤️ Weather",
+        promptGu = "પાલનપુર નું આજનું હવામાન બતાવો",
+        promptEn = "Show live weather for Palanpur",
+        tag = "agent_chip_weather"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "📝 નોંધ",
+        chipLabelEn = "📝 Notes",
+        promptGu = "મારી સાચવેલી નોંધો બતાવો",
+        promptEn = "Show my saved smart notes",
+        tag = "agent_chip_notes"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "📧 Gmail",
+        chipLabelEn = "📧 Gmail",
+        promptGu = "મારા તાજેતરના Gmail ઈમેલ્સનો સારાંશ બતાવો",
+        promptEn = "Summarize my recent Gmail inbox emails",
+        tag = "agent_chip_gmail"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "⏰ એલાર્મ",
+        chipLabelEn = "⏰ Alarm",
+        promptGu = "સવારે 6:30 નો એલાર્મ સેટ કરો",
+        promptEn = "Set an alarm for 6:30 AM",
+        tag = "agent_chip_alarm"
+    ),
+    AgentQuickStarter(
+        chipLabelGu = "🔦 ટોર્ચ",
+        chipLabelEn = "🔦 Torch",
+        promptGu = "ફોનની ટોર્ચ ચાલુ કરો",
+        promptEn = "Turn on phone flashlight",
+        tag = "agent_chip_torch"
+    ),
     AgentQuickStarter(
         chipLabelGu = "+ સભ્ય ઉમેરો",
         chipLabelEn = "+ Add Member",
@@ -150,7 +205,7 @@ private val AGENT_QUICK_STARTERS = listOf(
 )
 
 /**
- * Completely standalone "AI Agent" ("સ્માર્ટ પરિવાર સહાયક") screen for BAGLA PARIVAR.
+ * Completely standalone "AI Agent" ("સ્માર્ટ પરિવાર સહાયક") Personal Super-Assistant screen.
  * Styled in the app's clean Notion-inspired Royal Sage-Green (#1E4635) and crisp white card aesthetic.
  * Never shares state or UI with "Navin AI".
  */
@@ -160,11 +215,14 @@ fun AiAgentScreen(
     agentViewModel: AiAgentViewModel,
     members: List<FamilyMember>,
     familyProfiles: List<FamilyProfile>,
+    smartNotes: List<SmartNote> = emptyList(),
     language: AppLanguage,
     isAdmin: Boolean = false,
     onSaveMember: (FamilyMember, () -> Unit) -> Unit,
     onBulkUpdateMembers: (List<String>, String, String, (Result<Int>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(0)) },
     onSaveEvent: (FamilyEvent, () -> Unit) -> Unit,
+    onSaveSmartNote: (SmartNote, (Result<SmartNote>) -> Unit) -> Unit = { n, cb -> cb(Result.success(n)) },
+    onDeleteSmartNote: (String) -> Unit = {},
     onOpenMember: (String) -> Unit,
     onOpenDigitalIdCard: (String) -> Unit,
     onHighlightPathInTree: (Set<String>, String) -> Unit,
@@ -200,6 +258,73 @@ fun AiAgentScreen(
         }
     }
 
+    // Gmail OAuth Consent Launcher
+    val gmailConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val token = if (result.resultCode == Activity.RESULT_OK) {
+            GmailAssistantClient.extractTokenFromConsentResult(context, result.data)
+        } else {
+            null
+        }
+        agentViewModel.setGmailAccessTokenAndRetry(token)
+        if (token.isNullOrBlank() && result.resultCode != Activity.RESULT_CANCELED) {
+            Toast.makeText(
+                context,
+                if (isGu) "Gmail પરવાનગી પૂર્ણ થઈ શકી નથી." else "Gmail authorization incomplete.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(uiState.pendingGmailConsentIntent) {
+        val pending = uiState.pendingGmailConsentIntent ?: return@LaunchedEffect
+        runCatching {
+            gmailConsentLauncher.launch(IntentSenderRequest.Builder(pending).build())
+        }.onFailure {
+            agentViewModel.dismissPendingGmailConsent()
+        }
+    }
+
+    // Runtime Permission Launcher for READ_CONTACTS (only triggered when user taps Phone Contacts button)
+    var pendingContactRefresh by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingContactRefresh
+        pendingContactRefresh = null
+        if (granted && pending != null) {
+            agentViewModel.refreshPhoneContactsOnCard(pending.first, pending.second, members, language)
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                if (isGu) "ફોન કોન્ટેક્ટ્સ વાંચવાની પરવાનગી મળી નથી." else "Contacts permission denied.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // Runtime Permission Launcher for CALL_PHONE (falls back to dialer if denied)
+    var pendingCallPhone by remember { mutableStateOf<String?>(null) }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val num = pendingCallPhone
+        pendingCallPhone = null
+        if (!num.isNullOrBlank()) {
+            PersonalAssistantHelpers.placePhoneCallOrDial(context, num)
+        }
+    }
+
+    fun handlePlaceCall(phone: String) {
+        if (PersonalAssistantHelpers.hasCallPhonePermission(context)) {
+            PersonalAssistantHelpers.placePhoneCallOrDial(context, phone)
+        } else {
+            pendingCallPhone = phone
+            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
+    }
+
     // Gujarati (gu-IN) Voice-to-Action Speech Launcher
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -217,7 +342,8 @@ fun AiAgentScreen(
                     members = members,
                     familyProfiles = familyProfiles,
                     language = language,
-                    isAdmin = isAdmin
+                    isAdmin = isAdmin,
+                    smartNotes = smartNotes
                 )
             }
         }
@@ -231,7 +357,7 @@ fun AiAgentScreen(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
             putExtra(
                 RecognizerIntent.EXTRA_PROMPT,
-                if (isGu) "બોલો: ઉદા. 'થરાદના O+ બ્લડ ગ્રુપ વાળા સભ્યો બતાવો'" else "Speak your command for Bagla Parivar AI Agent"
+                if (isGu) "બોલો: ઉદા. 'પાલનપુરનું હવામાન બતાવો' અથવા 'થરાદના O+ સભ્યો'" else "Speak your command for Bagla Parivar AI Agent"
             )
         }
         runCatching { voiceLauncher.launch(intent) }.onFailure {
@@ -252,7 +378,8 @@ fun AiAgentScreen(
             members = members,
             familyProfiles = familyProfiles,
             language = language,
-            isAdmin = isAdmin
+            isAdmin = isAdmin,
+            smartNotes = smartNotes
         )
     }
 
@@ -367,7 +494,8 @@ fun AiAgentScreen(
                                     members = members,
                                     familyProfiles = familyProfiles,
                                     language = language,
-                                    isAdmin = isAdmin
+                                    isAdmin = isAdmin,
+                                    smartNotes = smartNotes
                                 )
                             }
                             .testTag(starter.tag)
@@ -433,7 +561,8 @@ fun AiAgentScreen(
                                     members = members,
                                     familyProfiles = familyProfiles,
                                     language = language,
-                                    isAdmin = isAdmin
+                                    isAdmin = isAdmin,
+                                    smartNotes = smartNotes
                                 )
                             }
                         )
@@ -470,6 +599,34 @@ fun AiAgentScreen(
                         },
                         onCancelBulkUpdate = { draftId ->
                             agentViewModel.cancelBulkUpdateDraft(draftId)
+                        },
+                        onConnectGmail = { draftId, query ->
+                            agentViewModel.connectAndFetchEmails(draftId, query, context, language)
+                        },
+                        onConfirmSendEmail = { card, to, subject, body ->
+                            agentViewModel.confirmComposeEmail(card, to, subject, body, context, language)
+                        },
+                        onCancelComposeEmail = { draftId ->
+                            agentViewModel.cancelComposeEmail(draftId)
+                        },
+                        onConfirmSaveNote = { card, title, content, category ->
+                            agentViewModel.confirmSmartNote(card, title, content, category, onSaveSmartNote, language)
+                        },
+                        onDeleteNote = onDeleteSmartNote,
+                        onCancelNote = { draftId ->
+                            agentViewModel.cancelSmartNote(draftId)
+                        },
+                        onRequestContactsPermission = { draftId, queryName ->
+                            if (PersonalAssistantHelpers.hasContactsPermission(context)) {
+                                agentViewModel.refreshPhoneContactsOnCard(draftId, queryName, members, language)
+                            } else {
+                                pendingContactRefresh = draftId to queryName
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        },
+                        onPlaceCall = ::handlePlaceCall,
+                        onUpdatePersonalCardStatus = { id, status, feedback ->
+                            agentViewModel.markCardStatus(id, status, feedback)
                         }
                     )
                 }
@@ -705,9 +862,9 @@ private fun AgentWelcomeHeroCard(
 
             Text(
                 text = if (isGu) {
-                    "ગુજરાતીમાં બોલીને કે લખીને સભ્યો શોધો, સંબંધ જાણો, નવા સભ્ય કે પ્રસંગ સેવ કરો, ડિજિટલ ID કાર્ડ બનાવો અને WhatsApp આમંત્રણ તૈયાર કરો."
+                    "ગુજરાતીમાં બોલીને કે લખીને પરિવાર સભ્યો શોધો, ID કાર્ડ બનાવો, ઉપરાંત Google Maps, ટ્રેન/બસ/ફ્લાઇટ બુકિંગ, Gmail, સ્માર્ટ નોટ્સ, ફોન કૉલ, એલાર્મ, લાઇવ હવામાન અને ટોર્ચ જેવા ડિવાઇસ કંટ્રોલ્સ ચલાવો."
                 } else {
-                    "Speak in Gujarati or type to search members, check relationships, save new members or events, generate Digital ID cards, and draft WhatsApp messages."
+                    "Speak in Gujarati or type to manage family members, ID cards, Google Maps, Travel & Ticket bookings, Gmail, Smart Notes, Calls, Alarms, live Weather, and Phone Controls."
                 },
                 fontFamily = uiFont,
                 fontSize = 13.sp,
@@ -718,16 +875,18 @@ private fun AgentWelcomeHeroCard(
             val examples = remember(isGu, isAdmin) {
                 if (isGu) {
                     buildList {
+                        add("પાલનપુર નું આજનું હવામાન બતાવો")
+                        add("અમદાવાદ થી અંબાજી જવા માટે બસ અને ટ્રેન બુકિંગ બતાવો")
                         add("થરાદના O+ બ્લડ ગ્રુપ વાળા સભ્યો બતાવો")
-                        add("લગ્ન પ્રસંગ માટે ગુજરાતી WhatsApp આમંત્રણ લખો")
                         if (isAdmin) {
                             add("ખાલી ગામ વાળા સભ્યોમાં ગામ 'રાણેસરી' ઉમેરો")
                         }
                     }
                 } else {
                     buildList {
+                        add("Show live weather in Palanpur today")
+                        add("Plan Ahmedabad to Ambaji trip with train & bus bookings")
                         add("Show members with O+ blood group")
-                        add("Draft a respectful Gujarati wedding invitation for WhatsApp")
                         if (isAdmin) {
                             add("Update empty village to 'Ranesari' for all members")
                         }
@@ -771,7 +930,16 @@ private fun AgentMessageBubbleWithCards(
     onConfirmCreateEvent: (AgentCardPayload.CreateEventCard) -> Unit,
     onCancelCreateEvent: (String) -> Unit,
     onConfirmBulkUpdate: (AgentCardPayload.BulkUpdateMembersCard) -> Unit,
-    onCancelBulkUpdate: (String) -> Unit
+    onCancelBulkUpdate: (String) -> Unit,
+    onConnectGmail: (String, String) -> Unit,
+    onConfirmSendEmail: (AgentCardPayload.ComposeEmailConfirmationCard, String, String, String) -> Unit,
+    onCancelComposeEmail: (String) -> Unit,
+    onConfirmSaveNote: (AgentCardPayload.SmartNoteCard, String, String, String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onCancelNote: (String) -> Unit,
+    onRequestContactsPermission: (String, String) -> Unit,
+    onPlaceCall: (String) -> Unit,
+    onUpdatePersonalCardStatus: (String, AgentDraftStatus, String) -> Unit
 ) {
     val cardBorder = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
     val replyBg = if (isDark) AgentNotionCardDark else Color.White
@@ -816,7 +984,16 @@ private fun AgentMessageBubbleWithCards(
                 onConfirmCreateEvent = onConfirmCreateEvent,
                 onCancelCreateEvent = onCancelCreateEvent,
                 onConfirmBulkUpdate = onConfirmBulkUpdate,
-                onCancelBulkUpdate = onCancelBulkUpdate
+                onCancelBulkUpdate = onCancelBulkUpdate,
+                onConnectGmail = onConnectGmail,
+                onConfirmSendEmail = onConfirmSendEmail,
+                onCancelComposeEmail = onCancelComposeEmail,
+                onConfirmSaveNote = onConfirmSaveNote,
+                onDeleteNote = onDeleteNote,
+                onCancelNote = onCancelNote,
+                onRequestContactsPermission = onRequestContactsPermission,
+                onPlaceCall = onPlaceCall,
+                onUpdatePersonalCardStatus = onUpdatePersonalCardStatus
             )
         }
     }

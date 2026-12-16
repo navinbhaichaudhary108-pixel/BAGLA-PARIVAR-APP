@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.app.PendingIntent
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,8 +15,12 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.LocalEcosystemStore
+import com.example.data.SmartNote
 import com.example.domain.BaglaIdSystem
+import com.example.domain.GmailAssistantClient
+import com.example.domain.GmailAuthState
 import com.example.domain.GujaratiTransliterator
+import com.example.domain.PersonalAssistantHelpers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,12 +44,30 @@ data class AiAgentUiState(
     val isThinking: Boolean = false,
     val activeStepLabel: String = "",
     val errorMessage: String? = null,
-    val missingApiKey: Boolean = false
+    val missingApiKey: Boolean = false,
+    val gmailConnected: Boolean = false,
+    val pendingGmailConsentIntent: PendingIntent? = null
 )
+
+private sealed class PendingGmailOperation {
+    data class FetchInbox(
+        val draftId: String,
+        val query: String,
+        val language: AppLanguage
+    ) : PendingGmailOperation()
+
+    data class SendEmail(
+        val draftId: String,
+        val to: String,
+        val subject: String,
+        val body: String,
+        val language: AppLanguage
+    ) : PendingGmailOperation()
+}
 
 /**
  * Completely isolated ViewModel & persistent session store for the standalone
- * "AI Agent" ("સ્માર્ટ પરિવાર સહાયક") module.
+ * "AI Agent" ("સ્માર્ટ પરિવાર સહાયક") Personal Super-Assistant module.
  *
  * Never shares state, history, or preferences with the existing "Navin AI" module.
  */
@@ -55,8 +78,12 @@ class AiAgentViewModel(
     private val agentService: AiAgentService = AiAgentService()
 ) : ViewModel() {
 
-    private val sessionPrefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val applicationContext = appContext.applicationContext
+    private val sessionPrefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val storageKey = "agent_history_${sessionOwnerKey.take(64)}"
+
+    private var gmailAccessToken: String? = null
+    private var pendingGmailOperation: PendingGmailOperation? = null
 
     private val _uiState = MutableStateFlow(
         AiAgentUiState(
@@ -87,61 +114,80 @@ class AiAgentViewModel(
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
 
+    fun dismissPendingGmailConsent() {
+        pendingGmailOperation = null
+        _uiState.value = _uiState.value.copy(pendingGmailConsentIntent = null)
+    }
+
     fun sendCommand(
         rawInput: String,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         language: AppLanguage,
-        isAdmin: Boolean = false
+        isAdmin: Boolean = false,
+        smartNotes: List<SmartNote> = emptyList()
     ) {
         val text = rawInput.trim()
         if (text.isEmpty() || _uiState.value.isThinking) return
         val isGu = language == AppLanguage.GUJARATI
 
         val apiKey = GeminiApiKeyResolver.resolveKey(ecosystemStore)
-        if (apiKey.isBlank()) {
-            val localResult = agentService.tryRunLocalOfflineFallback(
-                userMessage = text,
-                members = members,
-                familyProfiles = familyProfiles,
-                language = language,
-                isAdmin = isAdmin
-            )
-            if (localResult != null) {
-                val userMsg = AiAgentMessage(isUser = true, text = text)
-                val agentMsg = AiAgentMessage(
-                    isUser = false,
-                    text = localResult.replyText,
-                    cards = localResult.cards,
-                    modelTag = localResult.modelUsed
-                )
-                val nextMessages = _uiState.value.messages + userMsg + agentMsg
-                _uiState.value = _uiState.value.copy(
-                    messages = nextMessages,
-                    isThinking = false,
-                    activeStepLabel = "",
-                    errorMessage = null
-                )
-                saveTextHistory(nextMessages)
-                return
-            }
-            _uiState.value = _uiState.value.copy(
-                missingApiKey = true,
-                errorMessage = if (isGu) {
-                    "AI Agent ચલાવવા માટે સેટિંગ્સમાં Gemini API Key સેટ કરો."
-                } else {
-                    "Please configure your Gemini API Key in Settings to use AI Agent."
-                }
-            )
-            return
-        }
-
         val userMsg = AiAgentMessage(isUser = true, text = text)
         val priorTurns = _uiState.value.messages.map { msg ->
             AgentConversationTurn(
                 role = if (msg.isUser) "user" else "model",
                 text = msg.text
             )
+        }
+
+        if (apiKey.isBlank()) {
+            val updatedWithUser = _uiState.value.messages + userMsg
+            _uiState.value = _uiState.value.copy(
+                messages = updatedWithUser,
+                isThinking = true,
+                activeStepLabel = if (isGu) "માહિતી તપાસી રહ્યું છે..." else "Checking assistant tools...",
+                errorMessage = null
+            )
+            viewModelScope.launch {
+                val localResult = agentService.tryRunLocalOfflineFallbackAsync(
+                    userMessage = text,
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    language = language,
+                    isAdmin = isAdmin,
+                    appContext = applicationContext,
+                    smartNotes = smartNotes,
+                    gmailAccessToken = gmailAccessToken
+                )
+                if (localResult != null) {
+                    val agentMsg = AiAgentMessage(
+                        isUser = false,
+                        text = localResult.replyText,
+                        cards = localResult.cards,
+                        modelTag = localResult.modelUsed
+                    )
+                    val nextMessages = _uiState.value.messages + agentMsg
+                    _uiState.value = _uiState.value.copy(
+                        messages = nextMessages,
+                        isThinking = false,
+                        activeStepLabel = "",
+                        errorMessage = null
+                    )
+                    saveTextHistory(nextMessages)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        isThinking = false,
+                        activeStepLabel = "",
+                        missingApiKey = true,
+                        errorMessage = if (isGu) {
+                            "AI Agent ચલાવવા માટે સેટિંગ્સમાં Gemini API Key સેટ કરો."
+                        } else {
+                            "Please configure your Gemini API Key in Settings to use AI Agent."
+                        }
+                    )
+                }
+            }
+            return
         }
 
         val updatedWithUser = _uiState.value.messages + userMsg
@@ -163,7 +209,10 @@ class AiAgentViewModel(
                     members = members,
                     familyProfiles = familyProfiles,
                     language = language,
-                    isAdmin = isAdmin
+                    isAdmin = isAdmin,
+                    appContext = applicationContext,
+                    smartNotes = smartNotes,
+                    gmailAccessToken = gmailAccessToken
                 )
                 val agentMsg = AiAgentMessage(
                     isUser = false,
@@ -214,6 +263,319 @@ class AiAgentViewModel(
                     activeStepLabel = "",
                     errorMessage = friendly
                 )
+            }
+        }
+    }
+
+    // --- GMAIL OAUTH + FETCH + SEND ---
+
+    fun connectAndFetchEmails(
+        draftId: String,
+        query: String,
+        context: Context,
+        language: AppLanguage
+    ) {
+        viewModelScope.launch {
+            val token = gmailAccessToken
+            if (!token.isNullOrBlank()) {
+                executeFetchEmailsWithToken(draftId, query, token, language)
+                return@launch
+            }
+            when (val auth = GmailAssistantClient.requestGmailAuthorization(context)) {
+                is GmailAuthState.Authorized -> {
+                    gmailAccessToken = auth.accessToken
+                    _uiState.value = _uiState.value.copy(gmailConnected = true)
+                    executeFetchEmailsWithToken(draftId, query, auth.accessToken, language)
+                }
+                is GmailAuthState.NeedsConsent -> {
+                    pendingGmailOperation = PendingGmailOperation.FetchInbox(draftId, query, language)
+                    _uiState.value = _uiState.value.copy(pendingGmailConsentIntent = auth.pendingIntent)
+                }
+                is GmailAuthState.Error -> {
+                    updateDraftCard(draftId) { card ->
+                        if (card is AgentCardPayload.EmailSummaryCard && card.draftId == draftId) {
+                            card.copy(errorText = auth.message)
+                        } else card
+                    }
+                }
+            }
+        }
+    }
+
+    fun confirmComposeEmail(
+        draft: AgentCardPayload.ComposeEmailConfirmationCard,
+        to: String,
+        subject: String,
+        body: String,
+        context: Context,
+        language: AppLanguage
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val cleanTo = to.trim()
+        if (cleanTo.isBlank() || !cleanTo.contains("@")) {
+            updateDraftCard(draft.draftId) { card ->
+                if (card is AgentCardPayload.ComposeEmailConfirmationCard && card.draftId == draft.draftId) {
+                    card.copy(
+                        to = cleanTo,
+                        subject = subject,
+                        body = body,
+                        errorText = if (isGu) "કૃપા કરીને માન્ય ઈમેલ સરનામું (To) લખો." else "Please enter a valid recipient email."
+                    )
+                } else card
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            val token = gmailAccessToken
+            if (!token.isNullOrBlank()) {
+                executeSendEmailWithToken(draft.draftId, cleanTo, subject, body, token, language)
+                return@launch
+            }
+            when (val auth = GmailAssistantClient.requestGmailAuthorization(context)) {
+                is GmailAuthState.Authorized -> {
+                    gmailAccessToken = auth.accessToken
+                    _uiState.value = _uiState.value.copy(gmailConnected = true)
+                    executeSendEmailWithToken(draft.draftId, cleanTo, subject, body, auth.accessToken, language)
+                }
+                is GmailAuthState.NeedsConsent -> {
+                    pendingGmailOperation = PendingGmailOperation.SendEmail(draft.draftId, cleanTo, subject, body, language)
+                    _uiState.value = _uiState.value.copy(pendingGmailConsentIntent = auth.pendingIntent)
+                }
+                is GmailAuthState.Error -> {
+                    updateDraftCard(draft.draftId) { card ->
+                        if (card is AgentCardPayload.ComposeEmailConfirmationCard && card.draftId == draft.draftId) {
+                            card.copy(to = cleanTo, subject = subject, body = body, errorText = auth.message)
+                        } else card
+                    }
+                }
+            }
+        }
+    }
+
+    fun cancelComposeEmail(draftId: String) {
+        updateDraftCard(draftId) { card ->
+            if (card is AgentCardPayload.ComposeEmailConfirmationCard && card.draftId == draftId) {
+                card.copy(status = AgentDraftStatus.CANCELLED, errorText = "")
+            } else card
+        }
+    }
+
+    fun setGmailAccessTokenAndRetry(token: String?) {
+        _uiState.value = _uiState.value.copy(pendingGmailConsentIntent = null)
+        val op = pendingGmailOperation
+        pendingGmailOperation = null
+        if (token.isNullOrBlank()) return
+        gmailAccessToken = token
+        _uiState.value = _uiState.value.copy(gmailConnected = true)
+        viewModelScope.launch {
+            when (op) {
+                is PendingGmailOperation.FetchInbox -> {
+                    executeFetchEmailsWithToken(op.draftId, op.query, token, op.language)
+                }
+                is PendingGmailOperation.SendEmail -> {
+                    executeSendEmailWithToken(op.draftId, op.to, op.subject, op.body, token, op.language)
+                }
+                null -> Unit
+            }
+        }
+    }
+
+    private suspend fun executeFetchEmailsWithToken(
+        draftId: String,
+        query: String,
+        token: String,
+        language: AppLanguage
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val res = GmailAssistantClient.fetchRecentEmails(accessToken = token, query = query, maxResults = 6)
+        res.onSuccess { list ->
+            updateDraftCard(draftId) { card ->
+                if (card is AgentCardPayload.EmailSummaryCard && card.draftId == draftId) {
+                    card.copy(
+                        emails = list,
+                        needsGmailConnect = false,
+                        errorText = "",
+                        status = AgentDraftStatus.CONFIRMED
+                    )
+                } else card
+            }
+            val notice = AiAgentMessage(
+                isUser = false,
+                text = if (isGu) {
+                    "📧 Gmail ઇનબોક્સમાંથી ${list.size} ઈમેલ લોડ થઈ ગયા છે."
+                } else {
+                    "📧 Loaded ${list.size} email(s) from your Gmail inbox."
+                }
+            )
+            val updated = _uiState.value.messages + notice
+            _uiState.value = _uiState.value.copy(messages = updated)
+            saveTextHistory(updated)
+        }.onFailure { err ->
+            val expired = err.message.orEmpty().contains("401")
+            if (expired) {
+                gmailAccessToken = null
+                _uiState.value = _uiState.value.copy(gmailConnected = false)
+            }
+            updateDraftCard(draftId) { card ->
+                if (card is AgentCardPayload.EmailSummaryCard && card.draftId == draftId) {
+                    card.copy(
+                        needsGmailConnect = expired,
+                        errorText = err.localizedMessage ?: "Gmail fetch failed"
+                    )
+                } else card
+            }
+        }
+    }
+
+    private suspend fun executeSendEmailWithToken(
+        draftId: String,
+        to: String,
+        subject: String,
+        body: String,
+        token: String,
+        language: AppLanguage
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val res = GmailAssistantClient.sendEmail(accessToken = token, to = to, subject = subject, body = body)
+        res.onSuccess {
+            updateDraftCard(draftId) { card ->
+                if (card is AgentCardPayload.ComposeEmailConfirmationCard && card.draftId == draftId) {
+                    card.copy(
+                        to = to,
+                        subject = subject,
+                        body = body,
+                        status = AgentDraftStatus.CONFIRMED,
+                        errorText = ""
+                    )
+                } else card
+            }
+            val notice = AiAgentMessage(
+                isUser = false,
+                text = if (isGu) {
+                    "✅ '$to' ને તમારો ઈમેલ સફળતાપૂર્વક મોકલાઈ ગયો છે!"
+                } else {
+                    "✅ Email sent successfully to '$to'!"
+                }
+            )
+            val updated = _uiState.value.messages + notice
+            _uiState.value = _uiState.value.copy(messages = updated)
+            saveTextHistory(updated)
+        }.onFailure { err ->
+            if (err.message.orEmpty().contains("401")) {
+                gmailAccessToken = null
+                _uiState.value = _uiState.value.copy(gmailConnected = false)
+            }
+            updateDraftCard(draftId) { card ->
+                if (card is AgentCardPayload.ComposeEmailConfirmationCard && card.draftId == draftId) {
+                    card.copy(
+                        to = to,
+                        subject = subject,
+                        body = body,
+                        errorText = err.localizedMessage ?: if (isGu) "ઈમેલ મોકલવામાં ભૂલ આવી" else "Failed to send email"
+                    )
+                } else card
+            }
+        }
+    }
+
+    // --- SMART NOTES ---
+
+    fun confirmSmartNote(
+        draft: AgentCardPayload.SmartNoteCard,
+        title: String,
+        content: String,
+        category: String,
+        onSaveNote: (SmartNote, (Result<SmartNote>) -> Unit) -> Unit,
+        language: AppLanguage
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val note = SmartNote(
+            id = draft.noteId,
+            title = title.trim().ifBlank { if (isGu) "નવી નોંધ" else "New Note" },
+            content = content.trim(),
+            category = category.ifBlank { "PERSONAL" }
+        )
+        onSaveNote(note) { res ->
+            res.onSuccess { saved ->
+                updateDraftCard(draft.draftId) { card ->
+                    if (card is AgentCardPayload.SmartNoteCard && card.draftId == draft.draftId) {
+                        card.copy(
+                            noteId = saved.id,
+                            title = saved.title,
+                            content = saved.content,
+                            category = saved.category,
+                            status = AgentDraftStatus.CONFIRMED
+                        )
+                    } else card
+                }
+                val notice = AiAgentMessage(
+                    isUser = false,
+                    text = if (isGu) {
+                        "📝 નોંધ '${saved.title}' સફળતાપૂર્વક સેવ થઈ ગઈ છે!"
+                    } else {
+                        "📝 Smart Note '${saved.title}' saved!"
+                    }
+                )
+                val updated = _uiState.value.messages + notice
+                _uiState.value = _uiState.value.copy(messages = updated)
+                saveTextHistory(updated)
+            }
+        }
+    }
+
+    fun cancelSmartNote(draftId: String) {
+        updateDraftCard(draftId) { card ->
+            if (card is AgentCardPayload.SmartNoteCard && card.draftId == draftId) {
+                card.copy(status = AgentDraftStatus.CANCELLED)
+            } else card
+        }
+    }
+
+    // --- CONTACTS REFRESH & CARD STATUS HELPERS ---
+
+    fun refreshPhoneContactsOnCard(
+        draftId: String,
+        queryName: String,
+        members: List<FamilyMember>,
+        language: AppLanguage
+    ) {
+        val matches = PersonalAssistantHelpers.resolveContactsCombined(
+            context = applicationContext,
+            query = queryName,
+            familyMembers = members,
+            language = language
+        )
+        val hasPerm = PersonalAssistantHelpers.hasContactsPermission(applicationContext)
+        updateDraftCard(draftId) { card ->
+            if (card is AgentCardPayload.PhoneCallWhatsAppCard && card.draftId == draftId) {
+                card.copy(matches = matches, needsContactsPermission = !hasPerm)
+            } else card
+        }
+    }
+
+    fun markCardStatus(
+        draftId: String,
+        status: AgentDraftStatus,
+        extraFeedback: String = ""
+    ) {
+        updateDraftCard(draftId) { card ->
+            when (card) {
+                is AgentCardPayload.MapsNavigationCard ->
+                    if (card.draftId == draftId) card.copy(status = status) else card
+                is AgentCardPayload.TravelBookingCard ->
+                    if (card.draftId == draftId) card.copy(status = status) else card
+                is AgentCardPayload.PhoneCallWhatsAppCard ->
+                    if (card.draftId == draftId) card.copy(status = status) else card
+                is AgentCardPayload.CalendarAlarmCard ->
+                    if (card.draftId == draftId) card.copy(status = status) else card
+                is AgentCardPayload.MediaLauncherCard ->
+                    if (card.draftId == draftId) card.copy(status = status) else card
+                is AgentCardPayload.DeviceControlCard ->
+                    if (card.draftId == draftId) {
+                        card.copy(status = status, resultFeedback = extraFeedback)
+                    } else card
+                else -> card
             }
         }
     }

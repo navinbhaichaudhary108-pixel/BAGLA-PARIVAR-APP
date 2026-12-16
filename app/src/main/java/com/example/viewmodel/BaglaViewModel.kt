@@ -22,6 +22,7 @@ import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.ReleaseRepository
+import com.example.data.SmartNote
 import com.example.data.SyncDiagnosticsState
 import com.example.data.UiState
 import com.example.data.UpdateCheckResult
@@ -264,6 +265,7 @@ class BaglaViewModel(
     val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> = syncService.communityRecordsState
     val healthRecordsState: StateFlow<UiState<List<HealthRecord>>> = syncService.healthRecordsState
     val vyavaharEntriesState: StateFlow<UiState<List<VyavaharEntry>>> = syncService.vyavaharEntriesState
+    val smartNotesState: StateFlow<UiState<List<SmartNote>>> = syncService.smartNotesState
     val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> = syncService.publishedReleasesState
     val adminReleasesState: StateFlow<UiState<List<AppRelease>>> = syncService.adminReleasesState
     val adminBuildsState: StateFlow<UiState<List<AppBuild>>> = syncService.adminBuildsState
@@ -1264,6 +1266,34 @@ class BaglaViewModel(
             ecosystemRepository.deleteVyavaharEntry(currentUserId, entryId)
                 .onSuccess { syncService.clearWriteError() }
                 .onFailure { handleWriteFailure(it, "Delete Vyavahar") }
+        }
+    }
+
+    fun saveSmartNote(
+        note: SmartNote,
+        onComplete: (Result<SmartNote>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = ecosystemRepository.saveSmartNote(currentUserId, note)
+            res.onSuccess {
+                syncService.clearWriteError()
+                _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                    "સ્માર્ટ નોટ ક્લાઉડમાં સેવ થઈ."
+                } else {
+                    "Smart note saved to cloud."
+                }
+            }.onFailure { err ->
+                handleWriteFailure(err, "Save Smart Note")
+            }
+            onComplete(res)
+        }
+    }
+
+    fun deleteSmartNote(noteId: String) {
+        viewModelScope.launch {
+            ecosystemRepository.deleteSmartNote(currentUserId, noteId)
+                .onSuccess { syncService.clearWriteError() }
+                .onFailure { handleWriteFailure(it, "Delete Smart Note") }
         }
     }
 

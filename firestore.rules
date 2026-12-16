@@ -404,6 +404,17 @@ service cloud.firestore {
              hasValidTimestamps(data);
     }
 
+    function isValidSmartNote(data) {
+      return data.keys().hasOnly([
+               'title', 'content', 'category', 'pinned', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             (!('content' in data) || (data.content is string && data.content.size() <= 4000)) &&
+             data.category in ['PERSONAL', 'FAMILY', 'TRAVEL', 'REMINDER', 'WORK'] &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             hasValidTimestamps(data);
+    }
+
     function isValidGalleryItem(data) {
       return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.albumName is string && data.albumName.size() >= 1 && data.albumName.size() <= 80 &&
@@ -837,6 +848,16 @@ service cloud.firestore {
         allow create, update: if isOwner(userId) && isValidId(entryId) &&
                          isValidVyavaharEntry(incoming()) && (
                            (resource == null && incoming().keys().hasAll(['eventName', 'personName', 'amount', 'transactionType', 'createdAt', 'updatedAt'])) ||
+                           (resource != null && unchangedCreatedAt())
+                         );
+      }
+
+      // STRICT OWNER-ONLY AI AGENT SMART NOTES (not accessible to other users, family members, or admins)
+      match /notes/{noteId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(noteId) &&
+                         isValidSmartNote(incoming()) && (
+                           (resource == null && incoming().keys().hasAll(['title', 'category', 'createdAt', 'updatedAt'])) ||
                            (resource != null && unchangedCreatedAt())
                          );
       }

@@ -1842,10 +1842,302 @@ class BaglaDomainUnitTest {
         assertTrue(nonAdminFallback!!.cards.isEmpty())
         assertTrue(nonAdminFallback.replyText.contains("એડમિન"))
     }
+
+    @Test
+    fun aiAgentSuperAssistant_allTenToolsAndGujaratiIntentsWorkReliably() {
+        val service = com.example.ai.AiAgentService()
+        val members = listOf(
+            FamilyMember(
+                id = "m_karan",
+                fullName = "Karanbhai Patel",
+                gujaratiName = "કરણભાઈ પટેલ",
+                village = "રાણેસરી",
+                city = "પાલનપુર",
+                phone = "9876501234",
+                email = "karan.bagla@example.com"
+            ),
+            FamilyMember(
+                id = "m_navin",
+                fullName = "Navinbhai Patel",
+                gujaratiName = "નવીનભાઈ પટેલ",
+                village = "રાણેસરી",
+                city = "અમદાવાદ",
+                phone = "9898981111"
+            )
+        )
+        val notes = listOf(
+            com.example.data.SmartNote(
+                id = "note_1",
+                title = "અંબાજી પ્રવાસ",
+                content = "સવારે ૬ વાગ્યે નીકળવું અને પ્રસાદ લાવવો",
+                category = "TRAVEL"
+            )
+        )
+
+        // 1. Maps & Navigation tool + Gujarati fallback
+        val mapsRes = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_MAPS_NAVIGATION,
+            args = mapOf("destinationOrQuery" to "નજીકની હોસ્પિટલ", "mode" to "SEARCH"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val mapsCard = mapsRes.card as? com.example.ai.AgentCardPayload.MapsNavigationCard
+        assertNotNull(mapsCard)
+        assertEquals("SEARCH", mapsCard!!.mode)
+        assertTrue(
+            com.example.domain.PersonalAssistantHelpers.buildMapsWebFallbackUrl("Ambaji Temple", true)
+                .contains("destination=Ambaji+Temple")
+        )
+
+        val mapsFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "અંબાજી મંદિર જવાનો રસ્તો Google Maps પર બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        assertEquals(listOf(com.example.ai.AiAgentService.TOOL_MAPS_NAVIGATION), mapsFallback?.toolCallsExecuted)
+
+        // 2. Travel & Booking tool + provider filtering
+        val bookingOptions = com.example.domain.PersonalAssistantHelpers.buildBookingOptions(
+            origin = "Ahmedabad",
+            destination = "Ambaji",
+            date = "2026-12-20",
+            travelMode = "TRAIN"
+        )
+        assertTrue(bookingOptions.any { it.providerId == "IRCTC" })
+        assertTrue(bookingOptions.none { it.providerId == "REDBUS" })
+
+        val travelFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "અમદાવાદ થી અંબાજી ટ્રેન ટિકિટ બુકિંગ બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val travelCard = travelFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.TravelBookingCard
+        assertNotNull(travelCard)
+        assertEquals("TRAIN", travelCard!!.travelMode)
+        assertTrue(travelCard.bookingOptions.any { it.providerId == "IRCTC" })
+
+        // 3. Gmail Summarize & Compose + RFC2822 MIME formatting
+        val summarizeFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "મારા તાજેતરના Gmail ઈમેલ્સ બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val summaryCard = summarizeFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.EmailSummaryCard
+        assertNotNull(summaryCard)
+        assertTrue(summaryCard!!.needsGmailConnect)
+
+        val composeFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "કરણ ને ઈમેલ મોકલો કે કાલે મિટિંગ છે",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val composeCard = composeFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.ComposeEmailConfirmationCard
+        assertNotNull(composeCard)
+        assertEquals("karan.bagla@example.com", composeCard!!.to)
+
+        val mime = com.example.domain.GmailAssistantClient.buildRfc2822Message(
+            to = "karan.bagla@example.com",
+            subject = "Bagla Parivar Invite",
+            body = "Jai Shri Krishna"
+        )
+        assertTrue(mime.contains("To: karan.bagla@example.com\r\n"))
+        assertTrue(mime.contains("Subject: Bagla Parivar Invite\r\n"))
+        assertTrue(mime.endsWith("\r\n\r\nJai Shri Krishna"))
+
+        // 4. Smart Notes (LIST & CREATE)
+        val listNotesFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "મારી સાચવેલી નોંધો બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            smartNotes = notes
+        )
+        val listNoteCard = listNotesFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.SmartNoteCard
+        assertNotNull(listNoteCard)
+        assertEquals("LIST", listNoteCard!!.action)
+        assertEquals(1, listNoteCard.existingNotes.size)
+
+        val createNoteRes = service.executeLocalToolFromMap(
+            toolName = com.example.ai.AiAgentService.TOOL_MANAGE_NOTES,
+            args = mapOf("action" to "CREATE", "title" to "લગ્ન ખર્ચ", "content" to "માંડવો અને ભોજન"),
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI,
+            smartNotes = notes
+        )
+        val createNoteCard = createNoteRes.card as? com.example.ai.AgentCardPayload.SmartNoteCard
+        assertNotNull(createNoteCard)
+        assertEquals("CREATE", createNoteCard!!.action)
+        assertEquals("લગ્ન ખર્ચ", createNoteCard.title)
+
+        // 5. Call or WhatsApp unified family member match
+        val callFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "કરણભાઈ ને કૉલ કરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val callCard = callFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.PhoneCallWhatsAppCard
+        assertNotNull(callCard)
+        assertEquals("CALL", callCard!!.actionType)
+        assertTrue(callCard.matches.any { it.phone == "9876501234" && it.source == "FAMILY" })
+
+        // 6. Calendar & Native Alarm / Timer
+        val alarmFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "સવારે 6:30 નો એલાર્મ સેટ કરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val alarmCard = alarmFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.CalendarAlarmCard
+        assertNotNull(alarmCard)
+        assertEquals("ALARM", alarmCard!!.kind)
+        assertEquals(6, alarmCard.hour)
+        assertEquals(30, alarmCard.minute)
+
+        val timerFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "10 મિનિટ નો ટાઇમર સેટ કરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val timerCard = timerFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.CalendarAlarmCard
+        assertEquals("TIMER", timerCard?.kind)
+        assertEquals(600, timerCard?.durationSeconds)
+
+        // 7. Weather fallback & WMO weather code descriptions
+        val weatherFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "પાલનપુર નું આજનું હવામાન બતાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val weatherCard = weatherFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.WeatherInfoCard
+        assertNotNull(weatherCard)
+        assertTrue(weatherCard!!.query.contains("પાલનપુર"))
+        assertEquals("☀️", com.example.domain.PersonalAssistantHelpers.describeWmoCode(0).first)
+        assertEquals("⛈️", com.example.domain.PersonalAssistantHelpers.describeWmoCode(95).first)
+
+        // 8. Media & Utility App Launcher
+        val ytFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "YouTube પર શ્રી કૃષ્ણ ભજન ચલાવો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val ytCard = ytFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.MediaLauncherCard
+        assertNotNull(ytCard)
+        assertEquals("YOUTUBE", ytCard!!.targetType)
+
+        // 9. Device Control (Torch ON / Phone Silent)
+        val torchFallback = service.tryRunLocalOfflineFallback(
+            userMessage = "ફોનની ટોર્ચ ચાલુ કરો",
+            members = members,
+            familyProfiles = emptyList(),
+            language = AppLanguage.GUJARATI
+        )
+        val torchCard = torchFallback?.cards?.firstOrNull() as? com.example.ai.AgentCardPayload.DeviceControlCard
+        assertNotNull(torchCard)
+        assertEquals("FLASHLIGHT", torchCard!!.controlType)
+        assertEquals("ON", torchCard.actionValue)
+    }
+
+    @Test
+    fun relationshipFinder_richGujaratiKinshipVevaiGreatGrandchildAndCircle() {
+        val m = { id: String, gu: String, gender: String, father: String, mother: String, spouse: String, dob: String ->
+            FamilyMember(
+                id = id,
+                fullName = gu,
+                gujaratiName = gu,
+                gender = gender,
+                fatherId = father,
+                motherId = mother,
+                spouseId = spouse,
+                birthDate = dob
+            )
+        }
+        val members = listOf(
+            m("ggf", "ગોવદાભાઈ", "MALE", "", "", "ggm", "1920-01-01"),
+            m("ggm", "જમનાબેન", "FEMALE", "", "", "ggf", "1924-01-01"),
+            m("gf", "જગશીભાઈ", "MALE", "ggf", "ggm", "gm", "1945-05-05"),
+            m("gm", "ગંગાબેન", "FEMALE", "", "", "gf", "1948-06-06"),
+            m("mota", "જેઠાભાઈ", "MALE", "gf", "gm", "motiba", "1968-01-01"),
+            m("motiba", "સવિતાબેન", "FEMALE", "", "", "mota", "1970-01-01"),
+            m("father", "કાનાભાઈ", "MALE", "gf", "gm", "mother", "1972-03-10"),
+            m("kaka", "રમેશભાઈ", "MALE", "gf", "gm", "kaki", "1976-08-12"),
+            m("kaki", "રેખાબેન", "FEMALE", "", "", "kaka", "1978-09-12"),
+            m("foi", "કમળાબેન", "FEMALE", "gf", "gm", "fua", "1974-04-04"),
+            m("fua", "દિનેશભાઈ", "MALE", "", "", "foi", "1972-02-02"),
+            // Maternal side
+            m("nana", "રામજીભાઈ", "MALE", "", "", "nani", "1946-01-01"),
+            m("nani", "શાંતાબેન", "FEMALE", "", "", "nana", "1949-01-01"),
+            m("mother", "ગીતાબેન", "FEMALE", "nana", "nani", "father", "1975-05-05"),
+            m("mama", "ભરતભાઈ", "MALE", "nana", "nani", "mami", "1977-01-01"),
+            m("mami", "મીનાબેન", "FEMALE", "", "", "mama", "1979-01-01"),
+            m("masi", "સીતાબેન", "FEMALE", "nana", "nani", "masa", "1980-01-01"),
+            m("masa", "મહેશભાઈ", "MALE", "", "", "masi", "1978-01-01"),
+            // Self, younger brother, sister, wife, in-laws, son, daughter-in-law, grandchild
+            m("me", "નવીનભાઈ", "MALE", "father", "mother", "wife", "1995-08-15"),
+            m("ybro", "કિરણભાઈ", "MALE", "father", "mother", "", "1998-01-01"),
+            m("sis", "દિવ્યાબેન", "FEMALE", "father", "mother", "banevi", "1993-02-02"),
+            m("banevi", "હરેશભાઈ", "MALE", "", "", "sis", "1991-01-01"),
+            m("fil", "પ્રકાશભાઈ", "MALE", "", "", "mil", "1970-01-01"),
+            m("mil", "લક્ષ્મીબેન", "FEMALE", "", "", "fil", "1973-01-01"),
+            m("wife", "કાજલબેન", "FEMALE", "fil", "mil", "me", "1996-06-06"),
+            m("salo", "જયેશભાઈ", "MALE", "fil", "mil", "", "1999-01-01"),
+            m("son", "આરવ", "MALE", "me", "wife", "dil", "2020-01-01"),
+            m("dil", "માનસી", "FEMALE", "vevai", "vevan", "son", "2021-01-01"),
+            m("vevai", "અરવિંદભાઈ", "MALE", "", "", "vevan", "1992-01-01"),
+            m("vevan", "ઉષાબેન", "FEMALE", "", "", "vevai", "1994-01-01")
+        )
+
+        // 1. Bidirectional Great-Grandparent <-> Great-Grandchild (પરદાદા <-> પરપૌત્ર)
+        val pardada = RelationshipFinder.findRelationship(members, "me", "ggf", AppLanguage.GUJARATI)
+        assertEquals("પરદાદા", pardada.gujaratiTitle)
+        assertEquals(3, pardada.generationDifference)
+        assertEquals("ગોવદાભાઈ", pardada.commonAncestorGu)
+
+        val parpautra = RelationshipFinder.findRelationship(members, "ggf", "me", AppLanguage.GUJARATI)
+        assertEquals("પરપૌત્ર", parpautra.gujaratiTitle)
+        assertEquals(3, parpautra.generationDifference)
+
+        // 2. Paternal elder/younger uncles & aunts (મોટા બાપા, મોટી બા, કાકા, કાકી, ફોઈ, ફુઆ)
+        assertEquals("મોટા બાપા", RelationshipFinder.findRelationship(members, "me", "mota", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("મોટી બા", RelationshipFinder.findRelationship(members, "me", "motiba", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("કાકા", RelationshipFinder.findRelationship(members, "me", "kaka", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("કાકી", RelationshipFinder.findRelationship(members, "me", "kaki", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("ફોઈ", RelationshipFinder.findRelationship(members, "me", "foi", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("ફુઆ", RelationshipFinder.findRelationship(members, "me", "fua", AppLanguage.GUJARATI).gujaratiTitle)
+
+        // 3. Maternal uncles & aunts (મામા, મામી, માસી, માસા)
+        assertEquals("મામા", RelationshipFinder.findRelationship(members, "me", "mama", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("મામી", RelationshipFinder.findRelationship(members, "me", "mami", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("માસી", RelationshipFinder.findRelationship(members, "me", "masi", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("માસા", RelationshipFinder.findRelationship(members, "me", "masa", AppLanguage.GUJARATI).gujaratiTitle)
+
+        // 4. Marital & in-law Gujarati kinship (પત્ની, સાસુ, સસરા, સાળો, બનેવી, દિયર, નણંદ, પુત્રવધૂ, વેવાઈ, વેવાણ)
+        assertEquals("પત્ની", RelationshipFinder.findRelationship(members, "me", "wife", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("સસરા", RelationshipFinder.findRelationship(members, "me", "fil", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("સાસુ", RelationshipFinder.findRelationship(members, "me", "mil", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("સાળો", RelationshipFinder.findRelationship(members, "me", "salo", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("બનેવી", RelationshipFinder.findRelationship(members, "me", "banevi", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("દિયર", RelationshipFinder.findRelationship(members, "wife", "ybro", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("નણંદ", RelationshipFinder.findRelationship(members, "wife", "sis", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("પુત્રવધૂ", RelationshipFinder.findRelationship(members, "me", "dil", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("જમાઈ", RelationshipFinder.findRelationship(members, "vevai", "son", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("વેવાઈ", RelationshipFinder.findRelationship(members, "me", "vevai", AppLanguage.GUJARATI).gujaratiTitle)
+        assertEquals("વેવાણ", RelationshipFinder.findRelationship(members, "me", "vevan", AppLanguage.GUJARATI).gujaratiTitle)
+
+        // 5. Immediate family circle for "me" includes parents, wife, siblings, and son
+        val circle = RelationshipFinder.findImmediateFamilyCircle(members, "me", AppLanguage.GUJARATI)
+        val circleIds = circle.map { it.member.id }.toSet()
+        assertTrue(circleIds.containsAll(setOf("father", "mother", "wife", "ybro", "sis", "son")))
+        assertEquals(6, circle.size)
+    }
 }
-
-
-
-
-
 

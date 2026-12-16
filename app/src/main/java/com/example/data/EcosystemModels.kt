@@ -140,6 +140,20 @@ data class VyavaharEntry(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class SmartNote(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val content: String = "",
+    val category: String = "PERSONAL",
+    val pinned: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+val SMART_NOTE_CATEGORIES = listOf("PERSONAL", "FAMILY", "TRAVEL", "REMINDER", "WORK")
+
 const val CUSTOM_BUSINESS_CATEGORY_OPTION = "➕ અન્ય (જાતે નવી શ્રેણી લખો)"
 
 val BUSINESS_CATEGORIES = listOf(

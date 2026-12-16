@@ -2028,6 +2028,91 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
   );
 });
 
+test("AI Agent Smart Notes (/users/{uid}/notes): strict owner-only CRUD, allowlist, createdAt immutability & cross-user/admin denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = pastTime(8000);
+
+  // 1. Unauthenticated read/write fails
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("notes").get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("notes").doc("n1").set({
+      title: "Hack",
+      content: "Hack",
+      category: "PERSONAL",
+      pinned: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 2. Owner create succeeds (mirrors EcosystemRepository.buildSmartNoteFields)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").set({
+      title: "પ્રસંગ ખરીદી યાદી",
+      content: "કંકોત્રી અને પૂજા સામગ્રી લાવવી",
+      category: "FAMILY",
+      pinned: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 3. Owner list & partial update succeed
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notes").get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").update({
+      content: "કંકોત્રી, પૂજા સામગ્રી અને મીઠાઈ",
+      pinned: false,
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // 4. Reject createdAt tamper, invalid category, or extra ghost field
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").update({
+      createdAt: pastTime(500),
+      updatedAt: pastTime(500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_bad_cat").set({
+      title: "Bad Category",
+      content: "Test",
+      category: "INVALID_CAT",
+      pinned: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_extra").set({
+      id: "note_extra",
+      title: "Extra ID",
+      content: "Test",
+      category: "PERSONAL",
+      pinned: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // 5. Strict owner-only isolation: neither Bob nor Bootstrapped Admin can read or delete Alice's notes
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("notes").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").get());
+  await assertFails(adminDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").delete());
+
+  // 6. Owner delete succeeds
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").delete());
+});
+
+
 
 
 

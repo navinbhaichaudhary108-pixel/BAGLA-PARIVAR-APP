@@ -291,7 +291,8 @@ fun FamilyTreeScreen(
                     currentUserName = currentUserName,
                     currentUserEmail = currentUserEmail,
                     onOpenMemberProfile = onOpenMemberProfile,
-                    onHighlightPathInTree = onHighlightPathInTree
+                    onHighlightPathInTree = onHighlightPathInTree,
+                    showHeader = false
                 )
             }
         }

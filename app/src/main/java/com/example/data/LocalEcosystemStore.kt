@@ -319,6 +319,42 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putString(KEY_VYAVAHAR, arr.toString()).apply()
     }
 
+    // --- SMART NOTES ---
+    fun loadSmartNotes(): List<SmartNote> = runCatching {
+        val raw = prefs.getString(KEY_SMART_NOTES, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    SmartNote(
+                        id = o.optString("id"),
+                        title = o.optString("title"),
+                        content = o.optString("content"),
+                        category = o.optString("category", "PERSONAL"),
+                        pinned = o.optBoolean("pinned", false)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun saveSmartNotes(list: List<SmartNote>) {
+        val arr = JSONArray()
+        list.forEach { n ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", n.id)
+                    put("title", n.title)
+                    put("content", n.content)
+                    put("category", n.category)
+                    put("pinned", n.pinned)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_SMART_NOTES, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "bagla_parivar_ecosystem_store"
         private const val KEY_FONT_SCALE = "ui_font_scale"
@@ -331,6 +367,7 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_COMMUNITY = "eco_community_json"
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
+        private const val KEY_SMART_NOTES = "eco_smart_notes_json"
         private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
         private val LEGACY_PLACEHOLDER_GITHUB_REPOS = setOf(
             "baglaparivar/android",

@@ -22,6 +22,7 @@ import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
 import com.example.data.ReleaseRepository
+import com.example.data.SmartNote
 import com.example.data.StreamSyncMeta
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
@@ -521,6 +522,10 @@ class GlobalBaglaSyncService(
     val vyavaharEntriesState: StateFlow<UiState<List<VyavaharEntry>>> =
         ecosystemRepository.observeVyavaharEntries(currentUserId, ::recordMeta)
             .toGlobalUiState("vyavahar_entries", "Failed to load vyavahar diary")
+
+    val smartNotesState: StateFlow<UiState<List<SmartNote>>> =
+        ecosystemRepository.observeSmartNotes(currentUserId, ::recordMeta)
+            .toGlobalUiState("smart_notes", "Failed to load smart notes")
 
     // 7. Global APK Releases (`families/bagla_parivar_global/releases`) & Admin Builds
     val publishedReleasesState: StateFlow<UiState<List<AppRelease>>> =

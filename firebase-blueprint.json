@@ -242,6 +242,20 @@
       },
       "required": ["eventName", "personName", "amount", "transactionType", "createdAt", "updatedAt"]
     },
+    "SmartNote": {
+      "title": "SmartNote",
+      "description": "Strict owner-only cloud-synced personal/family Smart Note created or edited via AI Agent.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "category": { "type": "string", "enum": ["PERSONAL", "FAMILY", "TRAVEL", "REMINDER", "WORK"] },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "createdAt", "updatedAt"]
+    },
     "GalleryItem": {
       "title": "GalleryItem",
       "description": "Family photo gallery item metadata.",
@@ -514,6 +528,10 @@
     "/users/{userId}/vyavahar_entries/{entryId}": {
       "schema": { "$ref": "#/entities/VyavaharEntry" },
       "description": "Strict owner-only Private Vyavahar Diary entries."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/SmartNote" },
+      "description": "Strict owner-only AI Agent Smart Notes."
     },
     "/app_releases/{releaseId}": {
       "schema": { "$ref": "#/entities/AppRelease" },

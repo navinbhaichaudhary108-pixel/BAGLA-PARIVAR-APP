@@ -1,14 +1,22 @@
 package com.example.ai
 
+import android.content.Context
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.data.SmartNote
 import com.example.domain.BaglaIdSystem
+import com.example.domain.BookingDeepLink
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.DeviceContactMatch
+import com.example.domain.GmailAssistantClient
+import com.example.domain.GmailMessageSummary
 import com.example.domain.GujaratiTransliterator
 import com.example.domain.MemberIdGenerator
+import com.example.domain.PersonalAssistantHelpers
 import com.example.domain.RelationshipFinder
 import com.example.domain.RelationshipResult
+import com.example.domain.WeatherForecastResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -92,6 +100,101 @@ sealed class AgentCardPayload {
         val updatedCount: Int = 0,
         val errorText: String = ""
     ) : AgentCardPayload()
+
+    data class MapsNavigationCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val destinationOrQuery: String,
+        val mode: String, // "NAVIGATE" or "SEARCH"
+        val subtitle: String = "",
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class TravelBookingCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val origin: String,
+        val destination: String,
+        val date: String,
+        val travelMode: String, // "TRAIN", "BUS", "FLIGHT", "HOTEL", "CAB", "ALL"
+        val routeSummary: String,
+        val bookingOptions: List<BookingDeepLink>,
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class EmailSummaryCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val query: String,
+        val emails: List<GmailMessageSummary>,
+        val needsGmailConnect: Boolean = false,
+        val errorText: String = "",
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class ComposeEmailConfirmationCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val to: String,
+        val subject: String,
+        val body: String,
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING,
+        val errorText: String = ""
+    ) : AgentCardPayload()
+
+    data class SmartNoteCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val noteId: String = "",
+        val action: String, // "CREATE", "LIST", "EDIT"
+        val title: String,
+        val content: String,
+        val category: String = "PERSONAL",
+        val existingNotes: List<SmartNote> = emptyList(),
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class PhoneCallWhatsAppCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val actionType: String, // "CALL", "WHATSAPP", "BOTH"
+        val queryName: String,
+        val matches: List<DeviceContactMatch>,
+        val customPhone: String = "",
+        val messageText: String = "",
+        val needsContactsPermission: Boolean = false,
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class CalendarAlarmCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val kind: String, // "ALARM", "TIMER", "CALENDAR"
+        val title: String,
+        val hour: Int = 7,
+        val minute: Int = 0,
+        val durationSeconds: Int = 300,
+        val dateIso: String = "",
+        val location: String = "",
+        val description: String = "",
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class WeatherInfoCard(
+        val query: String,
+        val forecast: WeatherForecastResult? = null,
+        val errorMessage: String = ""
+    ) : AgentCardPayload()
+
+    data class MediaLauncherCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val targetType: String, // "YOUTUBE", "GOOGLE_PAY", "PHONEPE", "UPI", "CAMERA", "CALCULATOR", "GOOGLE_KEEP"
+        val title: String,
+        val query: String = "",
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING
+    ) : AgentCardPayload()
+
+    data class DeviceControlCard(
+        val draftId: String = UUID.randomUUID().toString(),
+        val controlType: String, // "FLASHLIGHT", "RINGER", "VOLUME", "QUICK_SETTING"
+        val actionValue: String,
+        val summaryText: String,
+        val status: AgentDraftStatus = AgentDraftStatus.PENDING,
+        val resultFeedback: String = ""
+    ) : AgentCardPayload()
 }
 
 data class AgentConversationTurn(
@@ -134,18 +237,24 @@ class AiAgentService(
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         language: AppLanguage,
-        isAdmin: Boolean = false
+        isAdmin: Boolean = false,
+        appContext: Context? = null,
+        smartNotes: List<SmartNote> = emptyList(),
+        gmailAccessToken: String? = null
     ): AgentTurnResult = withContext(Dispatchers.IO) {
         val isGu = language == AppLanguage.GUJARATI
 
-        // If no API key is set, immediately attempt local family engine before failing
+        // If no API key is set, immediately attempt local super-assistant engine before failing
         if (apiKey.isBlank()) {
-            tryRunLocalOfflineFallback(
+            tryRunLocalOfflineFallbackAsync(
                 userMessage = userMessage,
                 members = members,
                 familyProfiles = familyProfiles,
                 language = language,
-                isAdmin = isAdmin
+                isAdmin = isAdmin,
+                appContext = appContext,
+                smartNotes = smartNotes,
+                gmailAccessToken = gmailAccessToken
             )?.let { return@withContext it }
             throw GeminiApiException(
                 httpCode = 401,
@@ -154,7 +263,7 @@ class AiAgentService(
             )
         }
 
-        val systemInstruction = buildAgentSystemInstruction(members, familyProfiles, language, isAdmin)
+        val systemInstruction = buildAgentSystemInstruction(members, familyProfiles, language, isAdmin, smartNotes.size, !gmailAccessToken.isNullOrBlank())
         val toolsJson = buildToolDeclarations()
 
         // Construct multi-turn Gemini contents array (compact history window of last 8 turns)
@@ -226,17 +335,20 @@ class AiAgentService(
                     contents.put(modelContent)
                 }
 
-                // Execute each requested tool locally against live Firestore-synced family data
+                // Execute each requested tool locally/async against Firestore data & Android capabilities
                 val responseParts = JSONArray()
                 for ((toolName, args) in functionCalls) {
                     executedToolNames.add(toolName)
-                    val toolOutput = executeLocalTool(
+                    val toolOutput = executeTool(
                         toolName = toolName,
                         args = args,
                         members = members,
                         familyProfiles = familyProfiles,
                         language = language,
-                        isAdmin = isAdmin
+                        isAdmin = isAdmin,
+                        appContext = appContext,
+                        smartNotes = smartNotes,
+                        gmailAccessToken = gmailAccessToken
                     )
                     toolOutput.card?.let { collectedCards.add(it) }
 
@@ -272,13 +384,16 @@ class AiAgentService(
                     toolCallsExecuted = executedToolNames
                 )
             }
-            // Instant offline/local fallback for family database queries (blood group, village, name, ID card, relation, WhatsApp)
-            tryRunLocalOfflineFallback(
+            // Instant offline/local fallback for family database & device super-assistant queries
+            tryRunLocalOfflineFallbackAsync(
                 userMessage = userMessage,
                 members = members,
                 familyProfiles = familyProfiles,
                 language = language,
-                isAdmin = isAdmin
+                isAdmin = isAdmin,
+                appContext = appContext,
+                smartNotes = smartNotes,
+                gmailAccessToken = gmailAccessToken
             )?.let { return@withContext it }
 
             throw apiOrNetworkErr
@@ -433,7 +548,9 @@ class AiAgentService(
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         language: AppLanguage,
-        isAdmin: Boolean = false
+        isAdmin: Boolean = false,
+        notesCount: Int = 0,
+        gmailConnected: Boolean = false
     ): String {
         val villages = members.mapNotNull { it.village.trim().ifBlank { it.city.trim() }.takeIf { v -> v.isNotBlank() } }
             .distinct()
@@ -453,23 +570,26 @@ class AiAgentService(
         }
 
         return buildString {
-            appendLine("You are the dedicated BAGLA PARIVAR AI Agent ('સ્માર્ટ પરિવાર સહાયક').")
-            appendLine("You help members execute real family actions via your registered tools.")
+            appendLine("You are the BAGLA PARIVAR Super-Assistant AI Agent ('સ્માર્ટ પરિવાર સહાયક').")
+            appendLine("You manage both Bagla Parivar family data AND real personal Android assistant tasks via your registered tools.")
             appendLine(langRule)
             appendLine("Current date: $today.")
-            appendLine("Current user Admin status: ${if (isAdmin) "VERIFIED ADMIN (can prepare bulk updates)" else "REGULAR MEMBER (cannot perform bulk updates)"}.")
+            appendLine("Admin status: ${if (isAdmin) "VERIFIED ADMIN (can prepare bulk updates)" else "REGULAR MEMBER"}. Saved notes: $notesCount. Gmail connected: $gmailConnected.")
             appendLine("Live family database overview: ${members.size} members, ${familyProfiles.size} family profiles.")
             if (villages.isNotBlank()) appendLine("Known villages/cities: $villages.")
             if (bloodGroups.isNotBlank()) appendLine("Available blood groups: $bloodGroups.")
             appendLine("STRICT TOOL RULES:")
-            appendLine("1. ALWAYS call `search_members` when the user looks for members by name, village, city, blood group, or occupation/business.")
-            appendLine("2. ALWAYS call `find_relationship` when the user asks how two family members are related.")
-            appendLine("3. ALWAYS call `prepare_add_member` once you have at least the new member's name (and ask politely for missing details if not even a name is provided). Never claim it is already saved; tell the user to tap 'સેવ કરો' on the confirmation card.")
-            appendLine("4. ALWAYS call `create_family_event` when the user wants to announce/add a wedding, gathering, birthday, besna, or family event. Tell the user to tap 'પ્રકાશિત કરો' to publish.")
-            appendLine("5. ALWAYS call `generate_member_id_card` when the user asks for a Digital ID Card for a specific member.")
-            appendLine("6. ALWAYS call `draft_whatsapp_message` when the user asks to write a Gujarati WhatsApp invitation, birthday wish, festival greeting, blood request, or family notice.")
-            appendLine("7. ALWAYS call `prepare_bulk_update_members` when the user asks to update a field (such as village, city, taluka, district, state, country, branchName, or currentLocation) across multiple or all family members or members with empty fields. Never claim the update is already written; tell the Admin to tap '✅ કન્ફર્મ અને અપડેટ કરો' on the confirmation card.")
-            appendLine("Keep responses concise (2-4 lines) because interactive UI cards display the full structured details.")
+            appendLine("1. Family DB: Use `search_members`, `find_relationship`, `prepare_add_member`, `create_family_event`, `generate_member_id_card`, `draft_whatsapp_message`, `prepare_bulk_update_members` as appropriate.")
+            appendLine("2. Maps & Navigation: ALWAYS call `maps_and_navigation` for directions, nearby places (hospitals, petrol pumps, ATMs, temples, hotels), or navigating to a member's village/business.")
+            appendLine("3. Travel & Bookings: ALWAYS call `travel_and_booking` for trip itineraries, trains (IRCTC), buses (GSRTC/RedBus), flights, hotels, or cabs (Uber/Ola). Include a helpful Gujarati route tip in `routeSummary`.")
+            appendLine("4. Gmail: ALWAYS call `summarize_emails` to check/summarize inbox emails, or `compose_email` to prepare an email draft confirmation card (never claim sent until user taps send).")
+            appendLine("5. Smart Notes: ALWAYS call `manage_notes` to create, list, or edit personal/family notes.")
+            appendLine("6. Call / WhatsApp: ALWAYS call `call_or_whatsapp` when the user asks to call or send a direct WhatsApp message to any family member or phone contact.")
+            appendLine("7. Alarms & Calendar: ALWAYS call `calendar_and_alarms` to set alarms, countdown timers, or Google Calendar events.")
+            appendLine("8. Live Weather: ALWAYS call `weather_and_info` when asked for weather, temperature, rain, or forecast in any city/village.")
+            appendLine("9. Media & Apps: ALWAYS call `media_launcher` to search YouTube/bhajans or open Google Pay, PhonePe, UPI, Camera, Calculator, or Google Keep.")
+            appendLine("10. Device Controls: ALWAYS call `control_device` for Flashlight torch, Ringer Silent/Vibrate/Normal, Volume, or Quick Settings (Wi-Fi, Bluetooth, Brightness, Location).")
+            appendLine("Keep replies concise (2-4 lines) because interactive UI confirmation cards display the full details and action buttons.")
         }
     }
 
@@ -640,6 +760,237 @@ class AiAgentService(
             }
         )
 
+        // 8. maps_and_navigation
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_MAPS_NAVIGATION)
+                put("description", "Open Google Maps turn-by-turn navigation, search nearby places (hospitals, petrol pumps, ATMs, temples, hotels), or navigate to a family member's village/business address.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("destinationOrQuery", stringProp("Place name, address, member name/village, or nearby query like 'Hospital near Palanpur'"))
+                                put("mode", stringProp("NAVIGATE for turn-by-turn directions, or SEARCH for nearby places"))
+                            }
+                        )
+                        put("required", JSONArray().put("destinationOrQuery"))
+                    }
+                )
+            }
+        )
+
+        // 9. travel_and_booking
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_TRAVEL_BOOKING)
+                put("description", "Plan trips (route tips, distance, itinerary) and generate one-tap booking deep-links for IRCTC trains, GSRTC/RedBus buses, Google Flights, Google Hotels, MakeMyTrip, Uber, and Ola.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("origin", stringProp("Starting city or village (optional)"))
+                                put("destination", stringProp("Destination city, pilgrimage spot, or address"))
+                                put("date", stringProp("Travel date in YYYY-MM-DD format (optional)"))
+                                put("travelMode", stringProp("One of: ALL, TRAIN, BUS, FLIGHT, HOTEL, CAB"))
+                                put("routeSummary", stringProp("Concise Gujarati/English route guidance, distance, or itinerary tips"))
+                            }
+                        )
+                        put("required", JSONArray().put("destination"))
+                    }
+                )
+            }
+        )
+
+        // 10. summarize_emails
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_SUMMARIZE_EMAILS)
+                put("description", "Read and summarize the user's recent or unread Gmail inbox messages.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("query", stringProp("Gmail search query, e.g., 'in:inbox', 'is:unread', or sender keyword"))
+                            }
+                        )
+                    }
+                )
+            }
+        )
+
+        // 11. compose_email
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_COMPOSE_EMAIL)
+                put("description", "Prepare an editable email confirmation card before sending via Gmail. Never sends automatically until user taps Send.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("to", stringProp("Recipient email address (or member name to look up email)"))
+                                put("subject", stringProp("Email subject line"))
+                                put("body", stringProp("Respectful email body text"))
+                            }
+                        )
+                        put("required", JSONArray().put("subject").put("body"))
+                    }
+                )
+            }
+        )
+
+        // 12. manage_notes
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_MANAGE_NOTES)
+                put("description", "Create, list, or edit personal/family Smart Notes stored in cloud & local storage.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("action", stringProp("CREATE, LIST, or EDIT"))
+                                put("title", stringProp("Note title"))
+                                put("content", stringProp("Note content or text to append"))
+                                put("category", stringProp("One of: PERSONAL, FAMILY, TRAVEL, REMINDER, WORK"))
+                            }
+                        )
+                        put("required", JSONArray().put("action"))
+                    }
+                )
+            }
+        )
+
+        // 13. call_or_whatsapp
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_CALL_OR_WHATSAPP)
+                put("description", "Search both Bagla Parivar Directory and Android Phone Contacts to place a direct phone call or send a WhatsApp message.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("actionType", stringProp("CALL, WHATSAPP, or BOTH"))
+                                put("contactQuery", stringProp("Person name or phone number"))
+                                put("messageText", stringProp("Optional WhatsApp message text"))
+                            }
+                        )
+                        put("required", JSONArray().put("actionType").put("contactQuery"))
+                    }
+                )
+            }
+        )
+
+        // 14. calendar_and_alarms
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_CALENDAR_ALARMS)
+                put("description", "Create a native Android alarm, countdown timer, or Google Calendar event.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("kind", stringProp("ALARM, TIMER, or CALENDAR"))
+                                put("title", stringProp("Alarm label, timer label, or calendar event title"))
+                                put("hour", stringProp("24-hour value 0-23 for ALARM or CALENDAR"))
+                                put("minute", stringProp("Minute 0-59 for ALARM or CALENDAR"))
+                                put("durationSeconds", stringProp("Duration in seconds for TIMER (e.g., 600 for 10 minutes)"))
+                                put("dateIso", stringProp("Date YYYY-MM-DD for CALENDAR events"))
+                                put("location", stringProp("Optional venue/location for CALENDAR"))
+                                put("description", stringProp("Optional notes/description"))
+                            }
+                        )
+                        put("required", JSONArray().put("kind").put("title"))
+                    }
+                )
+            }
+        )
+
+        // 15. weather_and_info
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_WEATHER_INFO)
+                put("description", "Fetch real-time live weather temperature, humidity, wind, and rain forecast for any village or city.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("locationQuery", stringProp("City, town, or village name (e.g., Palanpur, Tharad, Ahmedabad)"))
+                            }
+                        )
+                        put("required", JSONArray().put("locationQuery"))
+                    }
+                )
+            }
+        )
+
+        // 16. media_launcher
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_MEDIA_LAUNCHER)
+                put("description", "Open YouTube video/bhajan search, Google Pay, PhonePe, UPI payment, Camera, Calculator, or Google Keep.")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("targetType", stringProp("YOUTUBE, GOOGLE_PAY, PHONEPE, UPI, CAMERA, CALCULATOR, or GOOGLE_KEEP"))
+                                put("query", stringProp("Search query if YOUTUBE (e.g., 'શ્રી કૃષ્ણ ભજન')"))
+                                put("title", stringProp("Friendly Gujarati/English display title"))
+                            }
+                        )
+                        put("required", JSONArray().put("targetType"))
+                    }
+                )
+            }
+        )
+
+        // 17. control_device
+        declarations.put(
+            JSONObject().apply {
+                put("name", TOOL_CONTROL_DEVICE)
+                put("description", "Control phone hardware or open Quick Settings: Flashlight torch (ON/OFF), Ringer mode (SILENT/VIBRATE/NORMAL), Media Volume (UP/DOWN/MAX/MUTE), or Quick Settings (WIFI/BLUETOOTH/BRIGHTNESS/LOCATION/VOLUME).")
+                put(
+                    "parameters",
+                    JSONObject().apply {
+                        put("type", "OBJECT")
+                        put(
+                            "properties",
+                            JSONObject().apply {
+                                put("controlType", stringProp("FLASHLIGHT, RINGER, VOLUME, or QUICK_SETTING"))
+                                put("actionValue", stringProp("ON/OFF for FLASHLIGHT; SILENT/VIBRATE/NORMAL for RINGER; UP/DOWN/MAX/MUTE for VOLUME; WIFI/BLUETOOTH/BRIGHTNESS/LOCATION/VOLUME for QUICK_SETTING"))
+                            }
+                        )
+                        put("required", JSONArray().put("controlType").put("actionValue"))
+                    }
+                )
+            }
+        )
+
         return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
     }
 
@@ -657,6 +1008,42 @@ class AiAgentService(
         val fields: Map<String, Any?>,
         val card: AgentCardPayload? = null
     )
+
+    internal suspend fun executeTool(
+        toolName: String,
+        args: JSONObject,
+        members: List<FamilyMember>,
+        familyProfiles: List<FamilyProfile>,
+        language: AppLanguage,
+        isAdmin: Boolean = false,
+        appContext: Context? = null,
+        smartNotes: List<SmartNote> = emptyList(),
+        gmailAccessToken: String? = null
+    ): ToolExecutionOutput {
+        val argMap = jsonObjectToStringMap(args)
+        if (toolName == TOOL_WEATHER_INFO) {
+            val out = execWeatherInfoAsync(argMap, language)
+            return ToolExecutionOutput(jsonPayload = mapToJsonObject(out.fields), card = out.card)
+        }
+        if (toolName == TOOL_SUMMARIZE_EMAILS) {
+            val out = execSummarizeEmailsAsync(argMap, gmailAccessToken, language)
+            return ToolExecutionOutput(jsonPayload = mapToJsonObject(out.fields), card = out.card)
+        }
+        val pure = executeLocalToolFromMap(
+            toolName = toolName,
+            args = argMap,
+            members = members,
+            familyProfiles = familyProfiles,
+            language = language,
+            isAdmin = isAdmin,
+            appContext = appContext,
+            smartNotes = smartNotes
+        )
+        return ToolExecutionOutput(
+            jsonPayload = mapToJsonObject(pure.fields),
+            card = pure.card
+        )
+    }
 
     internal fun executeLocalTool(
         toolName: String,
@@ -687,7 +1074,9 @@ class AiAgentService(
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         language: AppLanguage,
-        isAdmin: Boolean = false
+        isAdmin: Boolean = false,
+        appContext: Context? = null,
+        smartNotes: List<SmartNote> = emptyList()
     ): PureToolExecutionOutput {
         return when (toolName) {
             TOOL_SEARCH_MEMBERS -> execSearchMembers(args, members, language)
@@ -697,6 +1086,29 @@ class AiAgentService(
             TOOL_GENERATE_MEMBER_ID_CARD -> execGenerateMemberIdCard(args, members, familyProfiles, language)
             TOOL_DRAFT_WHATSAPP_MESSAGE -> execDraftWhatsAppMessage(args, members)
             TOOL_PREPARE_BULK_UPDATE_MEMBERS -> execPrepareBulkUpdateMembers(args, members, isAdmin, language)
+            TOOL_MAPS_NAVIGATION -> execMapsNavigation(args, members, language)
+            TOOL_TRAVEL_BOOKING -> execTravelBooking(args, language)
+            TOOL_SUMMARIZE_EMAILS -> PureToolExecutionOutput(
+                fields = mapOf("needsGmailConnect" to true, "query" to args["query"].orEmpty().ifBlank { "in:inbox" }),
+                card = AgentCardPayload.EmailSummaryCard(
+                    query = args["query"].orEmpty().ifBlank { "in:inbox" },
+                    emails = emptyList(),
+                    needsGmailConnect = true
+                )
+            )
+            TOOL_COMPOSE_EMAIL -> execComposeEmail(args, members)
+            TOOL_MANAGE_NOTES -> execManageNotes(args, smartNotes, language)
+            TOOL_CALL_OR_WHATSAPP -> execCallOrWhatsApp(args, members, language, appContext)
+            TOOL_CALENDAR_ALARMS -> execCalendarAlarms(args, language)
+            TOOL_WEATHER_INFO -> {
+                val q = args["locationQuery"].orEmpty().ifBlank { "Palanpur" }
+                PureToolExecutionOutput(
+                    fields = mapOf("locationQuery" to q, "ready" to true),
+                    card = AgentCardPayload.WeatherInfoCard(query = q, forecast = null)
+                )
+            }
+            TOOL_MEDIA_LAUNCHER -> execMediaLauncher(args, language)
+            TOOL_CONTROL_DEVICE -> execControlDevice(args, language)
             else -> PureToolExecutionOutput(
                 fields = mapOf("error" to "Unknown tool: $toolName")
             )
@@ -1149,6 +1561,460 @@ class AiAgentService(
         append("— બગલા પરિવાર 🌳")
     }
 
+    private fun execMapsNavigation(
+        args: Map<String, String>,
+        members: List<FamilyMember>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val rawQuery = args["destinationOrQuery"].orEmpty().trim()
+        val rawMode = args["mode"].orEmpty().trim().uppercase(Locale.US)
+        val mode = if (rawMode == "SEARCH" || rawMode == "NEARBY") "SEARCH" else "NAVIGATE"
+
+        // If query references a Bagla Parivar member without explicit street address, enrich with saved village/business location
+        val matchedMember = findBestMemberMatch(members, rawQuery)
+        val resolvedDestination = if (matchedMember != null && matchedMember.primaryLocation().isNotBlank()) {
+            val loc = matchedMember.address.ifBlank { matchedMember.primaryLocation() }
+            if (rawQuery.contains(loc, ignoreCase = true)) rawQuery else "$loc (${matchedMember.displayName(language)})"
+        } else {
+            rawQuery.ifBlank { "Ranesari, Gujarat" }
+        }
+        val uriPreview = if (mode == "SEARCH") {
+            PersonalAssistantHelpers.buildMapsSearchUri(resolvedDestination)
+        } else {
+            PersonalAssistantHelpers.buildMapsNavigationUri(resolvedDestination)
+        }
+        val subtitle = if (matchedMember != null) {
+            matchedMember.respectfulDisplayName(language) + " • " + matchedMember.primaryLocation()
+        } else {
+            if (mode == "SEARCH") {
+                if (language == AppLanguage.GUJARATI) "Google Maps પર નજીકના સ્થળોની શોધ" else "Google Maps Nearby Search"
+            } else {
+                if (language == AppLanguage.GUJARATI) "Google Maps ટર્ન-બાય-ટર્ન નેવિગેશન" else "Google Maps Turn-by-Turn Navigation"
+            }
+        }
+        val card = AgentCardPayload.MapsNavigationCard(
+            destinationOrQuery = resolvedDestination,
+            mode = mode,
+            subtitle = subtitle
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "ready" to true,
+                "destinationOrQuery" to resolvedDestination,
+                "mode" to mode,
+                "mapsUri" to uriPreview
+            ),
+            card = card
+        )
+    }
+
+    private fun execTravelBooking(
+        args: Map<String, String>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        val origin = args["origin"].orEmpty().trim()
+        val destination = args["destination"].orEmpty().trim().ifBlank { "Ambaji" }
+        val date = args["date"].orEmpty().trim()
+        val travelMode = args["travelMode"].orEmpty().trim().uppercase(Locale.US).ifBlank { "ALL" }
+        val routeSummary = args["routeSummary"].orEmpty().trim().ifBlank {
+            if (isGu) {
+                val route = listOf(origin, destination).filter { it.isNotBlank() }.joinToString(" ➔ ")
+                "$route માટે ટ્રેન (IRCTC), બસ (GSRTC / RedBus), ફ્લાઇટ, હોટેલ અને કેબ બુકિંગ વિકલ્પો તૈયાર છે."
+            } else {
+                val route = listOf(origin, destination).filter { it.isNotBlank() }.joinToString(" -> ")
+                "Booking links ready for $route across IRCTC, GSRTC, RedBus, Flights, Hotels, and Cabs."
+            }
+        }
+        val options = PersonalAssistantHelpers.buildBookingOptions(
+            origin = origin,
+            destination = destination,
+            date = date,
+            travelMode = travelMode
+        )
+        val card = AgentCardPayload.TravelBookingCard(
+            origin = origin,
+            destination = destination,
+            date = date,
+            travelMode = travelMode,
+            routeSummary = routeSummary,
+            bookingOptions = options
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "ready" to true,
+                "origin" to origin,
+                "destination" to destination,
+                "date" to date,
+                "travelMode" to travelMode,
+                "optionCount" to options.size
+            ),
+            card = card
+        )
+    }
+
+    private suspend fun execSummarizeEmailsAsync(
+        args: Map<String, String>,
+        gmailAccessToken: String?,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        val query = args["query"].orEmpty().trim().ifBlank { "in:inbox" }
+        if (gmailAccessToken.isNullOrBlank()) {
+            return PureToolExecutionOutput(
+                fields = mapOf(
+                    "needsGmailConnect" to true,
+                    "query" to query,
+                    "message" to if (isGu) {
+                        "Gmail ઈમેલ્સ વાંચવા માટે કૃપા કરીને કાર્ડ પર 'Gmail કનેક્ટ કરો' ટેપ કરો."
+                    } else {
+                        "Tap 'Connect Gmail' on the card to authorize Gmail access."
+                    }
+                ),
+                card = AgentCardPayload.EmailSummaryCard(
+                    query = query,
+                    emails = emptyList(),
+                    needsGmailConnect = true
+                )
+            )
+        }
+        val res = GmailAssistantClient.fetchRecentEmails(accessToken = gmailAccessToken, query = query, maxResults = 6)
+        return res.fold(
+            onSuccess = { list ->
+                PureToolExecutionOutput(
+                    fields = mapOf(
+                        "needsGmailConnect" to false,
+                        "count" to list.size,
+                        "emails" to list.map {
+                            mapOf("from" to it.from, "subject" to it.subject, "snippet" to it.snippet, "unread" to it.isUnread)
+                        }
+                    ),
+                    card = AgentCardPayload.EmailSummaryCard(
+                        query = query,
+                        emails = list,
+                        needsGmailConnect = false
+                    )
+                )
+            },
+            onFailure = { err ->
+                val isAuthErr = err.message.orEmpty().contains("401") || err.message.orEmpty().contains("403")
+                PureToolExecutionOutput(
+                    fields = mapOf(
+                        "needsGmailConnect" to isAuthErr,
+                        "error" to (err.localizedMessage ?: "Gmail fetch failed")
+                    ),
+                    card = AgentCardPayload.EmailSummaryCard(
+                        query = query,
+                        emails = emptyList(),
+                        needsGmailConnect = isAuthErr,
+                        errorText = err.localizedMessage ?: "Gmail error"
+                    )
+                )
+            }
+        )
+    }
+
+    private fun execComposeEmail(
+        args: Map<String, String>,
+        members: List<FamilyMember>
+    ): PureToolExecutionOutput {
+        val rawTo = args["to"].orEmpty().trim()
+        val resolvedTo = if (rawTo.contains("@")) {
+            rawTo
+        } else {
+            findBestMemberMatch(members, rawTo)?.email?.takeIf { it.isNotBlank() } ?: rawTo
+        }
+        val subject = args["subject"].orEmpty().trim().ifBlank { "બગલા પરિવાર સંદેશ" }
+        val body = args["body"].orEmpty().trim().ifBlank { "જય શ્રી કૃષ્ણ 🙏\n\n" }
+        val card = AgentCardPayload.ComposeEmailConfirmationCard(
+            to = resolvedTo,
+            subject = subject,
+            body = body
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "readyForConfirmation" to true,
+                "sentYet" to false,
+                "to" to resolvedTo,
+                "subject" to subject
+            ),
+            card = card
+        )
+    }
+
+    private fun execManageNotes(
+        args: Map<String, String>,
+        smartNotes: List<SmartNote>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val rawAction = args["action"].orEmpty().trim().uppercase(Locale.US)
+        val action = when {
+            rawAction == "LIST" || rawAction == "READ" || rawAction == "SHOW" -> "LIST"
+            rawAction == "EDIT" || rawAction == "APPEND" || rawAction == "UPDATE" -> "EDIT"
+            else -> "CREATE"
+        }
+        val title = args["title"].orEmpty().trim()
+        val content = args["content"].orEmpty().trim()
+        val rawCat = args["category"].orEmpty().trim().uppercase(Locale.US)
+        val category = if (rawCat in setOf("PERSONAL", "FAMILY", "TRAVEL", "REMINDER", "WORK")) rawCat else "PERSONAL"
+
+        val matchedExisting = if (action == "EDIT" && title.isNotBlank()) {
+            smartNotes.firstOrNull {
+                it.title.equals(title, ignoreCase = true) || it.title.contains(title, ignoreCase = true)
+            }
+        } else null
+
+        val mergedContent = if (matchedExisting != null && content.isNotBlank()) {
+            if (matchedExisting.content.isBlank()) content else "${matchedExisting.content.trim()}\n$content"
+        } else {
+            content
+        }
+
+        val card = AgentCardPayload.SmartNoteCard(
+            noteId = matchedExisting?.id.orEmpty(),
+            action = action,
+            title = matchedExisting?.title ?: title.ifBlank {
+                if (language == AppLanguage.GUJARATI) "નવી નોંધ" else "New Note"
+            },
+            content = mergedContent,
+            category = matchedExisting?.category ?: category,
+            existingNotes = smartNotes.take(8)
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "action" to action,
+                "savedCount" to smartNotes.size,
+                "title" to card.title
+            ),
+            card = card
+        )
+    }
+
+    private fun execCallOrWhatsApp(
+        args: Map<String, String>,
+        members: List<FamilyMember>,
+        language: AppLanguage,
+        appContext: Context?
+    ): PureToolExecutionOutput {
+        val rawAction = args["actionType"].orEmpty().trim().uppercase(Locale.US)
+        val actionType = when (rawAction) {
+            "WHATSAPP", "WA" -> "WHATSAPP"
+            "BOTH" -> "BOTH"
+            else -> "CALL"
+        }
+        val queryName = args["contactQuery"].orEmpty().trim()
+        val messageText = args["messageText"].orEmpty().trim().ifBlank {
+            if (language == AppLanguage.GUJARATI) "જય શ્રી કૃષ્ણ 🙏" else "Jai Shri Krishna 🙏"
+        }
+        val digitsOnly = queryName.filter { it.isDigit() }
+        val customPhone = if (digitsOnly.length >= 7) queryName else ""
+        val hasPerm = appContext?.let { PersonalAssistantHelpers.hasContactsPermission(it) } ?: false
+
+        val matches = if (customPhone.isNotBlank()) {
+            listOf(DeviceContactMatch(name = queryName, phone = customPhone, source = "FAMILY"))
+        } else {
+            PersonalAssistantHelpers.resolveContactsCombined(
+                context = appContext,
+                query = queryName,
+                familyMembers = members,
+                language = language
+            )
+        }
+        val card = AgentCardPayload.PhoneCallWhatsAppCard(
+            actionType = actionType,
+            queryName = queryName,
+            matches = matches,
+            customPhone = customPhone,
+            messageText = messageText,
+            needsContactsPermission = !hasPerm && customPhone.isBlank()
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "actionType" to actionType,
+                "queryName" to queryName,
+                "matchCount" to matches.size,
+                "needsContactsPermission" to card.needsContactsPermission
+            ),
+            card = card
+        )
+    }
+
+    private fun execCalendarAlarms(
+        args: Map<String, String>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val rawKind = args["kind"].orEmpty().trim().uppercase(Locale.US)
+        val kind = when (rawKind) {
+            "TIMER", "COUNTDOWN" -> "TIMER"
+            "CALENDAR", "EVENT", "REMINDER" -> "CALENDAR"
+            else -> "ALARM"
+        }
+        val title = args["title"].orEmpty().trim().ifBlank {
+            when (kind) {
+                "TIMER" -> if (language == AppLanguage.GUJARATI) "ટાઇમર" else "Timer"
+                "CALENDAR" -> if (language == AppLanguage.GUJARATI) "કેલેન્ડર રિમાઇન્ડર" else "Calendar Reminder"
+                else -> if (language == AppLanguage.GUJARATI) "સવારનું એલાર્મ" else "Alarm"
+            }
+        }
+        val hour = args["hour"]?.toIntOrNull()?.coerceIn(0, 23) ?: 7
+        val minute = args["minute"]?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+        val durationSeconds = args["durationSeconds"]?.toIntOrNull()?.coerceAtLeast(5) ?: 300
+        val dateIso = args["dateIso"].orEmpty().trim().ifBlank { ContactAndExportHelpers.todayIsoDate() }
+        val location = args["location"].orEmpty().trim()
+        val description = args["description"].orEmpty().trim()
+
+        val card = AgentCardPayload.CalendarAlarmCard(
+            kind = kind,
+            title = title,
+            hour = hour,
+            minute = minute,
+            durationSeconds = durationSeconds,
+            dateIso = dateIso,
+            location = location,
+            description = description
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf(
+                "kind" to kind,
+                "title" to title,
+                "hour" to hour,
+                "minute" to minute,
+                "durationSeconds" to durationSeconds,
+                "dateIso" to dateIso
+            ),
+            card = card
+        )
+    }
+
+    private suspend fun execWeatherInfoAsync(
+        args: Map<String, String>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        val query = args["locationQuery"].orEmpty().trim().ifBlank { "Palanpur" }
+        val res = PersonalAssistantHelpers.fetchLiveWeather(query)
+        return res.fold(
+            onSuccess = { forecast ->
+                PureToolExecutionOutput(
+                    fields = mapOf(
+                        "found" to true,
+                        "location" to forecast.locationDisplay,
+                        "temperatureC" to forecast.temperatureC,
+                        "feelsLikeC" to forecast.feelsLikeC,
+                        "humidityPercent" to forecast.humidityPercent,
+                        "windKmh" to forecast.windKmh,
+                        "conditionEn" to forecast.conditionEn,
+                        "conditionGu" to forecast.conditionGu,
+                        "rainChancePercent" to (forecast.rainChancePercent ?: 0)
+                    ),
+                    card = AgentCardPayload.WeatherInfoCard(
+                        query = query,
+                        forecast = forecast
+                    )
+                )
+            },
+            onFailure = { err ->
+                PureToolExecutionOutput(
+                    fields = mapOf(
+                        "found" to false,
+                        "locationQuery" to query,
+                        "error" to (err.localizedMessage ?: "Weather lookup failed")
+                    ),
+                    card = AgentCardPayload.WeatherInfoCard(
+                        query = query,
+                        forecast = null,
+                        errorMessage = if (isGu) {
+                            "'$query' નું હવામાન મેળવી શકાયું નહીં. કૃપા કરીને શહેરનું નામ તપાસો."
+                        } else {
+                            "Could not fetch live weather for '$query'. Please check the city name."
+                        }
+                    )
+                )
+            }
+        )
+    }
+
+    private fun execMediaLauncher(
+        args: Map<String, String>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        val rawTarget = args["targetType"].orEmpty().trim().uppercase(Locale.US)
+        val targetType = when (rawTarget) {
+            "GOOGLE_PAY", "GPAY" -> "GOOGLE_PAY"
+            "PHONEPE" -> "PHONEPE"
+            "UPI" -> "UPI"
+            "CAMERA" -> "CAMERA"
+            "CALCULATOR" -> "CALCULATOR"
+            "GOOGLE_KEEP", "KEEP" -> "GOOGLE_KEEP"
+            else -> "YOUTUBE"
+        }
+        val query = args["query"].orEmpty().trim()
+        val defaultTitle = when (targetType) {
+            "YOUTUBE" -> if (isGu) "YouTube પર જુઓ: ${query.ifBlank { "શ્રી કૃષ્ણ ભજન" }}" else "Watch on YouTube: ${query.ifBlank { "Krishna Bhajan" }}"
+            "GOOGLE_PAY" -> if (isGu) "Google Pay ખોલો" else "Open Google Pay"
+            "PHONEPE" -> if (isGu) "PhonePe ખોલો" else "Open PhonePe"
+            "UPI" -> if (isGu) "UPI પેમેન્ટ એપ ખોલો" else "Open UPI Payment"
+            "CAMERA" -> if (isGu) "કેમેરા ખોલો" else "Open Camera"
+            "CALCULATOR" -> if (isGu) "કેલ્ક્યુલેટર ખોલો" else "Open Calculator"
+            "GOOGLE_KEEP" -> if (isGu) "Google Keep નોટ્સ ખોલો" else "Open Google Keep"
+            else -> targetType
+        }
+        val title = args["title"].orEmpty().trim().ifBlank { defaultTitle }
+        val card = AgentCardPayload.MediaLauncherCard(
+            targetType = targetType,
+            title = title,
+            query = query
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf("targetType" to targetType, "title" to title, "query" to query),
+            card = card
+        )
+    }
+
+    private fun execControlDevice(
+        args: Map<String, String>,
+        language: AppLanguage
+    ): PureToolExecutionOutput {
+        val isGu = language == AppLanguage.GUJARATI
+        val controlType = args["controlType"].orEmpty().trim().uppercase(Locale.US).ifBlank { "QUICK_SETTING" }
+        val actionValue = args["actionValue"].orEmpty().trim().uppercase(Locale.US).ifBlank { "WIFI" }
+        val summaryText = when (controlType) {
+            "FLASHLIGHT" -> if (actionValue == "OFF") {
+                if (isGu) "ફોનની ટોર્ચ (ફ્લેશલાઇટ) બંધ કરો" else "Turn OFF phone Flashlight"
+            } else {
+                if (isGu) "ફોનની ટોર્ચ (ફ્લેશલાઇટ) ચાલુ કરો" else "Turn ON phone Flashlight"
+            }
+            "RINGER" -> when (actionValue) {
+                "SILENT", "MUTE" -> if (isGu) "ફોન સાયલન્ટ મોડ પર મૂકો" else "Set phone to Silent mode"
+                "VIBRATE" -> if (isGu) "ફોન વાઇબ્રેટ મોડ પર મૂકો" else "Set phone to Vibrate mode"
+                else -> if (isGu) "ફોન રિંગર (Normal) મોડ ચાલુ કરો" else "Set phone ringer to Normal"
+            }
+            "VOLUME" -> when (actionValue) {
+                "UP", "LOUDER" -> if (isGu) "મીડિયા વોલ્યુમ વધારો" else "Increase media volume"
+                "DOWN", "LOWER" -> if (isGu) "મીડિયા વોલ્યુમ ઘટાડો" else "Decrease media volume"
+                "MAX", "FULL" -> if (isGu) "મીડિયા વોલ્યુમ ફૂલ (100%) કરો" else "Set volume to Max"
+                else -> if (isGu) "વોલ્યુમ નિયંત્રણ" else "Adjust media volume"
+            }
+            else -> when (actionValue) {
+                "WIFI" -> if (isGu) "Wi-Fi ક્વિક સેટિંગ્સ ખોલો" else "Open Wi-Fi Settings"
+                "BLUETOOTH" -> if (isGu) "Bluetooth સેટિંગ્સ ખોલો" else "Open Bluetooth Settings"
+                "BRIGHTNESS" -> if (isGu) "ડિસ્પ્લે અને બ્રાઇટનેસ સેટિંગ્સ ખોલો" else "Open Brightness Settings"
+                "LOCATION" -> if (isGu) "લોકેશન (GPS) સેટિંગ્સ ખોલો" else "Open Location Settings"
+                else -> if (isGu) "વોલ્યુમ અને સાઉન્ડ પેનલ ખોલો" else "Open Sound & Volume Panel"
+            }
+        }
+        val card = AgentCardPayload.DeviceControlCard(
+            controlType = controlType,
+            actionValue = actionValue,
+            summaryText = summaryText
+        )
+        return PureToolExecutionOutput(
+            fields = mapOf("controlType" to controlType, "actionValue" to actionValue, "summaryText" to summaryText),
+            card = card
+        )
+    }
+
     private fun buildFallbackSummaryForCards(cards: List<AgentCardPayload>, isGu: Boolean): String {
         val first = cards.firstOrNull()
         return when (first) {
@@ -1187,6 +2053,77 @@ class AiAgentService(
             } else {
                 "Ready to update ${first.fieldLabelEn} to '${first.newValue}' for ${first.targetMemberIds.size} member(s). Tap Confirm below to proceed."
             }
+            is AgentCardPayload.MapsNavigationCard -> if (isGu) {
+                "'${first.destinationOrQuery}' માટે Google Maps તૈયાર છે. નીચેના બટન પર ટેપ કરો."
+            } else {
+                "Google Maps is ready for '${first.destinationOrQuery}'. Tap below to launch."
+            }
+            is AgentCardPayload.TravelBookingCard -> first.routeSummary
+            is AgentCardPayload.EmailSummaryCard -> when {
+                first.needsGmailConnect -> if (isGu) {
+                    "તમારા Gmail ઈમેલ્સ જોવા માટે નીચે 'Gmail કનેક્ટ કરો' ટેપ કરો."
+                } else {
+                    "Tap 'Connect Gmail' below to view and summarize your recent emails."
+                }
+                first.emails.isEmpty() -> if (isGu) {
+                    "તમારા Gmail ઇનબોક્સમાં હાલ કોઈ મેચિંગ ઈમેલ મળ્યા નથી."
+                } else {
+                    "No matching emails found in your Gmail inbox."
+                }
+                else -> if (isGu) {
+                    "તમારા તાજેતરના ${first.emails.size} Gmail ઈમેલ્સનો સારાંશ નીચે મુજબ છે:"
+                } else {
+                    "Here is a summary of your ${first.emails.size} recent Gmail message(s):"
+                }
+            }
+            is AgentCardPayload.ComposeEmailConfirmationCard -> if (isGu) {
+                "તમારો ઈમેલ ડ્રાફ્ટ તૈયાર છે. વિગતો ચકાસીને '✅ ઈમેલ મોકલો' ટેપ કરો."
+            } else {
+                "Your email draft is ready. Review and tap 'Send Email' below."
+            }
+            is AgentCardPayload.SmartNoteCard -> if (isGu) {
+                if (first.action == "LIST") {
+                    "તમારી સાચવેલી નોંધો (${first.existingNotes.size}) નીચે મુજબ છે."
+                } else {
+                    "તમારી નોંધ '${first.title}' તૈયાર છે — સેવ કરવા '✅ નોંધ સેવ કરો' ટેપ કરો."
+                }
+            } else {
+                if (first.action == "LIST") {
+                    "Here are your ${first.existingNotes.size} saved Smart Note(s)."
+                } else {
+                    "Note '${first.title}' is ready — tap 'Save Note' below."
+                }
+            }
+            is AgentCardPayload.PhoneCallWhatsAppCard -> if (isGu) {
+                "'${first.queryName}' માટે સંપર્ક કાર્ડ તૈયાર છે. નીચેથી સીધો કૉલ અથવા WhatsApp કરો."
+            } else {
+                "Contact action card for '${first.queryName}' is ready below."
+            }
+            is AgentCardPayload.CalendarAlarmCard -> if (isGu) {
+                "'${first.title}' સેટ કરવા માટે નીચે '✅ કન્ફર્મ / આગળ વધો' ટેપ કરો."
+            } else {
+                "Tap confirm below to set '${first.title}'."
+            }
+            is AgentCardPayload.WeatherInfoCard -> {
+                val f = first.forecast
+                if (f != null) {
+                    if (isGu) {
+                        "🌤️ ${f.locationDisplay}: હાલ ${f.temperatureC}°C (${f.conditionGu}), ભેજ ${f.humidityPercent}%."
+                    } else {
+                        "🌤️ ${f.locationDisplay}: ${f.temperatureC}°C (${f.conditionEn}), Humidity ${f.humidityPercent}%."
+                    }
+                } else {
+                    first.errorMessage.ifBlank {
+                        if (isGu) "'${first.query}' નું હવામાન ચકાસો." else "Weather for '${first.query}'."
+                    }
+                }
+            }
+            is AgentCardPayload.MediaLauncherCard -> if (isGu) {
+                "'${first.title}' ખોલવા માટે નીચેના બટન પર ટેપ કરો."
+            } else {
+                "Tap below to launch '${first.title}'."
+            }
+            is AgentCardPayload.DeviceControlCard -> first.summaryText
             null -> if (isGu) {
                 "જય શ્રી કૃષ્ણ! હું તમારી કેવી મદદ કરી શકું?"
             } else {
@@ -1196,17 +2133,63 @@ class AiAgentService(
     }
 
     /**
-     * Instant offline/local fallback engine for direct family database queries.
+     * Async super-assistant fallback that resolves live Weather (Open-Meteo) & Gmail Inbox queries
+     * in addition to all pure offline family & device commands.
+     */
+    suspend fun tryRunLocalOfflineFallbackAsync(
+        userMessage: String,
+        members: List<FamilyMember>,
+        familyProfiles: List<FamilyProfile>,
+        language: AppLanguage,
+        isAdmin: Boolean = false,
+        appContext: Context? = null,
+        smartNotes: List<SmartNote> = emptyList(),
+        gmailAccessToken: String? = null
+    ): AgentTurnResult? {
+        val base = tryRunLocalOfflineFallback(
+            userMessage = userMessage,
+            members = members,
+            familyProfiles = familyProfiles,
+            language = language,
+            isAdmin = isAdmin,
+            appContext = appContext,
+            smartNotes = smartNotes
+        ) ?: return null
+
+        val isGu = language == AppLanguage.GUJARATI
+        val upgradedCards = base.cards.map { card ->
+            when (card) {
+                is AgentCardPayload.WeatherInfoCard -> {
+                    if (card.forecast == null) {
+                        execWeatherInfoAsync(mapOf("locationQuery" to card.query), language).card ?: card
+                    } else card
+                }
+                is AgentCardPayload.EmailSummaryCard -> {
+                    execSummarizeEmailsAsync(mapOf("query" to card.query), gmailAccessToken, language).card ?: card
+                }
+                else -> card
+            }
+        }
+        return base.copy(
+            cards = upgradedCards,
+            replyText = if (upgradedCards != base.cards) buildFallbackSummaryForCards(upgradedCards, isGu) else base.replyText
+        )
+    }
+
+    /**
+     * Instant offline/local fallback engine for direct family database queries & personal assistant intents.
      * Ensures blood group searches, village/name/occupation lookups, ID cards,
-     * relationship calculations, WhatsApp drafts, and Admin bulk updates work
-     * reliably with zero error even when the Gemini API is unavailable or rate-limited.
+     * relationship calculations, WhatsApp drafts, Admin bulk updates, Maps, Travel,
+     * Notes, Contacts, Alarms, Weather, Media, and Device Controls work reliably even offline.
      */
     fun tryRunLocalOfflineFallback(
         userMessage: String,
         members: List<FamilyMember>,
         familyProfiles: List<FamilyProfile>,
         language: AppLanguage,
-        isAdmin: Boolean = false
+        isAdmin: Boolean = false,
+        appContext: Context? = null,
+        smartNotes: List<SmartNote> = emptyList()
     ): AgentTurnResult? {
         val raw = userMessage.trim()
         if (raw.isEmpty()) return null
@@ -1309,6 +2292,271 @@ class AiAgentService(
                     )
                 }
             }
+        }
+
+        // 2b. Device hardware & quick settings control (Torch, Silent/Vibrate, Volume, Wi-Fi/Bluetooth/Brightness/Location)
+        detectLocalDeviceControlIntent(lower)?.let { (controlType, actionValue) ->
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_CONTROL_DEVICE,
+                args = mapOf("controlType" to controlType, "actionValue" to actionValue),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language,
+                isAdmin = isAdmin,
+                appContext = appContext,
+                smartNotes = smartNotes
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_CONTROL_DEVICE)
+            )
+        }
+
+        // 2c. Alarm, Timer, or Google Calendar event
+        detectLocalCalendarAlarmIntent(raw, lower)?.let { args ->
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_CALENDAR_ALARMS,
+                args = args,
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language,
+                isAdmin = isAdmin,
+                appContext = appContext,
+                smartNotes = smartNotes
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_CALENDAR_ALARMS)
+            )
+        }
+
+        // 2d. Gmail Summarize / Compose
+        val asksEmail = lower.contains("gmail") || lower.contains("email") ||
+            lower.contains("e-mail") || lower.contains("ઈમેલ") || lower.contains("ઇમેઇલ") ||
+            lower.contains("મેઈલ") || lower.contains("ઇનબોક્સ") || lower.contains("inbox")
+        if (asksEmail) {
+            val isCompose = lower.contains("લખ") || lower.contains("મોકલ") ||
+                lower.contains("compose") || lower.contains("send") || lower.contains("write") ||
+                Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").containsMatchIn(raw)
+            if (isCompose) {
+                val emailAddr = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").find(raw)?.value.orEmpty()
+                val recipientMember = if (emailAddr.isBlank()) findMentionedMembersInText(raw, members).firstOrNull() else null
+                val toVal = emailAddr.ifBlank { recipientMember?.email.orEmpty() }
+                val out = executeLocalToolFromMap(
+                    toolName = TOOL_COMPOSE_EMAIL,
+                    args = mapOf(
+                        "to" to toVal,
+                        "subject" to if (isGu) "બગલા પરિવાર સંદેશ" else "Bagla Parivar Message",
+                        "body" to if (isGu) "જય શ્રી કૃષ્ણ 🙏\n\n$raw\n\n— બગલા પરિવાર" else "Jai Shri Krishna 🙏\n\n$raw"
+                    ),
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    language = language,
+                    isAdmin = isAdmin
+                )
+                val cards = listOfNotNull(out.card)
+                return AgentTurnResult(
+                    replyText = buildFallbackSummaryForCards(cards, isGu),
+                    cards = cards,
+                    modelUsed = LOCAL_OFFLINE_MODEL,
+                    toolCallsExecuted = listOf(TOOL_COMPOSE_EMAIL)
+                )
+            } else {
+                val query = if (lower.contains("unread") || lower.contains("વંચાયા") || lower.contains("નવા")) "is:unread" else "in:inbox"
+                val out = executeLocalToolFromMap(
+                    toolName = TOOL_SUMMARIZE_EMAILS,
+                    args = mapOf("query" to query),
+                    members = members,
+                    familyProfiles = familyProfiles,
+                    language = language,
+                    isAdmin = isAdmin
+                )
+                val cards = listOfNotNull(out.card)
+                return AgentTurnResult(
+                    replyText = buildFallbackSummaryForCards(cards, isGu),
+                    cards = cards,
+                    modelUsed = LOCAL_OFFLINE_MODEL,
+                    toolCallsExecuted = listOf(TOOL_SUMMARIZE_EMAILS)
+                )
+            }
+        }
+
+        // 2e. Smart Notes (Create / List / Edit)
+        val asksNotes = lower.contains("નોંધ") || lower.contains("નોટ્સ") || lower.contains("નોટ ") ||
+            lower.contains("યાદ રાખ") || lower.contains("note") || lower.contains("keep")
+        if (asksNotes && !lower.contains("આમંત્રણ")) {
+            val isList = lower.contains("બતાવ") || lower.contains("યાદી") || lower.contains("જુઓ") ||
+                lower.contains("list") || lower.contains("show") || lower.contains("my notes") ||
+                lower.contains("મારી નોંધ")
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_MANAGE_NOTES,
+                args = mapOf(
+                    "action" to if (isList) "LIST" else "CREATE",
+                    "title" to if (isList) "" else raw.take(40),
+                    "content" to if (isList) "" else raw,
+                    "category" to if (lower.contains("પ્રવાસ") || lower.contains("travel")) "TRAVEL" else "PERSONAL"
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language,
+                isAdmin = isAdmin,
+                smartNotes = smartNotes
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_MANAGE_NOTES)
+            )
+        }
+
+        // 2f. Google Maps & Nearby Navigation
+        val asksMaps = lower.contains("maps") || lower.contains("મેપ્સ") || lower.contains("નકશ") ||
+            lower.contains("રસ્ત") || lower.contains("નેવિગેશન") || lower.contains("navigation") ||
+            lower.contains("directions") || lower.contains("navigate") || lower.contains("નજીક") ||
+            lower.contains("nearby") || lower.contains("હોસ્પિટલ") || lower.contains("પેટ્રોલ") ||
+            lower.contains("hospital") || lower.contains("petrol") || lower.contains("atm") ||
+            lower.contains("મંદિર")
+        if (asksMaps) {
+            val isNearby = lower.contains("નજીક") || lower.contains("nearby") ||
+                lower.contains("હોસ્પિટલ") || lower.contains("પેટ્રોલ") ||
+                lower.contains("hospital") || lower.contains("petrol") || lower.contains("atm")
+            val dest = cleanPlaceQueryFromPrompt(raw)
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_MAPS_NAVIGATION,
+                args = mapOf(
+                    "destinationOrQuery" to dest.ifBlank { raw },
+                    "mode" to if (isNearby) "SEARCH" else "NAVIGATE"
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_MAPS_NAVIGATION)
+            )
+        }
+
+        // 2g. Travel & Bookings (IRCTC, GSRTC, RedBus, Flights, Hotels, Uber, Ola)
+        val asksTravel = lower.contains("ટ્રેન") || lower.contains("train") || lower.contains("irctc") ||
+            lower.contains("બસ") || lower.contains("bus") || lower.contains("gsrtc") || lower.contains("redbus") ||
+            lower.contains("ફ્લાઇટ") || lower.contains("flight") || lower.contains("હોટેલ") || lower.contains("hotel") ||
+            lower.contains("કેબ") || lower.contains("uber") || lower.contains("ola") || lower.contains("ટિકિટ") ||
+            lower.contains("ticket") || lower.contains("પ્રવાસ") || lower.contains("ટ્રિપ") || lower.contains("trip") ||
+            lower.contains("બુકિંગ") || lower.contains("booking")
+        if (asksTravel) {
+            val mode = when {
+                lower.contains("ટ્રેન") || lower.contains("train") || lower.contains("irctc") -> "TRAIN"
+                lower.contains("બસ") || lower.contains("bus") || lower.contains("gsrtc") || lower.contains("redbus") -> "BUS"
+                lower.contains("ફ્લાઇટ") || lower.contains("flight") -> "FLIGHT"
+                lower.contains("હોટેલ") || lower.contains("hotel") -> "HOTEL"
+                lower.contains("કેબ") || lower.contains("uber") || lower.contains("ola") -> "CAB"
+                else -> "ALL"
+            }
+            val (origin, dest) = parseTravelRouteFromPrompt(raw)
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_TRAVEL_BOOKING,
+                args = mapOf(
+                    "origin" to origin,
+                    "destination" to dest,
+                    "travelMode" to mode
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_TRAVEL_BOOKING)
+            )
+        }
+
+        // 2h. Weather Forecast
+        val asksWeather = lower.contains("હવામાન") || lower.contains("weather") || lower.contains("તાપમાન") ||
+            lower.contains("temperature") || lower.contains("વરસાદ") || lower.contains("rain") ||
+            lower.contains("ગરમી") || lower.contains("ઠંડી")
+        if (asksWeather) {
+            val city = extractWeatherCityFromPrompt(raw, members)
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_WEATHER_INFO,
+                args = mapOf("locationQuery" to city),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_WEATHER_INFO)
+            )
+        }
+
+        // 2i. Media & Utility App Launcher
+        detectLocalMediaLauncherIntent(raw, lower)?.let { (targetType, query) ->
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_MEDIA_LAUNCHER,
+                args = mapOf("targetType" to targetType, "query" to query),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_MEDIA_LAUNCHER)
+            )
+        }
+
+        // 2j. Direct Call or Direct WhatsApp to a Contact / Family Member
+        val asksCall = lower.contains("કૉલ") || lower.contains("કોલ") || lower.contains("ફોન કર") ||
+            lower.contains("call ") || lower.startsWith("call") || lower.contains("dial ")
+        val asksDirectWaToPerson = (lower.contains("whatsapp") || lower.contains("વોટ્સએપ")) &&
+            (lower.contains("ને ") || lower.contains("to ")) &&
+            !lower.contains("લખ") && !lower.contains("આમંત્રણ") && !lower.contains("draft")
+        if (asksCall || asksDirectWaToPerson) {
+            val mentioned = findMentionedMembersInText(raw, members).firstOrNull()
+            val cleanedName = mentioned?.displayName(language) ?: extractContactQueryFromPrompt(raw)
+            val actionType = when {
+                asksCall && (lower.contains("whatsapp") || lower.contains("વોટ્સએપ")) -> "BOTH"
+                asksDirectWaToPerson -> "WHATSAPP"
+                else -> "CALL"
+            }
+            val out = executeLocalToolFromMap(
+                toolName = TOOL_CALL_OR_WHATSAPP,
+                args = mapOf(
+                    "actionType" to actionType,
+                    "contactQuery" to cleanedName.ifBlank { raw }
+                ),
+                members = members,
+                familyProfiles = familyProfiles,
+                language = language,
+                appContext = appContext
+            )
+            val cards = listOfNotNull(out.card)
+            return AgentTurnResult(
+                replyText = buildFallbackSummaryForCards(cards, isGu),
+                cards = cards,
+                modelUsed = LOCAL_OFFLINE_MODEL,
+                toolCallsExecuted = listOf(TOOL_CALL_OR_WHATSAPP)
+            )
         }
 
         // 3. WhatsApp draft request
@@ -1643,6 +2891,112 @@ class AiAgentService(
         return s.trim(' ', '\'', '"', '‘', '’', '“', '”', '?', '!', '.', ',', ':', '=')
     }
 
+    private fun detectLocalDeviceControlIntent(lower: String): Pair<String, String>? = when {
+        lower.contains("ટોર્ચ") || lower.contains("ફ્લેશ") || lower.contains("flashlight") || lower.contains("torch") -> {
+            val turnOff = lower.contains("બંધ") || lower.contains("off") || lower.contains("disable")
+            "FLASHLIGHT" to if (turnOff) "OFF" else "ON"
+        }
+        lower.contains("સાયલન્ટ") || lower.contains("silent") || lower.contains("વાઇબ્રેટ") || lower.contains("vibrate") || lower.contains("ringer") -> {
+            val mode = when {
+                lower.contains("વાઇબ્રેટ") || lower.contains("vibrate") -> "VIBRATE"
+                lower.contains("નોર્મલ") || lower.contains("normal") || lower.contains("રિંગ") -> "NORMAL"
+                else -> "SILENT"
+            }
+            "RINGER" to mode
+        }
+        lower.contains("વોલ્યુમ") || lower.contains("volume") || lower.contains("અવાજ") -> {
+            val action = when {
+                lower.contains("ફૂલ") || lower.contains("max") || lower.contains("full") -> "MAX"
+                lower.contains("ઘટાડ") || lower.contains("ઓછ") || lower.contains("down") || lower.contains("low") -> "DOWN"
+                lower.contains("મ્યૂટ") || lower.contains("mute") -> "MUTE"
+                else -> "UP"
+            }
+            "VOLUME" to action
+        }
+        lower.contains("wifi") || lower.contains("wi-fi") || lower.contains("વાયફાઇ") -> "QUICK_SETTING" to "WIFI"
+        lower.contains("bluetooth") || lower.contains("બ્લુટુથ") -> "QUICK_SETTING" to "BLUETOOTH"
+        lower.contains("brightness") || lower.contains("બ્રાઇટનેસ") -> "QUICK_SETTING" to "BRIGHTNESS"
+        (lower.contains("location") || lower.contains("gps") || lower.contains("લોકેશન")) &&
+            (lower.contains("સેટિંગ") || lower.contains("settings") || lower.contains("ચાલુ") || lower.contains("on")) -> "QUICK_SETTING" to "LOCATION"
+        else -> null
+    }
+
+    private fun detectLocalCalendarAlarmIntent(raw: String, lower: String): Map<String, String>? {
+        val isAlarm = lower.contains("એલાર્મ") || lower.contains("alarm")
+        val isTimer = lower.contains("ટાઇમર") || lower.contains("timer")
+        val isCalendar = lower.contains("કેલેન્ડર") || lower.contains("calendar") ||
+            lower.contains("રિમાઇન્ડર") || lower.contains("reminder")
+        if (!isAlarm && !isTimer && !isCalendar) return null
+
+        val kind = when {
+            isTimer -> "TIMER"
+            isCalendar -> "CALENDAR"
+            else -> "ALARM"
+        }
+        val numMatch = Regex("(\\d{1,2})(?::(\\d{2}))?").find(raw)
+        var hour = numMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 7
+        val minute = numMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+        if (isAlarm && (lower.contains("સાંજ") || lower.contains("રાત") || lower.contains("pm")) && hour in 1..11) {
+            hour += 12
+        }
+        val minsForTimer = Regex("(\\d+)\\s*(?:મિનિટ|min|minute)", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val secsForTimer = if (minsForTimer != null) minsForTimer * 60 else 300
+        return mapOf(
+            "kind" to kind,
+            "title" to raw.take(60),
+            "hour" to hour.toString(),
+            "minute" to minute.toString(),
+            "durationSeconds" to secsForTimer.toString(),
+            "dateIso" to ContactAndExportHelpers.todayIsoDate()
+        )
+    }
+
+    private fun detectLocalMediaLauncherIntent(raw: String, lower: String): Pair<String, String>? = when {
+        lower.contains("youtube") || lower.contains("યુટ્યુબ") || lower.contains("ભજન") || lower.contains("bhajan") -> {
+            val cleaned = raw.replace(Regex("youtube|યુટ્યુબ|ખોલો|ચલાવો|બતાવો|open|play", RegexOption.IGNORE_CASE), "").trim()
+            "YOUTUBE" to cleaned.ifBlank { "શ્રી કૃષ્ણ ભજન" }
+        }
+        lower.contains("google pay") || lower.contains("gpay") || lower.contains("ગૂગલ પે") -> "GOOGLE_PAY" to ""
+        lower.contains("phonepe") || lower.contains("ફોનપે") -> "PHONEPE" to ""
+        lower.contains("upi") || lower.contains("પેમેન્ટ") -> "UPI" to ""
+        lower.contains("કેમેરા") || lower.contains("camera") -> "CAMERA" to ""
+        lower.contains("કેલ્ક્યુલેટર") || lower.contains("calculator") -> "CALCULATOR" to ""
+        else -> null
+    }
+
+    private fun cleanPlaceQueryFromPrompt(raw: String): String {
+        val stop = Regex("(google\\s*maps|maps|મેપ્સ|નકશો|રસ્તો|બતાવો|ખોલો|નેવિગેશન|navigation|directions\\s*to|navigate\\s*to|નો|ની|નું|માં|જવાનો|બતાવ)", RegexOption.IGNORE_CASE)
+        return raw.replace(stop, " ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun parseTravelRouteFromPrompt(raw: String): Pair<String, String> {
+        val toPattern = Regex("([A-Za-z\\u0A80-\\u0AFF ]{2,25})\\s+(?:to|થી)\\s+([A-Za-z\\u0A80-\\u0AFF ]{2,25})", RegexOption.IGNORE_CASE)
+        toPattern.find(raw)?.let { m ->
+            val from = m.groupValues[1].trim()
+            val to = m.groupValues[2].replace(Regex("(ટ્રેન|બસ|ફ્લાઇટ|હોટેલ|ટિકિટ|બુકિંગ|train|bus|flight|hotel|ticket|booking).*", RegexOption.IGNORE_CASE), "").trim()
+            if (to.isNotBlank()) return from to to
+        }
+        val destClean = raw.replace(Regex("(ટ્રેન|બસ|ફ્લાઇટ|હોટેલ|કેબ|ટિકિટ|બુકિંગ|પ્રવાસ|ટ્રિપ|બતાવો|ખોલો|માટે|ની|ના|train|bus|flight|hotel|cab|uber|ola|irctc|gsrtc|redbus|ticket|booking|trip|plan)", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return "" to destClean.ifBlank { "Ambaji" }
+    }
+
+    private fun extractWeatherCityFromPrompt(raw: String, members: List<FamilyMember>): String {
+        val villageHit = extractKnownVillageFromQuery(raw, members)
+        if (villageHit.isNotBlank()) return villageHit
+        val cleaned = raw.replace(Regex("(હવામાન|તાપમાન|વરસાદ|ગરમી|ઠંડી|આજે|કેવું|છે|બતાવો|weather|temperature|forecast|today|in|for|નો|નું|ના)", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.ifBlank { "Palanpur" }
+    }
+
+    private fun extractContactQueryFromPrompt(raw: String): String {
+        return raw.replace(Regex("(કૉલ|કોલ|ફોન|કરો|કરી|આપો|ને|પર|whatsapp|વોટ્સએપ|મેસેજ|મોકલો|call|dial|send|message|to)", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     companion object {
         const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
         const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
@@ -1662,6 +3016,16 @@ class AiAgentService(
         const val TOOL_GENERATE_MEMBER_ID_CARD = "generate_member_id_card"
         const val TOOL_DRAFT_WHATSAPP_MESSAGE = "draft_whatsapp_message"
         const val TOOL_PREPARE_BULK_UPDATE_MEMBERS = "prepare_bulk_update_members"
+        const val TOOL_MAPS_NAVIGATION = "maps_and_navigation"
+        const val TOOL_TRAVEL_BOOKING = "travel_and_booking"
+        const val TOOL_SUMMARIZE_EMAILS = "summarize_emails"
+        const val TOOL_COMPOSE_EMAIL = "compose_email"
+        const val TOOL_MANAGE_NOTES = "manage_notes"
+        const val TOOL_CALL_OR_WHATSAPP = "call_or_whatsapp"
+        const val TOOL_CALENDAR_ALARMS = "calendar_and_alarms"
+        const val TOOL_WEATHER_INFO = "weather_and_info"
+        const val TOOL_MEDIA_LAUNCHER = "media_launcher"
+        const val TOOL_CONTROL_DEVICE = "control_device"
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

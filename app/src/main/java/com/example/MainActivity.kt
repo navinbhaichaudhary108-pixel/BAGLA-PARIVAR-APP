@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -89,6 +92,7 @@ import com.example.data.GalleryItem
 import com.example.data.HealthRecord
 import com.example.data.LocalEcosystemStore
 import com.example.data.LocalFamilyStore
+import com.example.data.SmartNote
 import com.example.data.SyncDiagnosticsState
 import com.example.data.SyncStatus
 import com.example.data.UiState
@@ -103,6 +107,8 @@ import com.example.ui.components.BotanicalNavInactive
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiNavBadgeIcon
 import com.example.ui.components.NavinSageDeep
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 import com.example.ui.theme.botanicalUiFontFamily
 import com.example.ui.components.VamshvrukshIcons
 import com.example.ui.screens.ApkPortalAndAdminScreen
@@ -437,6 +443,7 @@ private fun LocalBaglaApp(
     val communityRecords by localViewModel.communityRecords.collectAsStateWithLifecycle()
     val healthRecords by localViewModel.healthRecords.collectAsStateWithLifecycle()
     val vyavaharEntries by localViewModel.vyavaharEntries.collectAsStateWithLifecycle()
+    val smartNotes by localViewModel.smartNotes.collectAsStateWithLifecycle()
     val branches by localViewModel.allBranches.collectAsStateWithLifecycle()
     val statusBanner by localViewModel.statusBanner.collectAsStateWithLifecycle()
     val idGenerationHistory by localViewModel.idGenerationHistory.collectAsStateWithLifecycle()
@@ -521,6 +528,9 @@ private fun LocalBaglaApp(
         onDeleteHealthRecord = { id -> localViewModel.deleteHealthRecord(id) },
         onSaveVyavaharEntry = { v, done -> localViewModel.saveVyavaharEntry(v, done) },
         onDeleteVyavaharEntry = { id -> localViewModel.deleteVyavaharEntry(id) },
+        smartNotes = smartNotes,
+        onSaveSmartNote = { note, done -> localViewModel.saveSmartNote(note, done) },
+        onDeleteSmartNote = { id -> localViewModel.deleteSmartNote(id) },
         onExportJsonBackup = { localViewModel.exportBackupJson() },
         onRecheckUpdates = { localViewModel.showCloudSyncRequiredMessage() },
         onCreateRelease = { _, _ -> localViewModel.showCloudSyncRequiredMessage() },
@@ -630,6 +640,7 @@ private fun AuthenticatedBaglaApp(
     val communityRecordsState by viewModel.communityRecordsState.collectAsStateWithLifecycle()
     val healthRecordsState by viewModel.healthRecordsState.collectAsStateWithLifecycle()
     val vyavaharEntriesState by viewModel.vyavaharEntriesState.collectAsStateWithLifecycle()
+    val smartNotesState by viewModel.smartNotesState.collectAsStateWithLifecycle()
     val publishedReleasesState by viewModel.publishedReleasesState.collectAsStateWithLifecycle()
     val adminReleasesState by viewModel.adminReleasesState.collectAsStateWithLifecycle()
     val adminBuildsState by viewModel.adminBuildsState.collectAsStateWithLifecycle()
@@ -686,6 +697,7 @@ private fun AuthenticatedBaglaApp(
     val communityRecords = (communityRecordsState as? UiState.Success)?.data.orEmpty()
     val healthRecords = (healthRecordsState as? UiState.Success)?.data.orEmpty()
     val vyavaharEntries = (vyavaharEntriesState as? UiState.Success)?.data.orEmpty()
+    val smartNotes = (smartNotesState as? UiState.Success)?.data.orEmpty()
     val publishedReleases = (publishedReleasesState as? UiState.Success)?.data.orEmpty()
     val adminReleases = (adminReleasesState as? UiState.Success)?.data.orEmpty()
     val adminBuilds = (adminBuildsState as? UiState.Success)?.data.orEmpty()
@@ -801,6 +813,9 @@ private fun AuthenticatedBaglaApp(
         onDeleteHealthRecord = { id -> viewModel.deleteHealthRecord(id) },
         onSaveVyavaharEntry = { v, done -> viewModel.saveVyavaharEntry(v, done) },
         onDeleteVyavaharEntry = { id -> viewModel.deleteVyavaharEntry(id) },
+        smartNotes = smartNotes,
+        onSaveSmartNote = { note, done -> viewModel.saveSmartNote(note, done) },
+        onDeleteSmartNote = { id -> viewModel.deleteSmartNote(id) },
         onExportJsonBackup = { backupExporter.exportBackupJson(members, familyProfiles, events, gallery) },
         onRecheckUpdates = { viewModel.recheckUpdates() },
         onCreateRelease = { rel, done -> viewModel.createAppRelease(rel, done) },
@@ -902,6 +917,9 @@ private fun BaglaAppScaffold(
     onDeleteHealthRecord: (String) -> Unit,
     onSaveVyavaharEntry: (VyavaharEntry, () -> Unit) -> Unit,
     onDeleteVyavaharEntry: (String) -> Unit,
+    smartNotes: List<SmartNote> = emptyList(),
+    onSaveSmartNote: (SmartNote, (Result<SmartNote>) -> Unit) -> Unit = { n, cb -> cb(Result.success(n)) },
+    onDeleteSmartNote: (String) -> Unit = {},
     onExportJsonBackup: () -> String,
     onRecheckUpdates: () -> Unit,
     onCreateRelease: (AppRelease, () -> Unit) -> Unit,
@@ -1104,11 +1122,14 @@ private fun BaglaAppScaffold(
             agentViewModel = aiAgentViewModel,
             members = members,
             familyProfiles = familyProfiles,
+            smartNotes = smartNotes,
             language = language,
             isAdmin = isAdmin || isLocalMode,
             onSaveMember = onSaveMember,
             onBulkUpdateMembers = onBulkUpdateMembers,
             onSaveEvent = onSaveEvent,
+            onSaveSmartNote = onSaveSmartNote,
+            onDeleteSmartNote = onDeleteSmartNote,
             onOpenMember = { memberId -> activeMemberProfileId = memberId },
             onOpenDigitalIdCard = { memberId ->
                 digitalIdMemberId = memberId
@@ -1402,17 +1423,45 @@ private fun BaglaAppScaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = { Text(if (isGu) "સંબંધ શોધક" else "Relationship Finder") },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = { showRelationshipFinderOverlay = false },
-                            modifier = Modifier.testTag("relationship_finder_back")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                val relSageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = if (darkTheme) Color(0xFF161C19) else Color.White,
+                            titleContentColor = relSageAccent,
+                            navigationIconContentColor = relSageAccent
+                        ),
+                        title = {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = if (isGu) "સંબંધ શોધક" else "Relationship Finder",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 18.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isGu) "ચોક્કસ ગુજરાતી સંબંધ, પૂર્વજ માર્ગ અને વ્યવહાર સૂચન" else "Exact Gujarati kinship, lineage path & etiquette",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = { showRelationshipFinderOverlay = false },
+                                modifier = Modifier.testTag("relationship_finder_back")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
                         }
-                    }
-                )
+                    )
+                    HorizontalDivider(
+                        color = if (darkTheme) Color(0xFF2B3A32) else Color(0xFFC8D8CE)
+                    )
+                }
             }
         ) { relPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(relPadding)) {

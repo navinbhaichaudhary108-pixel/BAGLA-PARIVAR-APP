@@ -25,6 +25,13 @@ data class SameGenerationPeer(
     val isDirectSibling: Boolean
 )
 
+data class ImmediateFamilyMember(
+    val member: FamilyMember,
+    val relationGu: String,
+    val relationEn: String,
+    val groupKey: String // "PARENT", "SPOUSE", "SIBLING", "CHILD"
+)
+
 data class RelationshipResult(
     val connected: Boolean,
     val gujaratiTitle: String,
@@ -295,6 +302,76 @@ object RelationshipFinder {
             )
     }
 
+    /**
+     * Returns the immediate family circle for [referenceMemberId]:
+     * Parents (માતા-પિતા), Spouse (જીવનસાથી), Siblings (ભાઈ-બહેન), and Children (સંતાનો).
+     */
+    fun findImmediateFamilyCircle(
+        members: List<FamilyMember>,
+        referenceMemberId: String,
+        language: AppLanguage
+    ): List<ImmediateFamilyMember> {
+        if (referenceMemberId.isBlank() || members.isEmpty()) return emptyList()
+        val normalized = FamilyLineageEngine.recalculateAll(members)
+        val byId = normalized.associateBy { it.id }
+        val ref = byId[referenceMemberId] ?: return emptyList()
+
+        val result = mutableListOf<ImmediateFamilyMember>()
+        val seenIds = mutableSetOf(ref.id)
+
+        fun addIfPresent(member: FamilyMember?, gu: String, en: String, group: String) {
+            if (member != null && seenIds.add(member.id)) {
+                result.add(ImmediateFamilyMember(member = member, relationGu = gu, relationEn = en, groupKey = group))
+            }
+        }
+
+        // 1. Parents
+        addIfPresent(byId[ref.fatherId], "પિતા", "Father", "PARENT")
+        addIfPresent(byId[ref.motherId], "માતા", "Mother", "PARENT")
+
+        // 2. Spouse
+        val spouse = byId[ref.spouseId] ?: normalized.firstOrNull { it.spouseId == ref.id }
+        if (spouse != null) {
+            val spGu = if (isFemale(spouse)) "પત્ની (જીવનસાથી)" else "પતિ (જીવનસાથી)"
+            val spEn = if (isFemale(spouse)) "Wife (Spouse)" else "Husband (Spouse)"
+            addIfPresent(spouse, spGu, spEn, "SPOUSE")
+        }
+
+        // 3. Siblings (same father or same mother)
+        normalized
+            .filter { cand ->
+                cand.id != ref.id && (
+                    (ref.fatherId.isNotBlank() && cand.fatherId == ref.fatherId) ||
+                        (ref.motherId.isNotBlank() && cand.motherId == ref.motherId)
+                    )
+            }
+            .sortedBy { it.displayName(language) }
+            .forEach { sib ->
+                val cmp = compareBirthOrder(ref, sib)
+                val (gu, en) = when {
+                    isFemale(sib) && cmp != null && cmp > 0 -> "મોટી બહેન" to "Elder Sister"
+                    isFemale(sib) && cmp != null && cmp < 0 -> "નાની બહેન" to "Younger Sister"
+                    isFemale(sib) -> "બહેન" to "Sister"
+                    cmp != null && cmp > 0 -> "મોટાભાઈ" to "Elder Brother"
+                    cmp != null && cmp < 0 -> "નાનાભાઈ" to "Younger Brother"
+                    else -> "ભાઈ" to "Brother"
+                }
+                addIfPresent(sib, gu, en, "SIBLING")
+            }
+
+        // 4. Children
+        normalized
+            .filter { cand -> cand.fatherId == ref.id || cand.motherId == ref.id }
+            .sortedBy { it.displayName(language) }
+            .forEach { child ->
+                val gu = if (isFemale(child)) "પુત્રી" else "પુત્ર"
+                val en = if (isFemale(child)) "Daughter" else "Son"
+                addIfPresent(child, gu, en, "CHILD")
+            }
+
+        return result
+    }
+
     private fun findNearestCommonAncestor(
         a: FamilyMember,
         b: FamilyMember,
@@ -358,6 +435,12 @@ object RelationshipFinder {
                 Triple("પરદાદા", "Paternal Great-Grandfather", EtiquetteTone.ELDER)
             listOf(EdgeType.FATHER, EdgeType.FATHER, EdgeType.MOTHER) ->
                 Triple("પરદાદી", "Paternal Great-Grandmother", EtiquetteTone.ELDER)
+            listOf(EdgeType.MOTHER, EdgeType.FATHER, EdgeType.FATHER),
+            listOf(EdgeType.MOTHER, EdgeType.MOTHER, EdgeType.FATHER) ->
+                Triple("પરનાના", "Maternal Great-Grandfather", EtiquetteTone.ELDER)
+            listOf(EdgeType.MOTHER, EdgeType.FATHER, EdgeType.MOTHER),
+            listOf(EdgeType.MOTHER, EdgeType.MOTHER, EdgeType.MOTHER) ->
+                Triple("પરનાની", "Maternal Great-Grandmother", EtiquetteTone.ELDER)
 
             // Grandchildren
             listOf(EdgeType.CHILD, EdgeType.CHILD) -> {
@@ -373,23 +456,37 @@ object RelationshipFinder {
                 Triple(gu, en, EtiquetteTone.YOUNGER)
             }
 
-            // Father's siblings: મોટાબાપા / કાકા / ફઈ
+            // Great-grandchildren (પરપૌત્ર / પરપૌત્રી / પરદોહિત્ર)
+            listOf(EdgeType.CHILD, EdgeType.CHILD, EdgeType.CHILD) -> {
+                val firstChild = path.getOrNull(1)?.first?.let { byId[it] }
+                val isDaughterLine = firstChild != null && isFemale(firstChild)
+                val gu = when {
+                    isDaughterLine && targetFemale -> "પરદોહિત્રી"
+                    isDaughterLine -> "પરદોહિત્ર"
+                    targetFemale -> "પરપૌત્રી"
+                    else -> "પરપૌત્ર"
+                }
+                val en = if (targetFemale) "Great-Granddaughter" else "Great-Grandson"
+                Triple(gu, en, EtiquetteTone.YOUNGER)
+            }
+
+            // Father's siblings: મોટા બાપા / કાકા / ફોઈ
             listOf(EdgeType.FATHER, EdgeType.FATHER, EdgeType.CHILD),
             listOf(EdgeType.FATHER, EdgeType.MOTHER, EdgeType.CHILD) -> {
                 if (targetFemale) {
-                    Triple("ફઈ", "Paternal Aunt (Fai)", EtiquetteTone.ELDER)
+                    Triple("ફોઈ", "Paternal Aunt (Foi)", EtiquetteTone.ELDER)
                 } else {
                     val father = path.getOrNull(1)?.first?.let { byId[it] }
                     val cmp = father?.let { compareBirthOrder(it, target) }
                     when {
-                        cmp != null && cmp > 0 -> Triple("મોટાબાપા", "Elder Paternal Uncle", EtiquetteTone.ELDER)
+                        cmp != null && cmp > 0 -> Triple("મોટા બાપા", "Elder Paternal Uncle", EtiquetteTone.ELDER)
                         cmp != null && cmp < 0 -> Triple("કાકા", "Paternal Uncle (Kaka)", EtiquetteTone.ELDER)
-                        else -> Triple("મોટાબાપા / કાકા", "Paternal Uncle", EtiquetteTone.ELDER)
+                        else -> Triple("કાકા / મોટા બાપા", "Paternal Uncle", EtiquetteTone.ELDER)
                     }
                 }
             }
 
-            // Father's sibling's spouse: મોટીબા / કાકી / ફુઆ
+            // Father's sibling's spouse: મોટી બા / કાકી / ફુઆ
             listOf(EdgeType.FATHER, EdgeType.FATHER, EdgeType.CHILD, EdgeType.SPOUSE),
             listOf(EdgeType.FATHER, EdgeType.MOTHER, EdgeType.CHILD, EdgeType.SPOUSE) -> {
                 val fatherSibling = path.getOrNull(3)?.first?.let { byId[it] }
@@ -399,9 +496,9 @@ object RelationshipFinder {
                     val father = path.getOrNull(1)?.first?.let { byId[it] }
                     val cmp = if (father != null && fatherSibling != null) compareBirthOrder(father, fatherSibling) else null
                     when {
-                        cmp != null && cmp > 0 -> Triple("મોટીબા", "Elder Paternal Aunt (Motiba)", EtiquetteTone.ELDER)
+                        cmp != null && cmp > 0 -> Triple("મોટી બા", "Elder Paternal Aunt (Moti Ba)", EtiquetteTone.ELDER)
                         cmp != null && cmp < 0 -> Triple("કાકી", "Paternal Aunt (Kaki)", EtiquetteTone.ELDER)
-                        else -> Triple("મોટીબા / કાકી", "Paternal Aunt (Kaki)", EtiquetteTone.ELDER)
+                        else -> Triple("કાકી / મોટી બા", "Paternal Aunt (Kaki)", EtiquetteTone.ELDER)
                     }
                 }
             }
@@ -440,7 +537,7 @@ object RelationshipFinder {
                 }
             }
 
-            // Sibling's children: ભત્રીજો / ભત્રીજી / ભાણેજ
+            // Sibling's children: ભત્રીજો / ભત્રીજી / ભાણેજ / ભાણેજી
             listOf(EdgeType.FATHER, EdgeType.CHILD, EdgeType.CHILD),
             listOf(EdgeType.MOTHER, EdgeType.CHILD, EdgeType.CHILD) -> {
                 val sibling = path.getOrNull(2)?.first?.let { byId[it] }
@@ -455,11 +552,30 @@ object RelationshipFinder {
                 Triple(gu, en, EtiquetteTone.YOUNGER)
             }
 
-            // Parents-in-law
+            // Spouse's sibling's children (દિયર/જેઠ/સાળા ના સંતાન -> ભત્રીજો/ભત્રીજી, નણંદ/સાળી ના સંતાન -> ભાણેજ/ભાણેજી)
+            listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.CHILD, EdgeType.CHILD),
+            listOf(EdgeType.SPOUSE, EdgeType.MOTHER, EdgeType.CHILD, EdgeType.CHILD) -> {
+                val spSibling = path.getOrNull(3)?.first?.let { byId[it] }
+                val viaSister = spSibling != null && isFemale(spSibling)
+                val gu = when {
+                    viaSister && targetFemale -> "ભાણેજી"
+                    viaSister -> "ભાણેજ"
+                    targetFemale -> "ભત્રીજી"
+                    else -> "ભત્રીજો"
+                }
+                val en = if (targetFemale) "Niece" else "Nephew"
+                Triple(gu, en, EtiquetteTone.YOUNGER)
+            }
+
+            // Parents-in-law & Grandparents-in-law
             listOf(EdgeType.SPOUSE, EdgeType.FATHER) ->
                 Triple("સસરા", "Father-in-law", EtiquetteTone.ELDER)
             listOf(EdgeType.SPOUSE, EdgeType.MOTHER) ->
                 Triple("સાસુ", "Mother-in-law", EtiquetteTone.ELDER)
+            listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.FATHER) ->
+                Triple("દાદા સસરા", "Grandfather-in-law", EtiquetteTone.ELDER)
+            listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.MOTHER) ->
+                Triple("દાદી સાસુ", "Grandmother-in-law", EtiquetteTone.ELDER)
 
             // Spouse's siblings: જેઠ / દિયર / નણંદ / સાળો / સાળી
             listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.CHILD),
@@ -471,7 +587,7 @@ object RelationshipFinder {
                         when {
                             cmp != null && cmp > 0 -> Triple("જેઠ", "Husband's Elder Brother (Jeth)", EtiquetteTone.ELDER)
                             cmp != null && cmp < 0 -> Triple("દિયર", "Husband's Younger Brother (Diyar)", EtiquetteTone.YOUNGER)
-                            else -> Triple("જેઠ / દિયર", "Husband's Brother (Jeth / Diyar)", EtiquetteTone.PEER)
+                            else -> Triple("દિયર / જેઠ", "Husband's Brother (Diyar / Jeth)", EtiquetteTone.PEER)
                         }
                     }
                     fromFemale && targetFemale ->
@@ -483,20 +599,26 @@ object RelationshipFinder {
                 }
             }
 
-            // Spouse's sibling's spouse: જેઠાણી / દેરાણી / સાઢુ
+            // Spouse's sibling's spouse: જેઠાણી / દેરાણી / નણંદોઈ / સાઢુભાઈ
             listOf(EdgeType.SPOUSE, EdgeType.FATHER, EdgeType.CHILD, EdgeType.SPOUSE),
             listOf(EdgeType.SPOUSE, EdgeType.MOTHER, EdgeType.CHILD, EdgeType.SPOUSE) -> {
                 val spouse = path.getOrNull(1)?.first?.let { byId[it] }
                 val spouseSibling = path.getOrNull(3)?.first?.let { byId[it] }
-                if (fromFemale && targetFemale && spouse != null && spouseSibling != null) {
-                    val cmp = compareBirthOrder(spouse, spouseSibling)
-                    when {
-                        cmp != null && cmp > 0 -> Triple("જેઠાણી", "Elder Co-Sister (Jethani)", EtiquetteTone.ELDER)
-                        cmp != null && cmp < 0 -> Triple("દેરાણી", "Younger Co-Sister (Derani)", EtiquetteTone.YOUNGER)
-                        else -> Triple("જેઠાણી / દેરાણી", "Co-Sister (Jethani / Derani)", EtiquetteTone.PEER)
+                when {
+                    fromFemale && targetFemale && spouse != null && spouseSibling != null -> {
+                        val cmp = compareBirthOrder(spouse, spouseSibling)
+                        when {
+                            cmp != null && cmp > 0 -> Triple("જેઠાણી", "Elder Co-Sister (Jethani)", EtiquetteTone.ELDER)
+                            cmp != null && cmp < 0 -> Triple("દેરાણી", "Younger Co-Sister (Derani)", EtiquetteTone.YOUNGER)
+                            else -> Triple("જેઠાણી / દેરાણી", "Co-Sister (Jethani / Derani)", EtiquetteTone.PEER)
+                        }
                     }
-                } else {
-                    Triple("સગા-સંબંધી (સાસરિયાં)", "In-law Relative", EtiquetteTone.PEER)
+                    fromFemale && !targetFemale && spouseSibling != null && isFemale(spouseSibling) ->
+                        Triple("નણંદોઈ", "Husband's Sister's Husband (Nanandoi)", EtiquetteTone.PEER)
+                    !fromFemale && !targetFemale && spouseSibling != null && isFemale(spouseSibling) ->
+                        Triple("સાઢુભાઈ", "Co-Brother-in-law (Sadhu)", EtiquetteTone.PEER)
+                    else ->
+                        Triple("સગા-સંબંધી (સાસરિયાં)", "In-law Relative", EtiquetteTone.PEER)
                 }
             }
 
@@ -509,11 +631,36 @@ object RelationshipFinder {
                 }
             }
 
+            // Grandchild's spouse: પૌત્રવધૂ / પૌત્રી-જમાઈ
+            listOf(EdgeType.CHILD, EdgeType.CHILD, EdgeType.SPOUSE) -> {
+                if (targetFemale) {
+                    Triple("પૌત્રવધૂ", "Grandson's Wife", EtiquetteTone.YOUNGER)
+                } else {
+                    Triple("પૌત્રી જમાઈ", "Granddaughter's Husband", EtiquetteTone.YOUNGER)
+                }
+            }
+
+            // Vevai / Vevan (વેવાઈ / વેવાણ): Child's Spouse's Father / Mother
+            listOf(EdgeType.CHILD, EdgeType.SPOUSE, EdgeType.FATHER) ->
+                Triple("વેવાઈ", "Child's Father-in-law (Vevai)", EtiquetteTone.PEER)
+            listOf(EdgeType.CHILD, EdgeType.SPOUSE, EdgeType.MOTHER) ->
+                Triple("વેવાણ", "Child's Mother-in-law (Vevan)", EtiquetteTone.PEER)
+
             else -> {
                 val upCount = edges.count { it == EdgeType.FATHER || it == EdgeType.MOTHER }
                 val downCount = edges.count { it == EdgeType.CHILD }
                 val spouseCount = edges.count { it == EdgeType.SPOUSE }
                 when {
+                    upCount >= 4 && downCount == 0 && spouseCount == 0 -> {
+                        val gu = if (targetFemale) "વડદાદી (${upCount}મી પેઢી)" else "વડદાદા (${upCount}મી પેઢી)"
+                        val en = if (targetFemale) "Great-Ancestor Grandmother" else "Great-Ancestor Grandfather"
+                        Triple(gu, en, EtiquetteTone.ELDER)
+                    }
+                    downCount >= 4 && upCount == 0 && spouseCount == 0 -> {
+                        val gu = if (targetFemale) "વડપૌત્રી" else "વડપૌત્ર"
+                        val en = if (targetFemale) "Great-Granddescendant (Female)" else "Great-Granddescendant (Male)"
+                        Triple(gu, en, EtiquetteTone.YOUNGER)
+                    }
                     upCount == 2 && downCount == 2 && spouseCount == 0 -> {
                         val gu = if (targetFemale) "પિતરાઈ બહેન" else "પિતરાઈ ભાઈ"
                         val en = if (targetFemale) "Cousin Sister" else "Cousin Brother"
@@ -523,6 +670,16 @@ object RelationshipFinder {
                         val gu = if (targetFemale) "પિતરાઈ ભાભી" else "પિતરાઈ બનેવી"
                         val en = if (targetFemale) "Cousin's Wife (Bhabhi)" else "Cousin's Husband"
                         Triple(gu, en, EtiquetteTone.PEER)
+                    }
+                    upCount == 2 && downCount == 3 && spouseCount == 0 -> {
+                        val gu = if (targetFemale) "પિતરાઈ ભત્રીજી / ભાણેજી" else "પિતરાઈ ભત્રીજો / ભાણેજ"
+                        val en = if (targetFemale) "Cousin's Daughter (Niece)" else "Cousin's Son (Nephew)"
+                        Triple(gu, en, EtiquetteTone.YOUNGER)
+                    }
+                    upCount == 3 && downCount == 2 && spouseCount == 0 -> {
+                        val gu = if (targetFemale) "ફોઈ / કાકી (પિતરાઈ પક્ષ)" else "કાકા / મોટા બાપા (પિતરાઈ પક્ષ)"
+                        val en = if (targetFemale) "First Cousin Once Removed (Elder)" else "First Cousin Once Removed (Elder)"
+                        Triple(gu, en, EtiquetteTone.ELDER)
                     }
                     upCount == 3 && downCount == 3 && spouseCount == 0 -> {
                         val gu = if (targetFemale) "દૂરના પિતરાઈ બહેન" else "દૂરના પિતરાઈ ભાઈ"
