@@ -1203,9 +1203,9 @@ class BaglaDomainUnitTest {
 
     @Test
     fun aiAgentService_modelChainAndInstantOfflineFallbackWorkWithoutApi() {
-        assertEquals("gemini-3.5-flash-lite", com.example.ai.AiAgentService.PRIMARY_MODEL)
+        assertEquals("gemini-2.5-flash", com.example.ai.AiAgentService.PRIMARY_MODEL)
         assertEquals(
-            listOf("gemini-3.5-flash-lite", "gemini-3-flash", "gemini-2.5-flash-lite"),
+            listOf("gemini-2.5-flash", "gemini-2.5-pro"),
             com.example.ai.AiAgentService.MODEL_FALLBACK_CHAIN
         )
 
@@ -1213,9 +1213,11 @@ class BaglaDomainUnitTest {
         val deprecatedErr = com.example.ai.GeminiApiException(
             httpCode = 404,
             status = "NOT_FOUND",
-            message = "models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite"
+            message = "This model models/gemini-2.5-flash-lite is no longer available to new users"
         )
         assertTrue(service.isModelUnsupportedOrDeprecated(deprecatedErr))
+        assertTrue(com.example.ai.GeminiDirectClient.isModelUnsupportedOrDeprecated(deprecatedErr))
+        assertTrue(com.example.ai.GeminiDirectClient.shouldFallbackToPro(deprecatedErr))
         assertFalse(service.isAuthFailure(deprecatedErr))
 
         val father = FamilyMember(
@@ -1311,8 +1313,9 @@ class BaglaDomainUnitTest {
 
     @Test
     fun navinAiImagePipeline_modelsPromptTranslationAndDiagnosticsAreAccurate() {
-        assertEquals("gemini-3.5-flash-lite", com.example.ai.GeminiDirectClient.PRIMARY_MODEL)
-        assertEquals("gemini-3.5-flash-lite", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
+        assertEquals("gemini-2.5-flash", com.example.ai.GeminiDirectClient.PRIMARY_MODEL)
+        assertEquals("gemini-2.5-pro", com.example.ai.GeminiDirectClient.FALLBACK_MODEL)
+        assertEquals("gemini-2.5-flash", com.example.ai.GeminiDirectClient.PROMPT_TRANSLATOR_MODEL)
         assertEquals(
             listOf(
                 "gemini-2.5-flash-image",
@@ -1351,7 +1354,7 @@ class BaglaDomainUnitTest {
             com.example.ai.GeminiDirectClient.NANO_BANANA_RESPONSE_MODALITIES
         )
 
-        // Gujarati prompt triggers silent English translation/enhancement via gemini-3.5-flash-lite
+        // Gujarati prompt triggers silent English translation/enhancement via gemini-2.5-flash
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("રામ"))
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("સિંહ બનાવી આપ"))
         assertTrue(com.example.ai.GeminiDirectClient.needsEnglishPromptEnhancement("પાઘડી પહેરાવી આપ"))
@@ -2604,6 +2607,41 @@ class BaglaDomainUnitTest {
         val share = com.example.domain.SmartNotebookHelper.buildNotebookShareText(nb1, isGu = true)
         assertTrue(share.contains("ફોરેસ્ટ ગાર્ડ નોટ્સ"))
         assertTrue(share.contains("ગુજરાત વનરક્ષક માર્ગદર્શિકા"))
+    }
+
+    @Test
+    fun geminiDirectClient_callGeminiWithFallbackRetriesProOn404AndTransientErrors() {
+        val client = com.example.ai.GeminiDirectClient()
+        val attemptedModels = mutableListOf<String>()
+
+        // 1. 404 on gemini-2.5-flash automatically retries once with gemini-2.5-pro
+        val res404 = kotlinx.coroutines.runBlocking {
+            client.callGeminiWithFallback { model ->
+                attemptedModels.add(model)
+                if (model == "gemini-2.5-flash") {
+                    throw com.example.ai.GeminiApiException(404, "NOT_FOUND", "Model not found")
+                }
+                "ok-from-$model"
+            }
+        }
+        assertEquals("ok-from-gemini-2.5-pro", res404)
+        assertEquals(listOf("gemini-2.5-flash", "gemini-2.5-pro"), attemptedModels)
+
+        // 2. 401 unauthorized fails fast without unnecessary fallback retry
+        val authAttempts = mutableListOf<String>()
+        var authThrown = false
+        try {
+            kotlinx.coroutines.runBlocking {
+                client.callGeminiWithFallback { model ->
+                    authAttempts.add(model)
+                    throw com.example.ai.GeminiApiException(401, "UNAUTHENTICATED", "Invalid API key")
+                }
+            }
+        } catch (_: com.example.ai.GeminiApiException) {
+            authThrown = true
+        }
+        assertTrue(authThrown)
+        assertEquals(listOf("gemini-2.5-flash"), authAttempts)
     }
 }
 

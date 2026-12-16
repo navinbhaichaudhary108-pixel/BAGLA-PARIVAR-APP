@@ -195,72 +195,20 @@ class SarthiAiViewModel(
     }
 
     /**
-     * Calls the primary model (`gemini-3.5-flash-lite`) with automatic retries on transient
-     * overload errors, then falls back cleanly through `gemini-3-flash` and `gemini-2.5-flash-lite`.
+     * Calls the primary model (`gemini-2.5-flash`) with automatic fallback to `gemini-2.5-pro`
+     * on 404 or transient errors via `GeminiDirectClient.callGeminiWithFallback`.
      */
     private suspend fun <T> runWithFallback(
         onAttemptStart: () -> Unit = {},
         block: suspend (modelName: String, apiKey: String) -> T
     ): T {
         val apiKey = requireActiveApiKey()
-
-        // 1. Primary model (gemini-3.5-flash-lite) with up to 2 retries (1.5s -> 3.0s)
-        for (attempt in 0..PRIMARY_RETRY_BACKOFF_MS.size) {
-            try {
-                onAttemptStart()
-                return withTimeout(PRIMARY_TIMEOUT_MS) {
-                    block(GeminiDirectClient.PRIMARY_MODEL, apiKey)
-                }
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) timed out on attempt ${attempt + 1}", e)
-                if (attempt < PRIMARY_RETRY_BACKOFF_MS.size) {
-                    delay(PRIMARY_RETRY_BACKOFF_MS[attempt])
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isKeyError(e) || !isTransientFailure(e)) {
-                    throw e
-                }
-                if (e is GeminiApiException && e.httpCode == 404) {
-                    Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) returned 404; switching to fallback")
-                    break
-                }
-                Log.w(AI_TAG, "Primary model (${GeminiDirectClient.PRIMARY_MODEL}) transient error on attempt ${attempt + 1}: ${e.message}")
-                if (attempt < PRIMARY_RETRY_BACKOFF_MS.size) {
-                    delay(PRIMARY_RETRY_BACKOFF_MS[attempt])
-                }
-            }
+        return geminiClient.callGeminiWithFallback(
+            timeoutPerAttemptMs = PRIMARY_TIMEOUT_MS,
+            onAttemptStart = onAttemptStart
+        ) { modelName ->
+            block(modelName, apiKey)
         }
-
-        // 2. Automatic fallback chain: gemini-3-flash -> gemini-2.5-flash-lite
-        var fallbackError: Exception? = null
-        val fallbackModels = listOf(
-            GeminiDirectClient.SECONDARY_FALLBACK_MODEL,
-            GeminiDirectClient.FALLBACK_MODEL
-        )
-        for (fallbackModel in fallbackModels) {
-            try {
-                onAttemptStart()
-                return withTimeout(FALLBACK_TIMEOUT_MS) {
-                    block(fallbackModel, apiKey)
-                }
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                fallbackError = e
-                Log.w(AI_TAG, "Fallback model ($fallbackModel) timed out", e)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isKeyError(e) || !isTransientFailure(e)) {
-                    throw e
-                }
-                fallbackError = e
-                Log.w(AI_TAG, "Fallback model ($fallbackModel) transient error: ${e.message}")
-            }
-        }
-        throw fallbackError ?: IllegalStateException("Navin AI request failed after fallback.")
     }
 
     private class ImageGenerationChainException(
@@ -734,7 +682,7 @@ class SarthiAiViewModel(
         if (isImageGenFlow || isPhotoEditFlow) {
             viewModelScope.launch {
                 try {
-                    // Key is optional for free image generation; when present, gemini-3.5-flash-lite
+                    // Key is optional for free image generation; when present, gemini-2.5-flash
                     // enriches Gujarati prompts into detailed, culturally respectful English prompts.
                     val apiKey = GeminiApiKeyResolver.resolveKey(ecosystemStore)
 

@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
@@ -388,21 +388,46 @@ fun SmartNotebookWorkspaceScreen(
             }
 
             if (busy) {
-                LinearProgressIndicator(
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    color = RoyalSageGreen,
-                    trackColor = WorkspaceSoftSage
-                )
-                if (busyLabel.isNotBlank()) {
-                    Text(
-                        text = busyLabel,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = accent,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("smart_notebook_ai_loading_banner"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (dark) Color(0xFF1D2722) else WorkspaceSoftSage,
+                    border = BorderStroke(1.dp, WorkspaceGold.copy(alpha = 0.65f))
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                tint = WorkspaceGold,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = busyLabel.ifBlank {
+                                    if (isGu) "✨ AI તૈયાર કરી રહ્યું છે..." else "✨ AI is generating..."
+                                },
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            color = RoyalSageGreen,
+                            trackColor = WorkspaceSoftSage
+                        )
+                    }
                 }
             }
 
@@ -634,7 +659,7 @@ private fun SourcesTabContent(
                         onClick = onRecordVoice
                     )
                     SourceActionChip(
-                        icon = Icons.Filled.NoteAdd,
+                        icon = Icons.AutoMirrored.Filled.NoteAdd,
                         label = if (isGu) "લખાણ પેસ્ટ" else "Paste Text",
                         cardBg = cardBg,
                         borderCol = borderCol,

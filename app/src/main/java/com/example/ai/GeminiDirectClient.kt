@@ -2,9 +2,14 @@ package com.example.ai
 
 import com.example.BuildConfig
 import com.example.data.LocalEcosystemStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +19,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
@@ -281,9 +287,9 @@ class GeminiDirectClient(
 
     /**
      * Silently translates and enriches a Gujarati / Hindi / short user image prompt into a
-     * detailed, culturally respectful English visual prompt using `gemini-3.5-flash-lite`
-     * (with fallback to `gemini-3-flash`, `gemini-2.5-flash-lite`, and a built-in local
-     * Gujarati cultural dictionary if the key is missing or temporarily unavailable).
+     * detailed, culturally respectful English visual prompt using `gemini-2.5-flash`
+     * (with automatic fallback to `gemini-2.5-pro`, and a built-in local Gujarati cultural
+     * dictionary if the key is missing or temporarily unavailable).
      */
     suspend fun translateAndEnhanceImagePrompt(
         apiKey: String,
@@ -316,33 +322,32 @@ class GeminiDirectClient(
         }
 
         if (apiKey.isNotBlank()) {
-            val translatorModels = listOf(PROMPT_TRANSLATOR_MODEL, SECONDARY_FALLBACK_MODEL, FALLBACK_MODEL)
-            for (translatorModel in translatorModels) {
-                val translated = runCatching {
+            val translated = runCatching {
+                callGeminiWithFallback(timeoutPerAttemptMs = 18_000L) { translatorModel ->
                     generateContent(
                         apiKey = apiKey,
                         modelName = translatorModel,
                         systemInstruction = translatorSystemPrompt,
                         prompt = cleaned
                     )
-                }.getOrNull()
-                    ?.trim()
-                    ?.trim('"', '\'', '`', '*')
-                    ?.replace(Regex("\\s+"), " ")
-                    .orEmpty()
-
-                if (translated.length >= 6) {
-                    return translated.take(320)
                 }
+            }.getOrNull()
+                ?.trim()
+                ?.trim('"', '\'', '`', '*')
+                ?.replace(Regex("\\s+"), " ")
+                .orEmpty()
+
+            if (translated.length >= 6) {
+                return translated.take(320)
             }
         }
         return fallbackLocalEnglishPrompt(cleaned)
     }
 
     /**
-     * Uses free-tier multimodal vision (`gemini-3.5-flash-lite`) to describe an uploaded photo
-     * combined with the user's edit request as a single English image prompt, enabling a free
-     * Pollinations fallback when paid Gemini image-editing models hit a Free-Tier 429 quota limit.
+     * Uses multimodal vision (`gemini-2.5-flash` with fallback to `gemini-2.5-pro`) to describe
+     * an uploaded photo combined with the user's edit request as a single English image prompt,
+     * enabling a free Pollinations fallback when paid image-editing models hit a quota limit.
      */
     suspend fun describePhotoForFreeEditFallback(
         apiKey: String,
@@ -356,9 +361,8 @@ class GeminiDirectClient(
             Output ONLY the plain English prompt with no quotes or markdown.
         """.trimIndent()
 
-        val models = listOf(PROMPT_TRANSLATOR_MODEL, SECONDARY_FALLBACK_MODEL, FALLBACK_MODEL)
-        for (model in models) {
-            val described = runCatching {
+        val described = runCatching {
+            callGeminiWithFallback(timeoutPerAttemptMs = 20_000L) { model ->
                 generateContent(
                     apiKey = apiKey,
                     modelName = model,
@@ -366,17 +370,78 @@ class GeminiDirectClient(
                     prompt = "Apply this edit to the attached image: $editInstructionEnglish",
                     attachments = listOf(inputImage)
                 )
-            }.getOrNull()
-                ?.trim()
-                ?.trim('"', '\'', '`', '*')
-                ?.replace(Regex("\\s+"), " ")
-                .orEmpty()
+            }
+        }.getOrNull()
+            ?.trim()
+            ?.trim('"', '\'', '`', '*')
+            ?.replace(Regex("\\s+"), " ")
+            .orEmpty()
 
-            if (described.length >= 12) {
-                return described.take(320)
+        return if (described.length >= 12) described.take(320) else null
+    }
+
+    /**
+     * Centralized Gemini execution helper:
+     * Runs [block] using [PRIMARY_MODEL] (`gemini-2.5-flash`). If it returns HTTP 404
+     * (model not found / deprecated) or a transient failure (timeout / 429 / 5xx / IO),
+     * automatically retries once with [FALLBACK_MODEL] (`gemini-2.5-pro`) before surfacing any error.
+     */
+    suspend fun <T> callGeminiWithFallback(
+        timeoutPerAttemptMs: Long = 45_000L,
+        onAttemptStart: () -> Unit = {},
+        block: suspend (modelName: String) -> T
+    ): T {
+        return try {
+            onAttemptStart()
+            withTimeout(timeoutPerAttemptMs) {
+                block(PRIMARY_MODEL)
+            }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                onAttemptStart()
+                withTimeout(timeoutPerAttemptMs) {
+                    block(FALLBACK_MODEL)
+                }
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            if (!shouldFallbackToPro(e)) {
+                throw e
+            }
+            onAttemptStart()
+            withTimeout(timeoutPerAttemptMs) {
+                block(FALLBACK_MODEL)
             }
         }
-        return null
+    }
+
+    /**
+     * Executes a pre-built Gemini REST JSON [payload] against [PRIMARY_MODEL] (`gemini-2.5-flash`)
+     * and automatically retries once against [FALLBACK_MODEL] (`gemini-2.5-pro`) on 404 or transient errors.
+     */
+    suspend fun callGeminiWithFallback(
+        apiKey: String,
+        payload: JSONObject,
+        timeoutPerAttemptMs: Long = 45_000L
+    ): String = callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
+        withContext(Dispatchers.IO) {
+            val url = "$BASE_URL/models/$modelName:generateContent"
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", apiKey)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw parseApiError(response.code, rawBody)
+                }
+                extractTextFromChunk(rawBody).trim()
+            }
+        }
     }
 
     /**
@@ -638,10 +703,10 @@ class GeminiDirectClient(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-        const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
-        const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
-        const val PROMPT_TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
+        const val PRIMARY_MODEL = "gemini-2.5-flash"
+        const val SECONDARY_FALLBACK_MODEL = "gemini-2.5-pro"
+        const val FALLBACK_MODEL = "gemini-2.5-pro"
+        const val PROMPT_TRANSLATOR_MODEL = "gemini-2.5-flash"
         const val NANO_BANANA_PRIMARY_MODEL = "gemini-2.5-flash-image"
         const val NANO_BANANA_FALLBACK_MODEL = "gemini-3.1-flash-image-preview"
         const val POLLINATIONS_MODEL_ID = "pollinations-free-ai"
@@ -649,6 +714,48 @@ class GeminiDirectClient(
         const val BADGE_NANO_BANANA = "✨ Nano Banana"
         const val BADGE_NANO_BANANA_2 = "✨ Nano Banana 2"
         const val BADGE_FREE_STUDIO = "🎨 Free Studio"
+
+        val TEXT_MODEL_FALLBACK_CHAIN = listOf(
+            PRIMARY_MODEL,
+            FALLBACK_MODEL
+        ).distinct()
+
+        fun isAuthFailure(err: Throwable): Boolean {
+            if (err !is GeminiApiException) return false
+            if (err.httpCode == 401) return true
+            val msg = err.message.lowercase(Locale.ROOT)
+            return err.httpCode == 403 && (
+                msg.contains("api key") ||
+                    msg.contains("permission denied") ||
+                    err.status.equals("UNAUTHENTICATED", ignoreCase = true)
+                )
+        }
+
+        fun isModelUnsupportedOrDeprecated(err: Throwable): Boolean {
+            if (err !is GeminiApiException) return false
+            if (err.httpCode == 404 || err.httpCode == 410) return true
+            val msg = err.message.lowercase(Locale.ROOT)
+            return msg.contains("no longer available") ||
+                msg.contains("deprecated") ||
+                msg.contains("not found") ||
+                msg.contains("not supported") ||
+                msg.contains("is not available") ||
+                err.status.equals("NOT_FOUND", ignoreCase = true)
+        }
+
+        fun shouldFallbackToPro(err: Throwable): Boolean {
+            if (isAuthFailure(err)) return false
+            if (isModelUnsupportedOrDeprecated(err)) return true
+            if (err is GeminiApiException) {
+                return err.httpCode in setOf(404, 408, 429, 500, 502, 503, 504) ||
+                    err.status.equals("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                    err.status.equals("UNAVAILABLE", ignoreCase = true)
+            }
+            if (err is IOException || err is TimeoutCancellationException) return true
+            val msg = err.message.orEmpty().lowercase(Locale.ROOT)
+            return "429" in msg || "503" in msg || "404" in msg || "timeout" in msg ||
+                "unavailable" in msg || "overloaded" in msg
+        }
 
         val NANO_BANANA_MODELS = listOf(
             NANO_BANANA_PRIMARY_MODEL,

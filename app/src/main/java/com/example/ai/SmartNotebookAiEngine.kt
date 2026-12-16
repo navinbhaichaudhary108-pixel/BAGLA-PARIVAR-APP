@@ -46,13 +46,6 @@ class SmartNotebookAiEngine(
             .build()
     }
 
-    private val modelChain = listOf(
-        "gemini-2.5-flash",
-        GeminiDirectClient.PRIMARY_MODEL,
-        GeminiDirectClient.SECONDARY_FALLBACK_MODEL,
-        GeminiDirectClient.FALLBACK_MODEL
-    ).distinct()
-
     private fun requireApiKey(): String {
         val key = GeminiApiKeyResolver.resolveKey(ecosystemStore)
         if (key.isBlank()) throw GeminiMissingKeyException()
@@ -60,24 +53,13 @@ class SmartNotebookAiEngine(
     }
 
     private suspend fun <T> runWithModelFailover(
-        timeoutPerAttemptMs: Long = 35_000L,
+        timeoutPerAttemptMs: Long = 45_000L,
         block: suspend (model: String, apiKey: String) -> T
     ): T {
         val apiKey = requireApiKey()
-        var lastError: Exception? = null
-        for (model in modelChain) {
-            try {
-                return withTimeout(timeoutPerAttemptMs) {
-                    block(model, apiKey)
-                }
-            } catch (e: GeminiApiException) {
-                lastError = e
-                if (e.httpCode in setOf(400, 401, 403)) throw e
-            } catch (e: Exception) {
-                lastError = e
-            }
+        return geminiClient.callGeminiWithFallback(timeoutPerAttemptMs = timeoutPerAttemptMs) { model ->
+            block(model, apiKey)
         }
-        throw lastError ?: IllegalStateException("Gemini request failed")
     }
 
     suspend fun extractTextFromAttachment(

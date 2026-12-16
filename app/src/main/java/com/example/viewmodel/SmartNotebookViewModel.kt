@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiApiException
+import com.example.ai.GeminiDirectClient
 import com.example.ai.GeminiInlineAttachment
 import com.example.ai.GeminiMissingKeyException
 import com.example.ai.SmartNotebookAiEngine
@@ -172,9 +174,9 @@ class SmartNotebookViewModel(
                 it.copy(
                     busy = true,
                     busyLabel = if (isPdf) {
-                        if (isGu) "PDF દસ્તાવેજ વાંચી રહ્યા છીએ..." else "Reading PDF document..."
+                        if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (PDF દસ્તાવેજ)" else "✨ AI is reading PDF document..."
                     } else {
-                        if (isGu) "ફોટો OCR સ્કેન કરી રહ્યા છીએ..." else "Scanning photo via Gemini Vision..."
+                        if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (ફોટો OCR)" else "✨ AI is scanning photo..."
                     },
                     errorMessage = null
                 )
@@ -248,7 +250,7 @@ class SmartNotebookViewModel(
             _uiState.update {
                 it.copy(
                     busy = true,
-                    busyLabel = if (isGu) "AI સારાંશ બનાવી રહ્યા છીએ..." else "Generating AI summary...",
+                    busyLabel = if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (સ્ત્રોત સારાંશ)" else "✨ AI is summarizing source...",
                     errorMessage = null
                 )
             }
@@ -278,7 +280,7 @@ class SmartNotebookViewModel(
             _uiState.update {
                 it.copy(
                     busy = true,
-                    busyLabel = if (isGu) "નોટબુક સારાંશ તૈયાર કરી રહ્યા છીએ..." else "Generating notebook overview...",
+                    busyLabel = if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (નોટબુક સારાંશ)" else "✨ AI is preparing overview...",
                     errorMessage = null
                 )
             }
@@ -329,7 +331,7 @@ class SmartNotebookViewModel(
             _uiState.update {
                 it.copy(
                     busy = true,
-                    busyLabel = if (isGu) "સ્ત્રોતોમાંથી જવાબ શોધી રહ્યા છીએ..." else "Searching sources...",
+                    busyLabel = if (isGu) "✨ AI તૈયાર કરી રહ્યું છે..." else "✨ AI is thinking...",
                     streamingReply = "",
                     errorMessage = null
                 )
@@ -395,8 +397,8 @@ class SmartNotebookViewModel(
             _uiState.update {
                 it.copy(
                     busy = true,
-                    busyLabel = if (isGu) "${toolType.emoji} ${toolType.guTitle} તૈયાર કરી રહ્યા છીએ..."
-                    else "${toolType.emoji} Generating ${toolType.enTitle}...",
+                    busyLabel = if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (${toolType.emoji} ${toolType.guTitle})"
+                    else "✨ AI is generating ${toolType.emoji} ${toolType.enTitle}...",
                     errorMessage = null
                 )
             }
@@ -482,11 +484,26 @@ class SmartNotebookViewModel(
         _uiState.update { it.copy(notebooks = updated, activeNotebookId = openId) }
     }
 
-    private fun formatAiError(e: Exception, isGu: Boolean): String = when (e) {
-        is GeminiMissingKeyException -> if (isGu) {
+    private fun formatAiError(e: Exception, isGu: Boolean): String = when {
+        e is GeminiMissingKeyException -> if (isGu) {
             "Gemini API Key સેટ નથી. કૃપા કરીને 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
         } else {
             "Gemini API Key is not configured. Add it in Settings & APK."
+        }
+        GeminiDirectClient.isAuthFailure(e) -> if (isGu) {
+            "Gemini API Key અમાન્ય છે. 'સેટિંગ્સ & APK' માં તમારી API Key તપાસો."
+        } else {
+            "Gemini API Key is invalid or unauthorized. Please check Settings & APK."
+        }
+        GeminiDirectClient.isModelUnsupportedOrDeprecated(e) -> if (isGu) {
+            "AI મોડલ અત્યારે ઉપલબ્ધ નથી — કૃપા કરીને થોડી ક્ષણો પછી ફરી પ્રયાસ કરો."
+        } else {
+            "The AI model is temporarily unavailable — please try again shortly."
+        }
+        e is GeminiApiException && e.httpCode == 429 -> if (isGu) {
+            "ઘણી બધી વિનંતીઓ આવી છે. કૃપા કરીને 15-20 સેકન્ડ પછી ફરી પ્રયાસ કરો."
+        } else {
+            "Rate limit reached. Please try again in 15–20 seconds."
         }
         else -> e.localizedMessage?.take(180)
             ?: if (isGu) "AI પ્રક્રિયામાં મુશ્કેલી આવી. ફરી પ્રયાસ કરો." else "AI processing failed. Please try again."

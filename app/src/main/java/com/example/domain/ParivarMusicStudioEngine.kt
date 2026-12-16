@@ -133,7 +133,7 @@ data class GeneratedParivarTrack(
  * Heritage & Celebration Audio Studio Engine for BAGLA PARIVAR.
  * 100% Spark-Free compatible with zero billing failures:
  *  1) Attempts Google Lyria Music API when an API key is configured and permitted.
- *  2) Otherwise asks Gemini (`gemini-3.5-flash-lite`) for a custom musical note arrangement when online.
+ *  2) Otherwise asks Gemini (`gemini-2.5-flash` -> `gemini-2.5-pro`) for a custom musical note arrangement when online.
  *  3) Synthesizes rich, warm 16-bit 44.1 kHz PCM WAV music using authentic Indian ragas,
  *     multi-harmonic instruments (Shehnai, Bansuri Flute, Santoor, Garba Lead), Tanpura Sa-Pa drone,
  *     soft Manjira/Dholak rhythm, and smooth reverb tail — always succeeding cleanly offline or online.
@@ -192,7 +192,7 @@ object ParivarMusicStudioEngine {
             }
         }
 
-        // Step 2: Optional Gemini custom musical arrangement (free-tier gemini-3.5-flash-lite)
+        // Step 2: Optional Gemini custom musical arrangement (gemini-2.5-flash -> gemini-2.5-pro)
         val aiPlan = if (apiKey.isNotBlank() && trimmedPrompt.isNotBlank()) {
             tryComposePlanWithGemini(
                 apiKey = apiKey,
@@ -249,24 +249,17 @@ object ParivarMusicStudioEngine {
         """.trimIndent()
         val userPrompt = "Mood: ${mood.titleEn} (${mood.ragaNameEn}). Custom request: $customPrompt"
 
-        val models = listOf(
-            GeminiDirectClient.PRIMARY_MODEL,
-            GeminiDirectClient.SECONDARY_FALLBACK_MODEL,
-            GeminiDirectClient.FALLBACK_MODEL
-        )
-        for (model in models) {
-            val raw = runCatching {
+        val raw = runCatching {
+            geminiClient.callGeminiWithFallback(timeoutPerAttemptMs = 20_000L) { model ->
                 geminiClient.generateContent(
                     apiKey = apiKey,
                     modelName = model,
                     systemInstruction = systemPrompt,
                     prompt = userPrompt
                 )
-            }.getOrNull().orEmpty()
-            val parsed = parseAiCompositionJson(raw, mood)
-            if (parsed != null) return parsed
-        }
-        return null
+            }
+        }.getOrNull().orEmpty()
+        return parseAiCompositionJson(raw, mood)
     }
 
     internal fun parseAiCompositionJson(raw: String, mood: ParivarMusicMood): MusicCompositionPlan? {

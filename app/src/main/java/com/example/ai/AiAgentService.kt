@@ -213,8 +213,8 @@ data class AgentTurnResult(
  * Completely independent Agentic Brain for the BAGLA PARIVAR "AI Agent" module.
  *
  * - Runs 100% client-side on the Firebase Spark (Free) plan (zero Cloud Functions).
- * - Uses `gemini-3.5-flash-lite` as primary model with smart fallback chain:
- *   `gemini-3.5-flash-lite` -> `gemini-3-flash` -> `gemini-2.5-flash-lite`.
+ * - Uses `gemini-2.5-flash` as primary model with automatic fallback to `gemini-2.5-pro`
+ *   on 404 or transient errors.
  * - Includes an instant offline/local fallback engine for family database queries
  *   (blood group, village, name, occupation, ID cards, relationships, WhatsApp drafts)
  *   so users immediately get interactive cards even if the Gemini API is unavailable.
@@ -2998,16 +2998,12 @@ class AiAgentService(
     }
 
     companion object {
-        const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-        const val SECONDARY_FALLBACK_MODEL = "gemini-3-flash"
-        const val FALLBACK_MODEL = "gemini-2.5-flash-lite"
+        const val PRIMARY_MODEL = GeminiDirectClient.PRIMARY_MODEL
+        const val SECONDARY_FALLBACK_MODEL = GeminiDirectClient.FALLBACK_MODEL
+        const val FALLBACK_MODEL = GeminiDirectClient.FALLBACK_MODEL
         const val LOCAL_OFFLINE_MODEL = "local-family-engine"
 
-        val MODEL_FALLBACK_CHAIN: List<String> = listOf(
-            PRIMARY_MODEL,
-            SECONDARY_FALLBACK_MODEL,
-            FALLBACK_MODEL
-        )
+        val MODEL_FALLBACK_CHAIN: List<String> = GeminiDirectClient.TEXT_MODEL_FALLBACK_CHAIN
 
         const val TOOL_SEARCH_MEMBERS = "search_members"
         const val TOOL_FIND_RELATIONSHIP = "find_relationship"
