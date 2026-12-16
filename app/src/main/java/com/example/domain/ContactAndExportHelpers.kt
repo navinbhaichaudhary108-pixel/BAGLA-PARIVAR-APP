@@ -1506,34 +1506,55 @@ object ContactAndExportHelpers {
             paint = bodyPaint
         ) + 12f
 
-        // 5. પરિવારની સેવાઓ (Family Services Forest Green Pill Strip)
+        // 5. પરિવારની સેવાઓ (5 Uniform Service Tiles with Forest Green ✨ Sparkles icon for Navin AI)
         canvas.drawText(if (isGu) "પરિવારની સેવાઓ" else "Family Services", leftX, curY, sectionTitlePaint)
-        val pillLabels = listOf("વંશવૃક્ષ", "બ્લડ બેંક", "બિઝનેસ ડિરેક્ટરી", "પરિવાર પ્રસંગો")
-        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) Color.rgb(255, 252, 245) else forestGreenDark
-            textSize = 20f
-            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+        val serviceTiles = listOf(
+            Triple(0, if (isGu) "વંશવૃક્ષ" else "Tree", ""),
+            Triple(1, if (isGu) "પરિવાર વારસો" else "Heritage", ""),
+            Triple(2, if (isGu) "બાળ ગોપાલ" else "Bal Gopal", ""),
+            Triple(3, if (isGu) "બ્લડ ડોનેટ" else "Blood", ""),
+            Triple(4, "Navin AI", if (isGu) "AI માર્ગદર્શક" else "AI Guide")
+        )
+        val tileGap = 12f
+        val tileW = (contentW - tileGap * (serviceTiles.size - 1)) / serviceTiles.size
+        val tileTop = curY + 12f
+        val tileH = 100f
+        val serviceIconColor = if (theme.isDarkSurface) antiqueGoldBright else Color.rgb(27, 77, 62)
+        val tileFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) Color.argb(120, 27, 77, 62) else Color.argb(24, 27, 77, 62)
         }
-        val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (theme.isDarkSurface) Color.argb(140, 27, 77, 62) else Color.argb(28, 27, 77, 62)
-        }
-        val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(120, 27, 77, 62)
+        val tileStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(115, 27, 77, 62)
             style = Paint.Style.STROKE
             strokeWidth = 2f
         }
-        var pillX = leftX
-        val pillTop = curY + 14f
-        val pillH = 38f
-        pillLabels.forEach { pill ->
-            val w = pillTextPaint.measureText(pill) + 34f
-            if (pillX + w <= width - 52f) {
-                val rect = RectF(pillX, pillTop, pillX + w, pillTop + pillH)
-                canvas.drawRoundRect(rect, 19f, 19f, pillFillPaint)
-                canvas.drawRoundRect(rect, 19f, 19f, pillStrokePaint)
-                canvas.drawText(pill, rect.centerX(), rect.centerY() + 7f, pillTextPaint)
-                pillX += w + 14f
+        val tileLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) Color.rgb(255, 252, 245) else forestGreenDark
+            textSize = 19f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val tileSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (theme.isDarkSurface) Color.argb(220, 255, 252, 245) else Color.argb(215, 20, 61, 47)
+            textSize = 15.5f
+            typeface = Typeface.create(gujaratiTypeface, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+
+        serviceTiles.forEachIndexed { idx, (kind, title, subtitle) ->
+            val l = leftX + idx * (tileW + tileGap)
+            val rect = RectF(l, tileTop, l + tileW, tileTop + tileH)
+            canvas.drawRoundRect(rect, 16f, 16f, tileFillPaint)
+            canvas.drawRoundRect(rect, 16f, 16f, tileStrokePaint)
+
+            val cx = rect.centerX()
+            val iconCy = if (subtitle.isNotBlank()) rect.top + 30f else rect.top + 36f
+            drawBackServiceIconToCanvas(canvas, kind, cx, iconCy, serviceIconColor)
+
+            val labelY = if (subtitle.isNotBlank()) rect.top + 68f else rect.top + 78f
+            canvas.drawText(title, cx, labelY, tileLabelPaint)
+            if (subtitle.isNotBlank()) {
+                canvas.drawText(subtitle, cx, rect.top + 89f, tileSubPaint)
             }
         }
 
@@ -1658,6 +1679,101 @@ object ContactAndExportHelpers {
         canvas.drawLine(centerX + 78f * scale, baseY - 62f * scale, centerX + 72f * scale, baseY, rootPaint)
         // Ground horizon line
         canvas.drawLine(centerX - 105f * scale, baseY, centerX + 105f * scale, baseY, rootPaint)
+    }
+
+    /**
+     * Draws clean vector icons for the 5 Back-Side "પરિવારની સેવાઓ" tiles in Forest Green,
+     * using the exact 3-star ✨ Sparkles emblem for Navin AI (kind == 4).
+     */
+    private fun drawBackServiceIconToCanvas(
+        canvas: Canvas,
+        kind: Int,
+        cx: Float,
+        cy: Float,
+        color: Int
+    ) {
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        when (kind) {
+            0 -> {
+                // વંશવૃક્ષ (Family Tree nodes)
+                canvas.drawCircle(cx, cy - 10f, 5.5f, fillPaint)
+                canvas.drawCircle(cx - 11f, cy + 9f, 4.5f, fillPaint)
+                canvas.drawCircle(cx + 11f, cy + 9f, 4.5f, fillPaint)
+                canvas.drawLine(cx, cy - 4f, cx, cy + 2f, strokePaint)
+                canvas.drawLine(cx - 11f, cy + 2f, cx + 11f, cy + 2f, strokePaint)
+                canvas.drawLine(cx - 11f, cy + 2f, cx - 11f, cy + 5f, strokePaint)
+                canvas.drawLine(cx + 11f, cy + 2f, cx + 11f, cy + 5f, strokePaint)
+            }
+            1 -> {
+                // પરિવાર વારસો (Heritage Pillars)
+                val roof = Path().apply {
+                    moveTo(cx, cy - 14f)
+                    lineTo(cx - 14f, cy - 5f)
+                    lineTo(cx + 14f, cy - 5f)
+                    close()
+                }
+                canvas.drawPath(roof, fillPaint)
+                canvas.drawLine(cx - 10f, cy - 3f, cx - 10f, cy + 9f, strokePaint)
+                canvas.drawLine(cx, cy - 3f, cx, cy + 9f, strokePaint)
+                canvas.drawLine(cx + 10f, cy - 3f, cx + 10f, cy + 9f, strokePaint)
+                canvas.drawLine(cx - 15f, cy + 12f, cx + 15f, cy + 12f, strokePaint)
+            }
+            2 -> {
+                // બાળ ગોપાલ (Smiling Child Emblem)
+                canvas.drawCircle(cx, cy, 12f, strokePaint)
+                canvas.drawCircle(cx - 4.2f, cy - 2.5f, 1.8f, fillPaint)
+                canvas.drawCircle(cx + 4.2f, cy - 2.5f, 1.8f, fillPaint)
+                canvas.drawArc(
+                    RectF(cx - 5.5f, cy - 1f, cx + 5.5f, cy + 7.5f),
+                    20f, 140f, false, strokePaint
+                )
+            }
+            3 -> {
+                // બ્લડ ડોનેટ (Blood Drop)
+                val drop = Path().apply {
+                    moveTo(cx, cy - 14f)
+                    cubicTo(cx + 12f, cy - 1f, cx + 12f, cy + 13f, cx, cy + 13f)
+                    cubicTo(cx - 12f, cy + 13f, cx - 12f, cy - 1f, cx, cy - 14f)
+                    close()
+                }
+                canvas.drawPath(drop, fillPaint)
+            }
+            else -> {
+                // Navin AI: ✨ Sparkles (1 primary 4-point star + 2 crisp accent stars in Forest Green)
+                drawFourPointStar(canvas, cx - 3f, cy + 1f, 13.5f, fillPaint)
+                drawFourPointStar(canvas, cx + 11f, cy - 8f, 6.5f, fillPaint)
+                drawFourPointStar(canvas, cx + 10f, cy + 8.5f, 4.8f, fillPaint)
+            }
+        }
+    }
+
+    private fun drawFourPointStar(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        paint: Paint
+    ) {
+        val inner = radius * 0.28f
+        val star = Path().apply {
+            moveTo(cx, cy - radius)
+            quadTo(cx + inner, cy - inner, cx + radius, cy)
+            quadTo(cx + inner, cy + inner, cx, cy + radius)
+            quadTo(cx - inner, cy + inner, cx - radius, cy)
+            quadTo(cx - inner, cy - inner, cx, cy - radius)
+            close()
+        }
+        canvas.drawPath(star, paint)
     }
 
     /**

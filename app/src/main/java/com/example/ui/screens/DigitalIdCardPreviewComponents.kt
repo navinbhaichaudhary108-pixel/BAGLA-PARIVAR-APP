@@ -20,7 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -652,7 +657,7 @@ internal fun LuxuryDigitalIdBackCard(
                     )
                 }
 
-                // 3. પરિવારની સેવાઓ (Family Services)
+                // 3. પરિવારની સેવાઓ (Family Services — with Forest Green ✨ Sparkles icon for Navin AI)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -667,33 +672,85 @@ internal fun LuxuryDigitalIdBackCard(
                         maxLines = 1,
                         softWrap = false
                     )
-                    val serviceItems = listOf("વંશવૃક્ષ", "બ્લડ બેંક", "બિઝનેસ", "પ્રસંગો")
+                    val iconTint = if (theme.isDarkSurface) IdCardMetallicGoldBright else IdCardForestGreen
+                    val itemTextColor = if (theme.isDarkSurface) IdCardIvory else IdCardForestGreenDark
+                    val itemBg = if (theme.isDarkSurface) {
+                        IdCardForestGreen.copy(alpha = 0.45f)
+                    } else {
+                        IdCardForestGreen.copy(alpha = 0.09f)
+                    }
+                    val itemBorder = IdCardForestGreen.copy(alpha = 0.42f)
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("digital_id_back_services_row"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        serviceItems.forEach { svc ->
+                        val baseServices = listOf(
+                            Triple(Icons.Filled.AccountTree, if (isGu) "વંશવૃક્ષ" else "Tree", ""),
+                            Triple(Icons.Filled.AccountBalance, if (isGu) "પરિવાર વારસો" else "Heritage", ""),
+                            Triple(Icons.Filled.ChildCare, if (isGu) "બાળ ગોપાલ" else "Bal Gopal", ""),
+                            Triple(Icons.Filled.WaterDrop, if (isGu) "બ્લડ ડોનેટ" else "Blood", ""),
+                            Triple(Icons.Filled.AutoAwesome, "Navin AI", if (isGu) "AI માર્ગદર્શક" else "AI Guide")
+                        )
+                        baseServices.forEachIndexed { idx, (iconVec, label, subLabel) ->
+                            val isNavinAi = idx == baseServices.lastIndex
                             Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = if (theme.isDarkSurface) {
-                                    IdCardForestGreen.copy(alpha = 0.55f)
-                                } else {
-                                    IdCardForestGreen.copy(alpha = 0.11f)
-                                },
-                                border = BorderStroke(0.7.dp, IdCardForestGreen.copy(alpha = 0.48f))
+                                shape = RoundedCornerShape(7.dp),
+                                color = itemBg,
+                                border = BorderStroke(0.7.dp, itemBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .then(
+                                        if (isNavinAi) Modifier.testTag("digital_id_service_navin_ai")
+                                        else Modifier
+                                    )
                             ) {
-                                Text(
-                                    text = svc,
-                                    fontFamily = NotoSansGujaratiFamily,
-                                    fontSize = 7.4.sp,
-                                    lineHeight = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (theme.isDarkSurface) IdCardIvory else IdCardForestGreenDark,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 2.dp, vertical = 3.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = iconVec,
+                                        contentDescription = label,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(if (isNavinAi) 15.dp else 13.5.dp)
+                                    )
+                                    Spacer(Modifier.height(1.5.dp))
+                                    Text(
+                                        text = label,
+                                        fontFamily = if (isNavinAi) InterFontFamily else NotoSansGujaratiFamily,
+                                        fontSize = if (isNavinAi) 6.9.sp else 6.5.sp,
+                                        lineHeight = 8.2.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = itemTextColor,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (subLabel.isNotBlank()) {
+                                        Text(
+                                            text = subLabel,
+                                            fontFamily = NotoSansGujaratiFamily,
+                                            fontSize = 5.6.sp,
+                                            lineHeight = 7.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = itemTextColor.copy(alpha = 0.85f),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("digital_id_service_navin_ai_subtitle")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
