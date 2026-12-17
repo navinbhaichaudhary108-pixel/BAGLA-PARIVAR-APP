@@ -936,13 +936,25 @@ fun BloodAndBusinessScreen(
                         )
                         onSaveSosRecord(record) {
                             val msg = buildString {
-                                appendLine("🚨 ઇમરજન્સી SOS એલર્ટ – બગલા પરિવાર 🚨")
-                                appendLine("પ્રકાર: $guTitle ($code)")
-                                if (loc.isNotBlank()) appendLine("📍 સ્થળ: $loc")
-                                if (sosDetailsNote.isNotBlank()) appendLine("ℹ️ વિગત: ${sosDetailsNote.trim()}")
-                                appendLine("કૃપા કરીને તાત્કાલિક મદદ માટે સંપર્ક કરો.")
+                                if (isGu) {
+                                    appendLine("🚨 ઇમરજન્સી SOS એલર્ટ – બગલા પરિવાર 🚨")
+                                    appendLine("પ્રકાર: $guTitle ($code)")
+                                    if (loc.isNotBlank()) appendLine("📍 સ્થળ: $loc")
+                                    if (sosDetailsNote.isNotBlank()) appendLine("ℹ️ વિગત: ${sosDetailsNote.trim()}")
+                                    appendLine("કૃપા કરીને તાત્કાલિક મદદ માટે સંપર્ક કરો.")
+                                } else {
+                                    appendLine("🚨 Emergency SOS Alert – Bagla Parivar 🚨")
+                                    appendLine("Type: $title ($code)")
+                                    if (loc.isNotBlank()) appendLine("📍 Location: $loc")
+                                    if (sosDetailsNote.isNotBlank()) appendLine("ℹ️ Details: ${sosDetailsNote.trim()}")
+                                    appendLine("Please reach out immediately for help.")
+                                }
                             }
-                            ContactAndExportHelpers.shareText(context, "Emergency SOS", msg)
+                            ContactAndExportHelpers.shareText(
+                                context,
+                                if (isGu) "ઇમરજન્સી SOS" else "Emergency SOS",
+                                msg
+                            )
                             sosLocationNote = ""
                             sosDetailsNote = ""
                             pendingSosType = null

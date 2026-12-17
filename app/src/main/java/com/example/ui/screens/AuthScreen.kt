@@ -57,13 +57,20 @@ import androidx.credentials.CredentialManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.BuildConfig
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.data.AppLanguage
+import com.example.data.LocalFamilyStore
 import com.example.firebase.CrashDiagnostics
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.t
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepMaroon
 import com.example.ui.theme.RoyalMaroon
@@ -79,6 +86,7 @@ fun AuthScreen(
         runCatching { CredentialManager.create(context) }.getOrNull()
     }
 
+    var language by remember(context) { mutableStateOf(LocalFamilyStore.loadAppLanguage(context)) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var previousCrashLog by remember(context) {
@@ -97,6 +105,7 @@ fun AuthScreen(
         }
     }
 
+    CompositionLocalProvider(LocalAppLanguage provides language) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -116,7 +125,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_heritage),
-                    contentDescription = "બગલા પરિવાર હેરિટેજ બેનર",
+                    contentDescription = t(language, "બગલા પરિવાર હેરિટેજ બેનર", "Bagla Parivar Heritage Banner"),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -132,6 +141,41 @@ fun AuthScreen(
                             )
                         )
                 )
+                Surface(
+                    onClick = {
+                        val next = language.toggled()
+                        language = next
+                        LocalFamilyStore.saveAppLanguage(context, next)
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, end = 12.dp)
+                        .minimumInteractiveComponentSize()
+                        .height(36.dp)
+                        .testTag("auth_language_toggle_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Translate,
+                            contentDescription = t(language, "ભાષા બદલો", "Switch Language"),
+                            tint = BrightGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (language == AppLanguage.GUJARATI) "EN" else "ગુ",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -142,14 +186,14 @@ fun AuthScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_app_launcher_logo),
-                        contentDescription = "બગલા પરિવાર લોગો",
+                        contentDescription = t(language, "બગલા પરિવાર લોગો", "Bagla Parivar Logo"),
                         modifier = Modifier
                             .size(92.dp)
                             .clip(RoundedCornerShape(20.dp))
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "બગલા પરિવાર",
+                        text = t(language, "બગલા પરિવાર", "Bagla Parivar"),
                         style = MaterialTheme.typography.headlineMedium,
                         color = BrightGold,
                         fontWeight = FontWeight.Bold
@@ -162,7 +206,11 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
+                        text = t(
+                            language,
+                            "એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો",
+                            "One Family – One Identity – One Digital Heritage"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.9f),
                         textAlign = TextAlign.Center
@@ -189,24 +237,24 @@ fun AuthScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "તમારા પરિવાર સાથે સુરક્ષિત જોડાઓ",
+                            text = t(language, "તમારા પરિવાર સાથે સુરક્ષિત જોડાઓ", "Connect Safely With Your Family"),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.AccountTree,
-                            title = "વંશાવળી અને પરિવાર ડિરેક્ટરી",
-                            subtitle = "શાખા, બ્લડ ગ્રુપ, વ્યવસાય અને સંબંધ શોધક"
+                            title = t(language, "વંશાવળી અને પરિવાર ડિરેક્ટરી", "Family Tree & Directory"),
+                            subtitle = t(language, "શાખા, બ્લડ ગ્રુપ, વ્યવસાય અને સંબંધ શોધક", "Branches, blood groups, business & relationship finder")
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.AutoAwesome,
-                            title = "નવીન AI – NAVIN AI (ગુજરાતી & English)",
-                            subtitle = "બુદ્ધિશાળી પરિવાર માર્ગદર્શક • માહિતી તરત મેળવો"
+                            title = t(language, "નવીન AI – NAVIN AI (ગુજરાતી & English)", "Navin AI (Gujarati & English)"),
+                            subtitle = t(language, "બુદ્ધિશાળી પરિવાર માર્ગદર્શક • માહિતી તરત મેળવો", "Smart family guide • Instant answers & insights")
                         )
                         FeatureHighlightRow(
                             icon = Icons.Filled.Security,
-                            title = "સુરક્ષિત ક્લાઉડ અને APK અપડેટ્સ",
-                            subtitle = "Google Sign-In સાથે ખાનગી પરિવાર ડેટા"
+                            title = t(language, "સુરક્ષિત ક્લાઉડ અને APK અપડેટ્સ", "Secure Cloud & APK Updates"),
+                            subtitle = t(language, "Google Sign-In સાથે ખાનગી પરિવાર ડેટા", "Private family data protected with Google Sign-In")
                         )
 
                         Spacer(modifier = Modifier.height(4.dp))
@@ -214,7 +262,11 @@ fun AuthScreen(
                         Button(
                             onClick = {
                                 if (credentialManager == null) {
-                                    errorMessage = "Google Play Services / Credential Manager આ ઉપકરણ પર ઉપલબ્ધ નથી."
+                                    errorMessage = t(
+                                        language,
+                                        "Google Play Services / Credential Manager આ ઉપકરણ પર ઉપલબ્ધ નથી.",
+                                        "Google Play Services / Credential Manager is not available on this device."
+                                    )
                                     return@Button
                                 }
                                 errorMessage = null
@@ -260,7 +312,7 @@ fun AuthScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Google વડે સાઇન ઇન કરો / Sign in with Google",
+                                    text = t(language, "Google વડે સાઇન ઇન કરો", "Sign in with Google"),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -276,14 +328,18 @@ fun AuthScreen(
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
-                                text = "Gmail વગર એપ ખોલો (લોકલ મોડ) / Continue without Gmail",
+                                text = t(language, "Gmail વગર એપ ખોલો (લોકલ મોડ)", "Continue without Gmail (Local Mode)"),
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = TextAlign.Center
                             )
                         }
 
                         Text(
-                            text = "લોકલ મોડમાં તમારી માહિતી સીધી આ ફોનમાં સુરક્ષિત રહેશે. ક્લાઉડ સિંક માટે તમે ગમે ત્યારે Google લોગિન કરી શકો છો.",
+                            text = t(
+                                language,
+                                "લોકલ મોડમાં તમારી માહિતી સીધી આ ફોનમાં સુરક્ષિત રહેશે. ક્લાઉડ સિંક માટે તમે ગમે ત્યારે Google લોગિન કરી શકો છો.",
+                                "In Local Mode, your data stays safely stored on this phone. You can sign in with Google anytime for cloud sync."
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -318,7 +374,7 @@ fun AuthScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "છેલ્લો ક્રેશ ડાયગ્નોસ્ટિક રિપોર્ટ (Last Crash Log)",
+                                text = t(language, "છેલ્લો ક્રેશ ડાયગ્નોસ્ટિક રિપોર્ટ", "Last Crash Diagnostic Report"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -334,7 +390,7 @@ fun AuthScreen(
                                         cm?.setPrimaryClip(ClipData.newPlainText("CrashReport", previousCrashLog))
                                     }
                                 ) {
-                                    Text("લોગ કોપી કરો")
+                                    Text(t(language, "લોગ કોપી કરો", "Copy Log"))
                                 }
                                 TextButton(
                                     onClick = {
@@ -342,7 +398,7 @@ fun AuthScreen(
                                         previousCrashLog = null
                                     }
                                 ) {
-                                    Text("સાફ કરો")
+                                    Text(t(language, "સાફ કરો", "Clear"))
                                 }
                             }
                         }
@@ -357,6 +413,7 @@ fun AuthScreen(
             }
         }
     }
+    } // end CompositionLocalProvider(LocalAppLanguage)
 }
 
 @Composable

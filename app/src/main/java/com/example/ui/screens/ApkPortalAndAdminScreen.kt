@@ -135,6 +135,7 @@ fun ApkPortalAndAdminScreen(
     activityLogs: List<ActivityLog>,
     updateResult: UpdateCheckResult,
     onToggleLanguage: () -> Unit,
+    onSelectLanguage: ((AppLanguage) -> Unit)? = null,
     onRecheckUpdates: () -> Unit,
     onOpenFamilyProfiles: () -> Unit,
     onExportJsonBackup: () -> String,
@@ -403,25 +404,25 @@ fun ApkPortalAndAdminScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     // Compact Theme & Language quick toggles (NO corner logout icon)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                         IconButton(
                                             onClick = onToggleTheme,
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.testTag("profile_header_theme_btn")
                                         ) {
                                             Icon(
                                                 imageVector = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                                                contentDescription = "Toggle Dark Mode",
+                                                contentDescription = if (isGu) "થીમ બદલો" else "Toggle Dark Mode",
                                                 tint = Color.White,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
                                         IconButton(
                                             onClick = onToggleLanguage,
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.testTag("profile_header_lang_btn")
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Translate,
-                                                contentDescription = "Switch Language",
+                                                contentDescription = if (isGu) "ભાષા બદલો" else "Switch Language",
                                                 tint = Color.White,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -717,11 +718,102 @@ fun ApkPortalAndAdminScreen(
                     ) {
                         Icon(Icons.Filled.TextFields, contentDescription = null, tint = primaryColor)
                         Text(
-                            text = if (isGu) "વડીલ-મૈત્રીપૂર્ણ ફોન્ટ અને દેખાવ" else "Elder-Friendly Font & Appearance",
+                            text = if (isGu) "ભાષા, ફોન્ટ અને દેખાવ" else "Language, Font & Appearance",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
+
+                    // Explicit 2-Pill Language Switcher ("ગુજરાતી" / "English")
+                    val selectAppLanguage: (AppLanguage) -> Unit = { target ->
+                        if (onSelectLanguage != null) {
+                            onSelectLanguage.invoke(target)
+                        } else if (language != target) {
+                            onToggleLanguage()
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Translate,
+                                contentDescription = null,
+                                tint = primaryColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isGu) "એપની ભાષા (App Language)" else "App Language",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(
+                                AppLanguage.GUJARATI to "ગુજરાતી",
+                                AppLanguage.ENGLISH to "English"
+                            ).forEach { (langOption, langLabel) ->
+                                val selectedLang = language == langOption
+                                val btnTag = if (langOption == AppLanguage.GUJARATI) {
+                                    "profile_lang_gu_btn"
+                                } else {
+                                    "profile_lang_en_btn"
+                                }
+                                Surface(
+                                    onClick = { selectAppLanguage(langOption) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .semantics { selected = selectedLang }
+                                        .testTag(btnTag),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selectedLang) {
+                                        primaryColor
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selectedLang) 1.5.dp else 1.dp,
+                                        color = if (selectedLang) primaryColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (selectedLang) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+                                        Text(
+                                            text = langLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selectedLang) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
 
                     // Font Size Controls (A- / મૂળ / A+)
                     Row(

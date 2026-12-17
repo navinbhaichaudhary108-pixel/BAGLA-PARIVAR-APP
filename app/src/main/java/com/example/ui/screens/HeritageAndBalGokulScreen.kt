@@ -108,7 +108,7 @@ import java.util.Locale
  *   deduplicated story cards, and bottom outlined "+ નવો વારસો ઉમેરો" button.
  * - Bal Gopal tab (`subTab == 1`): "બાળ ગોપાલ • બાળ પ્રતિભા મંચ" with Star Bal Gopal banner, 6-category filter bar,
  *   strict one-blessing-per-person enforcement, "🏅 પ્રશંસા પત્ર" PNG Certificate generator,
- *   and bottom outlined "+ બાળકની પ્રતિભા ઉમેરો" button (no floating maroon FAB).
+ *   and bottom outlined "+ બાળકની પ્રતિભા ઉમેરો" button when talent posts exist (hidden during empty state).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -602,15 +602,29 @@ fun HeritageAndBalGokulScreen(
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else {
-                                    localBlessedIds = result.updatedLocalBlessedIds
-                                    ecosystemStore.saveBlessedBalGokulIds(userActorKey, result.updatedLocalBlessedIds)
-                                    onSaveRecord(result.updatedRecord) {}
-                                    Toast.makeText(
-                                        context,
-                                        if (isGu) "🙏 તમારા આશીર્વાદ નોંધાયા!"
-                                        else "🙏 Your blessing has been recorded!",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    try {
+                                        onSaveRecord(result.updatedRecord) {
+                                            localBlessedIds = result.updatedLocalBlessedIds
+                                            ecosystemStore.saveBlessedBalGokulIds(
+                                                userActorKey,
+                                                result.updatedLocalBlessedIds
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                if (isGu) "🙏 તમારા આશીર્વાદ નોંધાયા!"
+                                                else "🙏 Your blessing has been recorded!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    } catch (e: Exception) {
+                                        val isPerm = com.example.firebase.isPermissionDeniedError(e)
+                                        val errText = if (isPerm) {
+                                            com.example.firebase.friendlyFirestorePermissionMessage(isGujarati = isGu)
+                                        } else {
+                                            if (isGu) "માફ કરશો, આશીર્વાદ સેવ કરવામાં મુશ્કેલી આવી." else "Could not save blessing."
+                                        }
+                                        Toast.makeText(context, errText, Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             },
                             onAlreadyBlessedClick = {
@@ -645,40 +659,40 @@ fun HeritageAndBalGokulScreen(
                             onDelete = { recordPendingDelete = rec }
                         )
                     }
-                }
 
-                // Bottom Outlined "+ બાળકની પ્રતિભા ઉમેરો" Button (replaces floating maroon FAB)
-                item(key = "bal_gopal_add_bottom_cta") {
-                    OutlinedButton(
-                        onClick = {
-                            editingBalGokulRecord = null
-                            showBalGokulDialog = true
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, sageAccent),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
-                            contentColor = sageAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("bal_gopal_add_bottom_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = sageAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isGu) "બાળકની પ્રતિભા ઉમેરો" else "Add Child's Talent",
-                            fontFamily = NotoSansGujaratiFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = sageAccent
-                        )
+                    // Bottom Outlined "+ બાળકની પ્રતિભા ઉમેરો" Button (shown only when posts exist, hidden when empty-state card is visible)
+                    item(key = "bal_gopal_add_bottom_cta") {
+                        OutlinedButton(
+                            onClick = {
+                                editingBalGokulRecord = null
+                                showBalGokulDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, sageAccent),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
+                                contentColor = sageAccent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("bal_gopal_add_bottom_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = sageAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isGu) "બાળકની પ્રતિભા ઉમેરો" else "Add Child's Talent",
+                                fontFamily = NotoSansGujaratiFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sageAccent
+                            )
+                        }
                     }
                 }
             }
@@ -815,7 +829,20 @@ fun HeritageAndBalGokulScreen(
             onSave = { saved ->
                 showBalGokulDialog = false
                 editingBalGokulRecord = null
-                onSaveRecord(saved) {}
+                try {
+                    onSaveRecord(saved) {}
+                } catch (e: Exception) {
+                    val errText = if (com.example.firebase.isPermissionDeniedError(e)) {
+                        com.example.firebase.friendlyFirestorePermissionMessage(isGujarati = isGu)
+                    } else {
+                        if (isGu) {
+                            "માફ કરશો, પ્રતિભા સેવ કરવામાં મુશ્કેલી આવી — કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો."
+                        } else {
+                            "Could not save talent post — please try again."
+                        }
+                    }
+                    Toast.makeText(context, errText, Toast.LENGTH_LONG).show()
+                }
             }
         )
     }

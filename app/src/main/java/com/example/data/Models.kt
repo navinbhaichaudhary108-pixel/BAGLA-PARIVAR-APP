@@ -11,6 +11,9 @@ enum class AppLanguage(val code: String) {
     GUJARATI("gu"),
     ENGLISH("en");
 
+    fun toggled(): AppLanguage =
+        if (this == GUJARATI) ENGLISH else GUJARATI
+
     companion object {
         fun fromCode(raw: String?): AppLanguage =
             entries.firstOrNull { it.code == raw } ?: GUJARATI

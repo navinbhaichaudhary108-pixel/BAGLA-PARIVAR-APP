@@ -200,7 +200,11 @@ fun AiApiKeySetupDialog(
                     },
                     placeholder = {
                         Text(
-                            text = "Google AI Studio API Key પેસ્ટ કરો (AIzaSy...)",
+                            text = if (isGu) {
+                                "Google AI Studio API Key પેસ્ટ કરો (AIzaSy...)"
+                            } else {
+                                "Paste Google AI Studio API Key (AIzaSy...)"
+                            },
                             fontSize = 12.5.sp,
                             color = mutedInk
                         )

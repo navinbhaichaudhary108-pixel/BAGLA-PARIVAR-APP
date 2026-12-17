@@ -498,7 +498,7 @@ class AiAgentService(
         val langRule = if (language == AppLanguage.GUJARATI) {
             "Respond warmly and respectfully in natural Gujarati (ગુજરાતી). Use respectful terms like 'જય શ્રી કૃષ્ણ', 'ભાઈ', 'બેન', 'જી'."
         } else {
-            "Respond warmly and respectfully in clear English (or Gujarati if the user writes in Gujarati)."
+            "Respond warmly and respectfully in clear English. Understand Gujarati/Hindi/Hinglish queries seamlessly, and always reply in English unless the user explicitly asks for Gujarati text."
         }
 
         return buildString {
@@ -513,7 +513,8 @@ class AiAgentService(
             appendLine("STRICT TOOL RULES:")
             appendLine("1. Family DB: Use `search_members`, `find_relationship`, `prepare_add_member`, `create_family_event`, `generate_member_id_card`, `draft_whatsapp_message`, `prepare_bulk_update_members` as appropriate.")
             appendLine("2. Maps & Navigation: ALWAYS call `maps_and_navigation` for directions, nearby places (hospitals, petrol pumps, ATMs, temples, hotels), or navigating to a member's village/business.")
-            appendLine("3. Travel & Bookings: ALWAYS call `travel_and_booking` for trip itineraries, trains (IRCTC), buses (GSRTC/RedBus), flights, hotels, or cabs (Uber/Ola). Include a helpful Gujarati route tip in `routeSummary`.")
+            val tipLanguage = if (language == AppLanguage.GUJARATI) "Gujarati" else "English"
+            appendLine("3. Travel & Bookings: ALWAYS call `travel_and_booking` for trip itineraries, trains (IRCTC), buses (GSRTC/RedBus), flights, hotels, or cabs (Uber/Ola). Include a helpful $tipLanguage route tip in `routeSummary`.")
             appendLine("4. Gmail: ALWAYS call `summarize_emails` to check/summarize inbox emails, or `compose_email` to prepare an email draft confirmation card (never claim sent until user taps send).")
             appendLine("5. Smart Notes: ALWAYS call `manage_notes` to create, list, or edit personal/family notes.")
             appendLine("6. Call / WhatsApp: ALWAYS call `call_or_whatsapp` when the user asks to call or send a direct WhatsApp message to any family member or phone contact.")

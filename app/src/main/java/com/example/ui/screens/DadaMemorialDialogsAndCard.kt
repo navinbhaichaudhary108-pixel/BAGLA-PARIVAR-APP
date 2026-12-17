@@ -78,7 +78,8 @@ internal object DadaMemorialCardExporter {
         subtitle: String,
         dateAndVillage: String,
         biography: String,
-        photoUri: String
+        photoUri: String,
+        isGu: Boolean = true
     ): Bitmap {
         val width = 1080
         val height = 1440
@@ -128,7 +129,12 @@ internal object DadaMemorialCardExporter {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ", width / 2f, pillTop + 45f, pillTextPaint)
+        canvas.drawText(
+            if (isGu) "🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ" else "🙏 Sacred Tribute • Om Shanti",
+            width / 2f,
+            pillTop + 45f,
+            pillTextPaint
+        )
 
         // Subtle golden floral halo around circular portrait
         val cx = width / 2f
@@ -249,7 +255,12 @@ internal object DadaMemorialCardExporter {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("બગલા પરિવાર • દાદાની સ્મૃતિ", cx, height - 134f, footerPaint)
+        canvas.drawText(
+            if (isGu) "બગલા પરિવાર • દાદાની સ્મૃતિ" else "Bagla Parivar • Dada Memorial",
+            cx,
+            height - 134f,
+            footerPaint
+        )
 
         return bitmap
     }
@@ -268,10 +279,11 @@ internal object DadaMemorialCardExporter {
         subtitle: String,
         dateAndVillage: String,
         biography: String,
-        photoUri: String
+        photoUri: String,
+        isGu: Boolean = true
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri)
+            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri, isGu)
             val fileName = "BaglaParivar_Dada_Memorial_${System.currentTimeMillis()}.png"
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -314,10 +326,11 @@ internal object DadaMemorialCardExporter {
         dateAndVillage: String,
         biography: String,
         photoUri: String,
-        caption: String
+        caption: String,
+        isGu: Boolean = true
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri)
+            val bmp = renderMemorialCardBitmap(context, name, subtitle, dateAndVillage, biography, photoUri, isGu)
             val cacheDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
             val outFile = File(cacheDir, "dada_memorial_ecard.png")
             try {

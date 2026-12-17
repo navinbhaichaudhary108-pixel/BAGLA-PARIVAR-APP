@@ -280,13 +280,16 @@ fun DadaMemorialScreen(
     val dadaPhotoUri = memorialProfile?.photoUri.orEmpty()
 
     fun buildFormattedShareText(): String = buildString {
-        appendLine("🙏 બગલા પરિવાર — ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ")
+        appendLine(
+            if (isGu) "🙏 બગલા પરિવાર — ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ"
+            else "🙏 Bagla Parivar — Heartfelt Tribute • Om Shanti"
+        )
         appendLine(dadaName)
         appendLine(dadaSubtitle)
         appendLine(dateAndVillagePillText)
         appendLine()
         appendLine(dadaBiography)
-        appendLine("🙏 ॐ શાંતિ")
+        appendLine(if (isGu) "🙏 ॐ શાંતિ" else "🙏 Om Shanti")
     }
 
     fun handlePushpanjaliTap() {
@@ -310,7 +313,7 @@ fun DadaMemorialScreen(
             gujaratiTitle = currentUserName.trim().ifBlank { "પરિવારજન" },
             subtitle = effectiveUserId,
             eventDate = ContactAndExportHelpers.todayIsoDate(),
-            details = "🙏 પુષ્પાંજલિ અર્પણ",
+            details = if (isGu) "🙏 પુષ્પાંજલિ અર્પણ" else "🙏 Offered Pushpanjali",
             status = "ACTIVE",
             verified = true,
             consentGiven = true
@@ -1109,7 +1112,8 @@ fun DadaMemorialScreen(
                         dateAndVillage = dateAndVillagePillText,
                         biography = dadaBiography,
                         photoUri = dadaPhotoUri,
-                        caption = buildFormattedShareText()
+                        caption = buildFormattedShareText(),
+                        isGu = isGu
                     )
                     isExportingCard = false
                     showShareDialog = false
@@ -1127,7 +1131,8 @@ fun DadaMemorialScreen(
                         subtitle = dadaSubtitle,
                         dateAndVillage = dateAndVillagePillText,
                         biography = dadaBiography,
-                        photoUri = dadaPhotoUri
+                        photoUri = dadaPhotoUri,
+                        isGu = isGu
                     )
                     isExportingCard = false
                     showShareDialog = false

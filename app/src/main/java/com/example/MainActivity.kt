@@ -148,6 +148,7 @@ import com.example.ui.screens.SarthiAiScreen
 import com.example.ui.screens.SettingsAndApkOverlayScreen
 import com.example.ui.screens.SmartNotebookRootScreen
 import com.example.domain.CloudPhotoEncoder
+import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.AiAgentViewModel
 import com.example.viewmodel.BaglaViewModel
@@ -527,6 +528,7 @@ private fun LocalBaglaApp(
         aiAgentViewModel = aiAgentViewModel,
         onClearStatusBanner = { localViewModel.clearStatusBanner() },
         onToggleLanguage = { localViewModel.toggleLanguage() },
+        onSelectLanguage = { localViewModel.setLanguage(it) },
         onToggleTheme = onToggleTheme,
         onChangeFontScale = onChangeFontScale,
         onSelectFestivalTheme = onSelectFestivalTheme,
@@ -801,6 +803,7 @@ private fun AuthenticatedBaglaApp(
         aiAgentViewModel = aiAgentViewModel,
         onClearStatusBanner = { viewModel.clearStatusBanner() },
         onToggleLanguage = { viewModel.toggleLanguage() },
+        onSelectLanguage = { viewModel.setLanguage(it) },
         onToggleTheme = onToggleTheme,
         onChangeFontScale = { scale ->
             userEditedPrefsLocally = true
@@ -928,6 +931,7 @@ private fun BaglaAppScaffold(
     onClearStatusBanner: () -> Unit,
     onUpdatePersonalName: (String) -> Unit = {},
     onToggleLanguage: () -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onToggleTheme: () -> Unit,
     onChangeFontScale: (Float) -> Unit,
     onSelectFestivalTheme: (FestivalTheme) -> Unit,
@@ -1210,6 +1214,7 @@ private fun BaglaAppScaffold(
     val ecoHub = activeEcosystemHub
     val privModule = activePrivateModule
 
+    CompositionLocalProvider(LocalAppLanguage provides language) {
     Box(modifier = Modifier.fillMaxSize()) {
         when {
             // 1. Digital Family ID Card Overlay
@@ -1298,6 +1303,7 @@ private fun BaglaAppScaffold(
                 SettingsAndApkOverlayScreen(
                     language = language,
                     updateResult = updateResult,
+                    onSelectLanguage = onSelectLanguage,
                     onRecheckUpdates = onRecheckUpdates,
                     onOpenProfileSettings = {
                         showSettingsApkOverlay = false
@@ -1915,6 +1921,7 @@ private fun BaglaAppScaffold(
                     activityLogs = activityLogs,
                     updateResult = updateResult,
                     onToggleLanguage = onToggleLanguage,
+                    onSelectLanguage = onSelectLanguage,
                     onRecheckUpdates = onRecheckUpdates,
                     onOpenFamilyProfiles = { showFamilyProfilesOverlay = true },
                     onExportJsonBackup = onExportJsonBackup,
@@ -1997,4 +2004,5 @@ private fun BaglaAppScaffold(
             familyProfiles = familyProfiles
         )
     }
+    } // end CompositionLocalProvider(LocalAppLanguage)
 }

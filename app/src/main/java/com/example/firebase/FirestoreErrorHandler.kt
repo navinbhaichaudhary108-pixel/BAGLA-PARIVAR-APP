@@ -59,6 +59,50 @@ fun isOfflineOrUnavailable(exception: Throwable): Boolean {
         combinedMsg.contains("deadline")
 }
 
+/**
+ * Detects Firestore SDK / REST permission-denied errors so UI & ViewModels can show
+ * a friendly Gujarati permission message instead of raw English stack/code text.
+ */
+fun isPermissionDeniedError(exception: Throwable): Boolean {
+    val causes = generateSequence(exception) { it.cause }.toList()
+    val hasFirestorePermCode = causes.any { cause ->
+        cause.javaClass.name == "com.google.firebase.firestore.FirebaseFirestoreException" &&
+            runCatching {
+                (cause as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+            }.getOrDefault(false)
+    }
+    if (hasFirestorePermCode) {
+        return true
+    }
+    val combined = causes.mapNotNull { it.message }.joinToString(" ").lowercase()
+    return combined.contains("permission_denied") ||
+        combined.contains("missing or insufficient permissions") ||
+        combined.contains("insufficient permissions") ||
+        combined.contains("http 403")
+}
+
+fun friendlyFirestorePermissionMessage(
+    isGujarati: Boolean,
+    isDelete: Boolean = false,
+    isPendingApproval: Boolean = false
+): String = when {
+    isDelete -> if (isGujarati) {
+        "ડિલીટ કરવાની પરવાનગી નથી — ફક્ત એડમિન અથવા આ રેકોર્ડ બનાવનાર જ ડિલીટ કરી શકે છે."
+    } else {
+        "Delete restricted — only a verified Admin or the original creator can delete this record."
+    }
+    isPendingApproval -> if (isGujarati) {
+        "તમારું એકાઉન્ટ હજુ એડમિન મંજૂરીની રાહ જોઈ રહ્યું છે. મંજૂરી બાદ આ સુવિધા ખુલશે."
+    } else {
+        "Your account is awaiting Admin approval before accessing this feature."
+    }
+    else -> if (isGujarati) {
+        "માફ કરશો, આ માહિતી સેવ કરવાની પરવાનગી નથી. કૃપા કરીને ખાતરી કરો કે તમારું એકાઉન્ટ મંજૂર છે અથવા એડમિનનો સંપર્ક કરો."
+    } else {
+        "Sorry, permission is missing to save this record. Please ensure your account is approved or contact an admin."
+    }
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,

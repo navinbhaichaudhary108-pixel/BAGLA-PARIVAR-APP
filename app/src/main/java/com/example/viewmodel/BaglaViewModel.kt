@@ -36,8 +36,11 @@ import com.example.domain.FamilyLineageEngine
 import com.example.domain.IdGenerationHistoryEntry
 import com.example.domain.MemberIdGenerator
 import com.example.firebase.formatFirestoreError
+import com.example.firebase.friendlyFirestorePermissionMessage
 import com.example.firebase.isOfflineOrUnavailable
+import com.example.firebase.isPermissionDeniedError
 import com.example.sync.GlobalBaglaSyncService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,8 +73,10 @@ class BaglaViewModel(
     val activeFamilySpace: StateFlow<FamilySpace?> = syncService.activeFamilySpace
     val familyAccessMembers: StateFlow<List<FamilyAccessMember>> = syncService.familyAccessMembers
 
-    private val _language = MutableStateFlow(AppLanguage.GUJARATI)
+    private val _language = MutableStateFlow(localFamilyStore.loadLanguage())
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
+    private var userEditedLanguageLocally = false
+    private var hydratedLanguageFromCloud = localFamilyStore.hasSavedLanguage()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -95,21 +100,14 @@ class BaglaViewModel(
 
     private fun handleWriteFailure(err: Throwable, operationLabel: String) {
         val formatted = formatFirestoreError(err)
-        val isPermissionDenied = formatted.contains("PERMISSION_DENIED", ignoreCase = true)
-        if (isPermissionDenied && operationLabel.startsWith("Delete", ignoreCase = true)) {
-            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                "ડિલીટ કરવાની પરવાનગી નથી — ફક્ત એડમિન અથવા આ રેકોર્ડ બનાવનાર જ ડિલીટ કરી શકે છે."
-            } else {
-                "Delete restricted — only a verified Admin or the original creator can delete this record."
-            }
-            return
-        }
-        if (isPermissionDenied && isPendingApproval.value) {
-            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                "તમારું એકાઉન્ટ હજુ એડમિન મંજૂરીની રાહ જોઈ રહ્યું છે. મંજૂરી બાદ આ સુવિધા ખુલશે."
-            } else {
-                "Your account is awaiting Admin approval before accessing this feature."
-            }
+        val isPermissionDenied = isPermissionDeniedError(err) ||
+            formatted.contains("PERMISSION_DENIED", ignoreCase = true)
+        if (isPermissionDenied) {
+            _statusBanner.value = friendlyFirestorePermissionMessage(
+                isGujarati = _language.value == AppLanguage.GUJARATI,
+                isDelete = operationLabel.startsWith("Delete", ignoreCase = true),
+                isPendingApproval = isPendingApproval.value
+            )
             return
         }
         syncService.reportWriteError(err, operationLabel)
@@ -373,8 +371,11 @@ class BaglaViewModel(
         viewModelScope.launch {
             userProfileState.collect { state ->
                 val pref = (state as? UiState.Success)?.data?.preferredLanguage
-                if (pref != null) {
-                    _language.value = AppLanguage.fromCode(pref)
+                if (!pref.isNullOrBlank() && !hydratedLanguageFromCloud && !userEditedLanguageLocally) {
+                    hydratedLanguageFromCloud = true
+                    val cloudLang = AppLanguage.fromCode(pref)
+                    _language.value = cloudLang
+                    localFamilyStore.saveLanguage(cloudLang)
                 }
             }
         }
@@ -445,12 +446,21 @@ class BaglaViewModel(
         return false
     }
 
-    fun toggleLanguage() {
-        val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
-        _language.value = next
+    fun setLanguage(next: AppLanguage) {
+        userEditedLanguageLocally = true
+        hydratedLanguageFromCloud = true
+        if (_language.value != next) {
+            _language.value = next
+        }
+        localFamilyStore.saveLanguage(next)
         viewModelScope.launch {
             familyRepository.updatePreferredLanguage(currentUserId, next)
         }
+    }
+
+    fun toggleLanguage() {
+        val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
+        setLanguage(next)
     }
 
     fun syncPreferencesToCloud(
@@ -1183,27 +1193,44 @@ class BaglaViewModel(
 
     fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
         if (rejectReadOnlyIfNeeded()) return
+        val opLabel = if (record.moduleType == "BAL_GOKUL") "Save Bal Gopal" else "Save Bulletin"
         viewModelScope.launch {
-            val scope = currentScope()
-            ecosystemRepository.saveCommunityRecord(scope, record)
-                .onSuccess {
-                    syncService.clearWriteError()
-                    syncService.triggerImmediateRestRefreshIfActive()
-                    familyRepository.recordActivityLog(
-                        scope = scope,
-                        action = "ECO_${record.moduleType}",
-                        summary = record.displayTitle(_language.value),
-                        actorName = currentUserName,
-                        actorRole = currentUserRole.value.name
-                    )
-                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                        "માહિતી સુરક્ષિત રીતે સેવ થઈ."
-                    } else {
-                        "Record saved successfully."
+            try {
+                val scope = currentScope()
+                ecosystemRepository.saveCommunityRecord(scope, record)
+                    .onSuccess {
+                        syncService.clearWriteError()
+                        syncService.triggerImmediateRestRefreshIfActive()
+                        runCatching {
+                            familyRepository.recordActivityLog(
+                                scope = scope,
+                                action = "ECO_${record.moduleType}",
+                                summary = record.displayTitle(_language.value),
+                                actorName = currentUserName,
+                                actorRole = currentUserRole.value.name
+                            )
+                        }
+                        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                            if (record.moduleType == "BAL_GOKUL") {
+                                "બાળ ગોપાલ પ્રતિભા સુરક્ષિત રીતે સેવ થઈ! 🌟"
+                            } else {
+                                "માહિતી સુરક્ષિત રીતે સેવ થઈ."
+                            }
+                        } else {
+                            if (record.moduleType == "BAL_GOKUL") {
+                                "Bal Gopal talent saved successfully!"
+                            } else {
+                                "Record saved successfully."
+                            }
+                        }
+                        onSuccess()
                     }
-                    onSuccess()
-                }
-                .onFailure { handleWriteFailure(it, "Save Bulletin") }
+                    .onFailure { handleWriteFailure(it, opLabel) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleWriteFailure(e, opLabel)
+            }
         }
     }
 

@@ -244,12 +244,13 @@ class SmartNotebookAiEngine(
     ): String {
         val isGu = language == AppLanguage.GUJARATI
         val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 25_000)
+        val citeExample = if (isGu) "[સ્ત્રોત 1], [સ્ત્રોત 2]" else "[Source 1], [Source 2]"
         val systemInstruction = """
-            You are "બગલા સ્માર્ટ નોટબુક AI" (Google NotebookLM-style grounded study & document assistant).
+            You are "${if (isGu) "બગલા સ્માર્ટ નોટબુક AI" else "Bagla Smart Notebook AI"}" (Google NotebookLM-style grounded study & document assistant).
             Notebook: $notebookTitle
             STRICT GROUNDING RULES:
             1. Answer strictly using the PROVIDED SOURCES below.
-            2. Always cite supporting sources inline using [સ્ત્રોત 1], [સ્ત્રોત 2], etc.
+            2. Always cite supporting sources inline using $citeExample, etc.
             3. If the sources do not contain the answer, clearly state that in ${if (isGu) "polite Gujarati" else "English"} instead of inventing facts.
             4. Respond in clean, well-structured ${if (isGu) "Gujarati (with key English terms in parentheses)" else "English"} using crisp bullet points.
 
@@ -289,18 +290,23 @@ class SmartNotebookAiEngine(
         }
 
         val schemaInstruction = when (toolType) {
-            StudioToolType.AUDIO -> """
-                Generate a 2-host conversational study podcast script in $langLabel between hosts "આરવ" and "મીરા" (8 to 10 engaging turns).
+            StudioToolType.AUDIO -> {
+                val host1 = if (isGu) "આરવ" else "Aarav"
+                val host2 = if (isGu) "મીરા" else "Meera"
+                val durationSample = if (isGu) "3 મિનિટ" else "3 mins"
+                """
+                Generate a 2-host conversational study podcast script in $langLabel between hosts "$host1" and "$host2" (8 to 10 engaging turns).
                 Return ONLY valid JSON:
                 {
                   "title": "Catchy Audio Overview title",
-                  "durationLabel": "3 મિનિટ",
+                  "durationLabel": "$durationSample",
                   "turns": [
-                    {"speaker": "આરવ", "text": "..."},
-                    {"speaker": "મીરા", "text": "..."}
+                    {"speaker": "$host1", "text": "..."},
+                    {"speaker": "$host2", "text": "..."}
                   ]
                 }
-            """.trimIndent()
+                """.trimIndent()
+            }
 
             StudioToolType.VIDEO -> """
                 Generate a 5-scene illustrated visual explainer slideshow script in $langLabel.
@@ -384,31 +390,38 @@ class SmartNotebookAiEngine(
                 }
             """.trimIndent()
 
-            StudioToolType.REPORTS -> """
+            StudioToolType.REPORTS -> {
+                val sampleHeading = if (isGu) "## ૧. મુખ્ય સારાંશ" else "## 1. Executive Summary"
+                """
                 Generate a thorough, publication-grade study report & PYQ/exam analysis in $langLabel using clean Markdown headings (##, ###), bullet lists, and tables.
                 Return ONLY valid JSON:
                 {
                   "title": "Formal Study Report Title",
-                  "reportMarkdown": "## ૧. મુખ્ય સારાંશ\n..."
+                  "reportMarkdown": "$sampleHeading\n..."
                 }
-            """.trimIndent()
+                """.trimIndent()
+            }
 
-            StudioToolType.COMICS -> """
-                Generate a fun, memorable 5-panel educational comic strip story in $langLabel explaining the topic simply through relatable characters ("દાદાજી" & "આરવ" or "શિક્ષક" & "વિદ્યાર્થી").
+            StudioToolType.COMICS -> {
+                val charHint = if (isGu) "(\"દાદાજી\" & \"આરવ\" or \"શિક્ષક\" & \"વિદ્યાર્થી\")" else "(\"Dadaji\" & \"Aarav\" or \"Teacher\" & \"Student\")"
+                val settingHint = if (isGu) "ગામનો ચોરો / શાળા વર્ગખંડ" else "Village Courtyard / Classroom"
+                """
+                Generate a fun, memorable 5-panel educational comic strip story in $langLabel explaining the topic simply through relatable characters $charHint.
                 Return ONLY valid JSON:
                 {
                   "storyTitle": "Comic Story Title",
                   "panels": [
                     {
                       "panelNumber": 1,
-                      "setting": "Brief scene backdrop (e.g., ગામનો ચોરો / શાળા વર્ગખંડ)",
+                      "setting": "Brief scene backdrop (e.g., $settingHint)",
                       "speaker": "Character name",
                       "dialogue": "Crisp conversational speech bubble text",
                       "caption": "Short narration caption"
                     }
                   ]
                 }
-            """.trimIndent()
+                """.trimIndent()
+            }
         }
 
         val prompt = """
@@ -438,7 +451,7 @@ class SmartNotebookAiEngine(
             .ifBlank { obj.optString("quizTitle") }
             .ifBlank { obj.optString("storyTitle") }
             .ifBlank { obj.optString("centralTopic") }
-            .ifBlank { "${toolType.guTitle} — $notebookTitle" }
+            .ifBlank { "${if (isGu) toolType.guTitle else toolType.enTitle} — $notebookTitle" }
         return resolvedTitle to cleanJson
     }
 }

@@ -107,6 +107,18 @@ val DEFAULT_SEVA_ROLES_GU = listOf(
     "પાણી & બેઠક વ્યવસ્થા"
 )
 
+val DEFAULT_SEVA_ROLES_EN = listOf(
+    "Welcome & Reception",
+    "Food & Dining",
+    "Stage Management",
+    "Mandap & Lighting",
+    "Photo & Video",
+    "Water & Seating"
+)
+
+fun defaultSevaRoles(language: AppLanguage): List<String> =
+    if (language == AppLanguage.GUJARATI) DEFAULT_SEVA_ROLES_GU else DEFAULT_SEVA_ROLES_EN
+
 /**
  * Simplified, high-contrast Add / Edit Event Modal:
  * - Crisp white text on RoyalMaroon "સેવ કરો" button
@@ -898,7 +910,8 @@ fun AddEventSevaDialog(
     onSave: (CommunityRecord) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
-    var roleTitle by remember { mutableStateOf(DEFAULT_SEVA_ROLES_GU.first()) }
+    val sevaPresets = remember(language) { defaultSevaRoles(language) }
+    var roleTitle by remember(language) { mutableStateOf(sevaPresets.first()) }
     var volunteerName by remember { mutableStateOf(defaultVolunteerName) }
     var phone by remember { mutableStateOf("") }
     var details by remember { mutableStateOf("") }
@@ -930,7 +943,7 @@ fun AddEventSevaDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    DEFAULT_SEVA_ROLES_GU.forEach { preset ->
+                    sevaPresets.forEach { preset ->
                         FilterChip(
                             selected = roleTitle == preset,
                             onClick = { roleTitle = preset },

@@ -137,11 +137,13 @@ class FamilyRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch" }
             db.collection("users").document(userId)
-                .update(
+                .set(
                     mapOf(
+                        "userId" to uid,
                         "preferredLanguage" to language.code,
                         "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    ),
+                    com.google.firebase.firestore.SetOptions.merge()
                 )
                 .await()
             Result.success(Unit)

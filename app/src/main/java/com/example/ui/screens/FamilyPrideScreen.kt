@@ -1100,7 +1100,7 @@ private fun DigitalPrideCardModal(
                             border = BorderStroke(1.dp, AntiqueGoldRing.copy(alpha = 0.7f))
                         ) {
                             Text(
-                                text = "બગલા પરિવારનું ગૌરવ • Family Pride",
+                                text = if (isGu) "બગલા પરિવારનું ગૌરવ" else "Bagla Family Pride",
                                 style = TextStyle(
                                     fontFamily = uiFont,
                                     fontSize = 11.5.sp,

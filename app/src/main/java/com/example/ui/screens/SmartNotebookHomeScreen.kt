@@ -736,7 +736,10 @@ private fun SmartNotebookListCard(
                 if (notebook.studioOutputs.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = notebook.studioOutputs.take(3).joinToString("  ") { "${it.toolType.emoji} ${it.toolType.guTitle}" },
+                        text = notebook.studioOutputs.take(3).joinToString("  ") {
+                            val title = if (isGu) it.toolType.guTitle else it.toolType.enTitle
+                            "${it.toolType.emoji} $title"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = accent,
@@ -817,29 +820,29 @@ private fun SmartNotebookEmptyState(
                     color = titleCol
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (isGu) {
-                        "PDF, પુસ્તકના ફોટા, વેબ/YouTube લિંક અથવા વૉઇસ નોટ ઉમેરો અને ગુજરાતીમાં AI નોટ્સ, Quiz, Mind Map અને 2-હોસ્ટ Audio મેળવો."
-                    } else {
-                        "Add PDFs, book photos, web/YouTube links, or voice notes to generate grounded Gujarati AI summaries, Quizzes, Mind Maps & 2-host Audio."
-                    },
-                    fontSize = 13.sp,
-                    color = mutedCol,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onCreateClick,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isGu) "+ નવી નોટબુક બનાવો" else "+ Create Notebook",
-                        fontWeight = FontWeight.Bold
+                        text = if (isGu) {
+                            "PDF, પુસ્તકના ફોટા, વેબ/YouTube લિંક અથવા વૉઇસ નોટ ઉમેરો અને ગુજરાતીમાં AI નોટ્સ, Quiz, Mind Map અને 2-હોસ્ટ Audio મેળવો."
+                        } else {
+                            "Add PDFs, book photos, web/YouTube links, or voice notes to generate grounded AI summaries, Quizzes, Mind Maps & 2-host Audio."
+                        },
+                        fontSize = 13.sp,
+                        color = mutedCol,
+                        lineHeight = 19.sp
                     )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = onCreateClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "નવી નોટબુક બનાવો" else "Create Notebook",
+                            fontWeight = FontWeight.Bold
+                        )
                 }
             }
         }

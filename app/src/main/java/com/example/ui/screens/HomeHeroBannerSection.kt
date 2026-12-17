@@ -27,6 +27,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -207,8 +208,8 @@ internal fun HomeHeroBannerCard(
                     )
                     val greetingText = remember(displayUserName, isGu) {
                         buildAnnotatedString {
-                            withStyle(SpanStyle(fontFamily = NotoSansGujaratiFamily)) {
-                                append("જય શ્રી કૃષ્ણ, ")
+                            withStyle(SpanStyle(fontFamily = if (isGu) NotoSansGujaratiFamily else homeFont)) {
+                                append(if (isGu) "જય શ્રી કૃષ્ણ, " else "Jay Shree Krishna, ")
                             }
                             withStyle(SpanStyle(fontFamily = homeFont)) {
                                 append(displayUserName)
@@ -248,6 +249,7 @@ internal fun HomeHeroBannerCard(
                         border = frostedBorder,
                         shadowElevation = 2.dp,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(frostedGlassBrush)
@@ -270,6 +272,7 @@ internal fun HomeHeroBannerCard(
                         border = frostedBorder,
                         shadowElevation = 2.dp,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .height(34.dp)
                             .clip(RoundedCornerShape(50))
                             .background(frostedGlassBrush)

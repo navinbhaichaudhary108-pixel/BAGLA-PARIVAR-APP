@@ -249,15 +249,18 @@ private fun LuxurySmartCardShell(
  * - ડિજિટલ પરિવાર ઓળખપત્ર
  */
 @Composable
-private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
+private fun UnifiedDigitalCardHeaderTitles(
+    theme: DigitalIdCardTheme,
+    isGu: Boolean
+) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
-            text = "બગલા પરિવાર • Bagla Parivar",
-            fontFamily = NotoSansGujaratiFamily,
+            text = if (isGu) "બગલા પરિવાર • Bagla Parivar" else "Bagla Parivar",
+            fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
             fontSize = 9.6.sp,
             lineHeight = 12.sp,
             color = Color(theme.headerTitleArgb),
@@ -269,8 +272,8 @@ private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "ડિજિટલ પરિવાર ઓળખપત્ર",
-            fontFamily = NotoSansGujaratiFamily,
+            text = if (isGu) "ડિજિટલ પરિવાર ઓળખપત્ર" else "Digital Family Identity Card",
+            fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
             fontSize = 7.8.sp,
             lineHeight = 10.sp,
             color = Color(theme.headerSubtitleArgb),
@@ -329,7 +332,7 @@ internal fun LuxuryDigitalIdFrontCard(
         theme = theme,
         testTagName = "digital_id_front_card",
         headerTitleContent = {
-            UnifiedDigitalCardHeaderTitles(theme = theme)
+            UnifiedDigitalCardHeaderTitles(theme = theme, isGu = isGu)
         }
     ) {
         Row(
@@ -559,7 +562,7 @@ internal fun LuxuryDigitalIdBackCard(
         theme = theme,
         testTagName = "digital_id_back_card",
         headerTitleContent = {
-            UnifiedDigitalCardHeaderTitles(theme = theme)
+            UnifiedDigitalCardHeaderTitles(theme = theme, isGu = isGu)
         }
     ) {
         Column(
@@ -595,8 +598,12 @@ internal fun LuxuryDigitalIdBackCard(
                         maxLines = 1
                     )
                     Text(
-                        text = "એકતા, સંસ્કાર, સેવા અને પરસ્પર સહકારથી બગલા પરિવારના ગૌરવ અને વારસાને આગળ વધારવાનો સંકલ્પ.",
-                        fontFamily = NotoSansGujaratiFamily,
+                        text = if (isGu) {
+                            "એકતા, સંસ્કાર, સેવા અને પરસ્પર સહકારથી બગલા પરિવારના ગૌરવ અને વારસાને આગળ વધારવાનો સંકલ્પ."
+                        } else {
+                            "Committed to upholding the unity, values, service, and heritage of Bagla Parivar."
+                        },
+                        fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
                         fontSize = 9.2.sp,
                         lineHeight = 12.sp,
                         fontWeight = FontWeight.Normal,
@@ -725,13 +732,13 @@ internal fun LuxuryDigitalIdBackCard(
                         }
                         withStyle(
                             SpanStyle(
-                                fontFamily = NotoSansGujaratiFamily,
+                                fontFamily = if (isGu) NotoSansGujaratiFamily else InterFontFamily,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFFFFDF8)
                             )
                         ) {
-                            append("સમગ્ર વિશ્વ એક પરિવાર છે.")
+                            append(if (isGu) "સમગ્ર વિશ્વ એક પરિવાર છે." else "The Whole World Is One Family.")
                         }
                     },
                     textAlign = TextAlign.Center,

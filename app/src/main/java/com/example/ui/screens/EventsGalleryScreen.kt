@@ -1362,26 +1362,27 @@ private fun EventHubCard(
                                                 Row {
                                                     if (ride.publicContact.isNotBlank()) {
                                                         IconButton(
-                                                            onClick = { ContactAndExportHelpers.dialPhone(context, ride.publicContact) },
-                                                            modifier = Modifier.size(34.dp)
+                                                            onClick = { ContactAndExportHelpers.dialPhone(context, ride.publicContact) }
                                                         ) {
-                                                            Icon(Icons.Filled.Call, contentDescription = "Call Driver", tint = Color(0xFF15803D), modifier = Modifier.size(16.dp))
+                                                            Icon(Icons.Filled.Call, contentDescription = if (isGu) "કોલ કરો" else "Call Driver", tint = Color(0xFF15803D), modifier = Modifier.size(18.dp))
                                                         }
                                                         IconButton(
                                                             onClick = {
-                                                                val msg = "નમસ્તે ${ride.subtitle}, '${event.displayTitle(language)}' માટે સાથે મુસાફરી (Ride Share) માં સીટ ખાલી છે?"
+                                                                val msg = if (isGu) {
+                                                                    "નમસ્તે ${ride.subtitle}, '${event.displayTitle(language)}' માટે સાથે મુસાફરી (Ride Share) માં સીટ ખાલી છે?"
+                                                                } else {
+                                                                    "Hello ${ride.subtitle}, is a carpool seat still available for '${event.displayTitle(language)}'?"
+                                                                }
                                                                 ContactAndExportHelpers.openWhatsApp(context, ride.publicContact, msg)
-                                                            },
-                                                            modifier = Modifier.size(34.dp)
+                                                            }
                                                         ) {
-                                                            Icon(Icons.Filled.Chat, contentDescription = "WhatsApp Driver", tint = Color(0xFF1B8A4B), modifier = Modifier.size(16.dp))
+                                                            Icon(Icons.Filled.Chat, contentDescription = if (isGu) "WhatsApp કરો" else "WhatsApp Driver", tint = Color(0xFF1B8A4B), modifier = Modifier.size(18.dp))
                                                         }
                                                     }
                                                     IconButton(
-                                                        onClick = { onDeleteRide(ride.id) },
-                                                        modifier = Modifier.size(34.dp)
+                                                        onClick = { onDeleteRide(ride.id) }
                                                     ) {
-                                                        Icon(Icons.Filled.Delete, contentDescription = "Remove Ride", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                                        Icon(Icons.Filled.Delete, contentDescription = if (isGu) "દૂર કરો" else "Remove Ride", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }

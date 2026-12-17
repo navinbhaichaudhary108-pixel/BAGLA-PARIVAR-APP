@@ -14,11 +14,20 @@ class LocalFamilyStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun loadLanguage(): AppLanguage =
-        AppLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AppLanguage.GUJARATI.code))
+    fun hasSavedLanguage(): Boolean =
+        prefs.contains(KEY_LANGUAGE) || prefs.contains(KEY_LEGACY_LANGUAGE)
+
+    fun loadLanguage(): AppLanguage {
+        val raw = prefs.getString(KEY_LANGUAGE, null)
+            ?: prefs.getString(KEY_LEGACY_LANGUAGE, null)
+        return AppLanguage.fromCode(raw)
+    }
 
     fun saveLanguage(language: AppLanguage) {
-        prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
+        prefs.edit()
+            .putString(KEY_LANGUAGE, language.code)
+            .putString(KEY_LEGACY_LANGUAGE, language.code)
+            .apply()
     }
 
     private fun jsonArrayToStringList(arr: JSONArray?): List<String> {
@@ -445,7 +454,8 @@ class LocalFamilyStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "bagla_parivar_local_store"
         private const val KEY_LOCAL_MODE = "local_mode_enabled"
-        private const val KEY_LANGUAGE = "preferred_language"
+        private const val KEY_LANGUAGE = "bagla_app_lang"
+        private const val KEY_LEGACY_LANGUAGE = "preferred_language"
         private const val KEY_MEMBERS = "local_members_json"
         private const val KEY_FAMILY_PROFILES = "local_family_profiles_json"
         private const val KEY_ACTIVITY_LOGS = "local_activity_logs_json"
@@ -453,6 +463,21 @@ class LocalFamilyStore(context: Context) {
         private const val KEY_GALLERY = "local_gallery_json"
         private const val KEY_ID_REGISTRY_STATE = "bagla_id_registry_state_json"
         private const val KEY_PERSONAL_USER_NAME = "personal_greeting_user_name"
+
+        fun loadAppLanguage(context: Context): AppLanguage {
+            val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val raw = sp.getString(KEY_LANGUAGE, null) ?: sp.getString(KEY_LEGACY_LANGUAGE, null)
+            return AppLanguage.fromCode(raw)
+        }
+
+        fun saveAppLanguage(context: Context, language: AppLanguage) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LANGUAGE, language.code)
+                .putString(KEY_LEGACY_LANGUAGE, language.code)
+                .apply()
+        }
 
         fun loadPersonalUserName(context: Context): String =
             context.applicationContext

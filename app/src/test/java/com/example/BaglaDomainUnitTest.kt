@@ -2757,4 +2757,59 @@ class BaglaDomainUnitTest {
             )
         )
     }
+
+    @Test
+    fun firestorePermissionErrorHandler_detectsMissingPermissionsAndFormatsGujarati() {
+        val codeErr = IllegalStateException("[PERMISSION_DENIED] Missing or insufficient permissions.")
+        val wrappedPerm = IllegalStateException("Write failed", IllegalStateException("Missing or insufficient permissions."))
+        val restPerm = IllegalStateException("HTTP 403 Forbidden")
+        val networkErr = IllegalStateException("UNAVAILABLE: client is offline")
+
+        assertTrue(com.example.firebase.isPermissionDeniedError(codeErr))
+        assertTrue(com.example.firebase.isPermissionDeniedError(wrappedPerm))
+        assertTrue(com.example.firebase.isPermissionDeniedError(restPerm))
+        assertFalse(com.example.firebase.isPermissionDeniedError(networkErr))
+
+        val guMsg = com.example.firebase.friendlyFirestorePermissionMessage(isGujarati = true)
+        assertTrue(guMsg.contains("પરવાનગી નથી"))
+        val pendingGu = com.example.firebase.friendlyFirestorePermissionMessage(
+            isGujarati = true,
+            isPendingApproval = true
+        )
+        assertTrue(pendingGu.contains("એડમિન મંજૂરી"))
+    }
+
+    @Test
+    fun languageSwitcher_translationsSevaRolesAndAiPromptFollowActiveLanguage() {
+        // 1. AppLanguage code parsing and toggle defaults
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.fromCode(null))
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.fromCode("gu"))
+        assertEquals(AppLanguage.ENGLISH, AppLanguage.fromCode("en"))
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.fromCode("fr"))
+        assertEquals(AppLanguage.ENGLISH, AppLanguage.GUJARATI.toggled())
+        assertEquals(AppLanguage.GUJARATI, AppLanguage.ENGLISH.toggled())
+
+        // 2. Centralized translations dictionary & t(language, gu, en) helper
+        assertEquals("હોમ", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.NAV_HOME, AppLanguage.GUJARATI))
+        assertEquals("Home", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.NAV_HOME, AppLanguage.ENGLISH))
+        assertEquals("સ્માર્ટ નોટબુક", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.SERVICE_SMART_NOTEBOOK, AppLanguage.GUJARATI))
+        assertEquals("Smart Notebook", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.SERVICE_SMART_NOTEBOOK, AppLanguage.ENGLISH))
+        assertEquals("સેવ કરો", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.ACTION_SAVE, AppLanguage.GUJARATI))
+        assertEquals("Save", com.example.ui.i18n.AppTranslations.get(com.example.ui.i18n.AppStringKey.ACTION_SAVE, AppLanguage.ENGLISH))
+        assertEquals("જય શ્રી કૃષ્ણ", com.example.ui.i18n.t(AppLanguage.GUJARATI, "જય શ્રી કૃષ્ણ", "Jay Shree Krishna"))
+        assertEquals("Jay Shree Krishna", com.example.ui.i18n.t(AppLanguage.ENGLISH, "જય શ્રી કૃષ્ણ", "Jay Shree Krishna"))
+
+        // 3. Default event seva roles switch cleanly between Gujarati and English
+        val guRoles = com.example.ui.components.defaultSevaRoles(AppLanguage.GUJARATI)
+        val enRoles = com.example.ui.components.defaultSevaRoles(AppLanguage.ENGLISH)
+        assertEquals(guRoles.size, enRoles.size)
+        assertTrue(guRoles.contains("ભોજન વ્યવસ્થા"))
+        assertTrue(enRoles.contains("Food & Dining"))
+
+        // 4. Navin AI system prompt enforces active app language
+        val guPrompt = com.example.viewmodel.SarthiAiViewModel.buildSystemPrompt(AppLanguage.GUJARATI)
+        val enPrompt = com.example.viewmodel.SarthiAiViewModel.buildSystemPrompt(AppLanguage.ENGLISH)
+        assertTrue(guPrompt.contains("always reply in clear Gujarati"))
+        assertTrue(enPrompt.contains("always reply in clear English"))
+    }
 }

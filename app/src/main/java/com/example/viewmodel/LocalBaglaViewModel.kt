@@ -168,10 +168,16 @@ class LocalBaglaViewModel(
         store.saveActivityLogs(updated)
     }
 
+    fun setLanguage(next: AppLanguage) {
+        if (_language.value != next) {
+            _language.value = next
+        }
+        store.saveLanguage(next)
+    }
+
     fun toggleLanguage() {
         val next = if (_language.value == AppLanguage.GUJARATI) AppLanguage.ENGLISH else AppLanguage.GUJARATI
-        _language.value = next
-        store.saveLanguage(next)
+        setLanguage(next)
     }
 
     fun clearStatusBanner() {

@@ -1379,8 +1379,9 @@ private fun StudioTabContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val toolLabel = if (isGu) output.toolType.guTitle else output.toolType.enTitle
                             Text(
-                                text = "${output.toolType.guTitle} • $meta",
+                                text = "$toolLabel • $meta",
                                 fontSize = 11.5.sp,
                                 color = mutedCol,
                                 maxLines = 1,
