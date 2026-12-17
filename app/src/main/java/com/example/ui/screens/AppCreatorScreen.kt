@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,16 +91,14 @@ import com.example.data.AppLanguage
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.domain.ContactAndExportHelpers
-import com.example.ui.theme.BrightGold
-import com.example.ui.theme.DeepMaroon
-import com.example.ui.theme.RoyalMaroon
 import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val CREATOR_NAME_DISPLAY = "Navin Chaudhari"
+private const val CREATOR_NAME_GU = "નવીન ચૌધરી"
+private const val CREATOR_NAME_EN = "Navin Chaudhari"
 private const val CREATOR_EMAIL = "navinbhaichaudhary108@gmail.com"
 private const val OFFICIAL_APK_RELEASE_URL =
     "https://github.com/navinbhaichaudhary108-pixel/BAGLA-PARIVAR-APP/releases/latest"
@@ -108,10 +107,9 @@ private const val DEFAULT_WHATSAPP_GREETING_GU =
 private const val DEFAULT_WHATSAPP_GREETING_EN =
     "Jay Shree Krishna, contacting regarding Bagla Parivar app help/information."
 
-private val LuxuryRoyalMaroon = Color(0xFF4A0E17)
-private val LuxuryDeepMaroon = Color(0xFF380910)
-private val LuxuryMetallicGold = Color(0xFFC59B27)
-private val LuxurySoftGold = Color(0xFFE8C868)
+private val AntiqueGold = Color(0xFFC5A059)
+private val SoftGoldAccent = Color(0xFFF3D999)
+private val PurposeHeartRed = Color(0xFFDC2626)
 private val LuxuryWarmCream = Color(0xFFFFFBF2)
 private val WhatsAppBrandGreen = Color(0xFF128C7E)
 
@@ -136,7 +134,7 @@ private data class SubmittedRequestReceipt(
 )
 
 /**
- * Royal Maroon-and-Gold Trust & Support Hub ("એપ નિર્માતા") screen for BAGLA PARIVAR.
+ * Royal Sage-Green & Antique Gold Trust & Support Hub ("એપ નિર્માતા") screen for BAGLA PARIVAR.
  * Contains ONLY creator profile, family-unity purpose with signature, compact 1-row quick contact,
  * smart feedback & correction form (with Voice-to-Text + Photo Picker), privacy seal, FAQs, and App Share.
  */
@@ -199,18 +197,19 @@ fun AppCreatorScreen(
     val creatorWhatsApp = remember(creatorMember, creatorPhone) {
         creatorMember?.whatsappNumber?.trim().orEmpty().ifBlank { creatorPhone }
     }
+    val creatorDisplayName = if (isGu) CREATOR_NAME_GU else CREATOR_NAME_EN
     val creatorVillageLine = remember(creatorMember, primaryFamilyProfile, isGu) {
         val village = creatorMember?.village?.trim().orEmpty()
             .ifBlank { primaryFamilyProfile?.mainVillage?.trim().orEmpty() }
             .ifBlank { if (isGu) "રાણેસરી" else "Ranesari" }
-        if (isGu) "📍 ગામ: $village"
-        else "📍 Village: $village"
+        if (isGu) "ગામ: $village"
+        else "Village: $village"
     }
     val creatorPhotoUri = remember(creatorMember) {
         creatorMember?.profilePhotoUri?.trim().orEmpty()
     }
     val warmCreamCardBg = if (isDark) MaterialTheme.colorScheme.surface else LuxuryWarmCream
-    val cardTextPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF2B1216)
+    val cardTextPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF1A2420)
 
     var senderName by remember(currentUserName, loggedInMember) {
         mutableStateOf(
@@ -424,35 +423,32 @@ fun AppCreatorScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Royal Maroon (#4A0E17) Creator Profile Header Card
+            // 1. Royal Sage-Green (#1E4635) & Antique Gold (#C5A059) Creator Profile Header Card
             item {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("app_creator_profile_card"),
                     shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.6.dp, LuxuryMetallicGold.copy(alpha = 0.85f)),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+                    colors = CardDefaults.cardColors(containerColor = RoyalSageGreen),
+                    border = BorderStroke(1.2.dp, AntiqueGold),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(LuxuryRoyalMaroon, Color(0xFF5A121D), LuxuryDeepMaroon)
-                                )
-                            )
+                            .background(RoyalSageGreen)
                             .padding(horizontal = 18.dp, vertical = 20.dp)
                     ) {
-                        // Top-left Bagla Parivar Official Logo Badge
+                        // Top-left Bagla Parivar Official Logo inside clean circular white/gold-bordered badge
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             color = Color.White,
-                            border = BorderStroke(1.4.dp, LuxuryMetallicGold),
+                            border = BorderStroke(1.4.dp, AntiqueGold),
                             shadowElevation = 3.dp,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .size(42.dp)
+                                .size(44.dp)
                                 .testTag("creator_card_parivar_logo")
                         ) {
                             Image(
@@ -461,8 +457,8 @@ fun AppCreatorScreen(
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(2.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .padding(3.dp)
+                                    .clip(CircleShape)
                             )
                         }
 
@@ -471,16 +467,16 @@ fun AppCreatorScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            // Centered Circular Portrait Framed in a Double Metallic Gold Ring + Gold Badge
+                            // Centered Circular Portrait Framed in a Double Antique Gold Ring + Gold Badge
                             Box(contentAlignment = Alignment.BottomEnd) {
                                 Box(
                                     modifier = Modifier
                                         .size(110.dp)
                                         .clip(CircleShape)
-                                        .border(2.2.dp, LuxuryMetallicGold, CircleShape)
+                                        .border(2.2.dp, AntiqueGold, CircleShape)
                                         .padding(4.dp)
                                         .clip(CircleShape)
-                                        .border(2.2.dp, LuxurySoftGold, CircleShape)
+                                        .border(2.2.dp, SoftGoldAccent, CircleShape)
                                         .padding(2.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -492,7 +488,7 @@ fun AppCreatorScreen(
                                         if (creatorPhotoUri.isNotBlank()) {
                                             AsyncImage(
                                                 model = creatorPhotoUri,
-                                                contentDescription = CREATOR_NAME_DISPLAY,
+                                                contentDescription = creatorDisplayName,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -511,7 +507,7 @@ fun AppCreatorScreen(
                                             ) {
                                                 Image(
                                                     painter = painterResource(id = R.drawable.img_bagla_family_emblem),
-                                                    contentDescription = CREATOR_NAME_DISPLAY,
+                                                    contentDescription = creatorDisplayName,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .fillMaxSize()
@@ -524,89 +520,92 @@ fun AppCreatorScreen(
                                 }
                                 Surface(
                                     shape = CircleShape,
-                                    color = LuxurySoftGold,
+                                    color = SoftGoldAccent,
                                     modifier = Modifier
                                         .size(30.dp)
-                                        .border(2.dp, LuxuryRoyalMaroon, CircleShape)
+                                        .border(2.dp, RoyalSageGreen, CircleShape)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Filled.WorkspacePremium,
                                             contentDescription = null,
-                                            tint = LuxuryRoyalMaroon,
+                                            tint = RoyalSageGreen,
                                             modifier = Modifier.size(17.dp)
                                         )
                                     }
                                 }
                             }
 
-                            // Creator Name in Bold White Typography: "Navin Chaudhari"
+                            // Creator Name in Bold White Typography
                             Text(
-                                text = CREATOR_NAME_DISPLAY,
+                                text = creatorDisplayName,
                                 style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 textAlign = TextAlign.Center
                             )
 
-                            // Gold-Bordered Pill Badge: "⚙️ એપ નિર્માતા • બગલા પરિવાર"
+                            // Antique Gold-Bordered Pill Badge: "⚙️ એપ નિર્માતા • બગલા પરિવાર"
                             Surface(
-                                color = LuxuryMetallicGold.copy(alpha = 0.20f),
+                                color = AntiqueGold.copy(alpha = 0.22f),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.2.dp, LuxurySoftGold.copy(alpha = 0.85f))
+                                border = BorderStroke(1.2.dp, AntiqueGold)
                             ) {
                                 Text(
                                     text = if (isGu) "⚙️ એપ નિર્માતા • બગલા પરિવાર" else "⚙️ App Creator • Bagla Parivar",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = LuxurySoftGold,
+                                    color = SoftGoldAccent,
                                     modifier = Modifier.padding(horizontal = 15.dp, vertical = 6.dp)
                                 )
                             }
 
-                            // Clean Village Detail (branch line removed)
-                            Text(
-                                text = creatorVillageLine,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFFFF4DC),
-                                textAlign = TextAlign.Center
-                            )
-
-                            // Subtle Gold-Bordered Grandfather Dedication Badge
-                            Surface(
-                                color = LuxuryMetallicGold.copy(alpha = 0.14f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, LuxurySoftGold.copy(alpha = 0.72f)),
+                            // Clean Centered Village, Job & Duty Location Details (no red pin icon)
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.96f)
-                                    .padding(top = 2.dp)
-                                    .testTag("creator_dada_dedication_badge")
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = if (isGu) {
-                                        "મારા દાદાશ્રી સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલની પાવન સ્મૃતિમાં સમર્પિત 🙏"
-                                    } else {
-                                        "Dedicated to the loving memory of my grandfather Late Jagshibhai Govdabhai Patel 🙏"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 12.sp,
-                                        lineHeight = 18.sp
-                                    ),
+                                    text = creatorVillageLine,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFFFF4D6),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = if (isGu) {
+                                        "નોકરી: વનરક્ષક, વન વિભાગ ગુજરાત"
+                                    } else {
+                                        "Occupation: Forest Guard, Gujarat Forest Dept."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = SoftGoldAccent,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = if (isGu) {
+                                        "ફરજનું સ્થળ: જૂનાગઢ"
+                                    } else {
+                                        "Duty Location: Junagadh"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    textAlign = TextAlign.Center
                                 )
                             }
 
-                            // Fine Subtle Gold Divider Line
+                            // Fine Subtle Antique Gold Divider Line
                             HorizontalDivider(
                                 modifier = Modifier
                                     .fillMaxWidth(0.84f)
                                     .padding(top = 4.dp),
                                 thickness = 0.8.dp,
-                                color = LuxurySoftGold.copy(alpha = 0.36f)
+                                color = AntiqueGold.copy(alpha = 0.45f)
                             )
 
                             // Official Footer Tagline
@@ -618,7 +617,7 @@ fun AppCreatorScreen(
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFFF0C8).copy(alpha = 0.92f),
+                                color = Color(0xFFF6E7BF).copy(alpha = 0.92f),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -626,7 +625,7 @@ fun AppCreatorScreen(
                 }
             }
 
-            // 2A. Warm Cream-and-Gold Purpose Card ("❤️ એપ બનાવવાનો શુભ હેતુ") + Gold Sign-off
+            // 2A. Warm Cream-and-Gold Purpose Card ("એપ બનાવવાનો શુભ હેતુ") with single crisp Red Heart icon
             item {
                 Card(
                     modifier = Modifier
@@ -634,7 +633,7 @@ fun AppCreatorScreen(
                         .testTag("creator_purpose_card"),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = warmCreamCardBg),
-                    border = BorderStroke(1.2.dp, LuxuryMetallicGold.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.2.dp, AntiqueGold.copy(alpha = 0.75f)),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
                     Column(
@@ -643,27 +642,27 @@ fun AppCreatorScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = LuxuryRoyalMaroon.copy(alpha = if (isDark) 0.42f else 0.10f),
+                                color = PurposeHeartRed.copy(alpha = if (isDark) 0.22f else 0.12f),
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Favorite,
                                         contentDescription = null,
-                                        tint = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                        tint = PurposeHeartRed,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
                             Text(
-                                text = if (isGu) "❤️ એપ બનાવવાનો શુભ હેતુ" else "❤️ Purpose of This App",
+                                text = if (isGu) "એપ બનાવવાનો શુભ હેતુ" else "Purpose of This App",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon
+                                color = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
                             )
                         }
                         Text(
@@ -682,7 +681,7 @@ fun AppCreatorScreen(
                             ),
                             color = cardTextPrimary
                         )
-                        HorizontalDivider(color = LuxuryMetallicGold.copy(alpha = 0.38f))
+                        HorizontalDivider(color = AntiqueGold.copy(alpha = 0.45f))
                         Text(
                             text = if (isGu) {
                                 "— આપનો સ્નેહી, નવીનભાઈ કાનાભાઈ ચૌધરી (રાણેસરી)"
@@ -693,7 +692,7 @@ fun AppCreatorScreen(
                                 fontStyle = FontStyle.Italic
                             ),
                             fontWeight = FontWeight.Bold,
-                            color = if (isDark) LuxurySoftGold else Color(0xFF9A6D12),
+                            color = if (isDark) SoftGoldAccent else Color(0xFF9A6D12),
                             textAlign = TextAlign.End,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -701,7 +700,7 @@ fun AppCreatorScreen(
                 }
             }
 
-            // 2B. Sleek Single-Row 3-Button Quick-Contact Bar (Equal Width & Height)
+            // 2B. Sleek Single-Row 3-Button Quick-Contact Bar (Unified Royal Sage-Green & Antique Gold)
             item {
                 Row(
                     modifier = Modifier
@@ -710,7 +709,7 @@ fun AppCreatorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Button 1: "[ 📞 કૉલ ]" (Royal Maroon #4A0E17)
+                    // Button 1: "[ 📞 કૉલ ]" (Royal Sage-Green #1E4635)
                     Surface(
                         onClick = {
                             if (creatorPhone.isNotBlank()) {
@@ -726,8 +725,8 @@ fun AppCreatorScreen(
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = LuxuryRoyalMaroon,
-                        border = BorderStroke(1.dp, LuxuryMetallicGold.copy(alpha = 0.70f)),
+                        color = RoyalSageGreen,
+                        border = BorderStroke(1.2.dp, AntiqueGold.copy(alpha = 0.85f)),
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .weight(1f)
@@ -773,7 +772,7 @@ fun AppCreatorScreen(
                         }
                     }
 
-                    // Button 3: "[ ✉️ ઈમેલ ]" (White with metallic gold border #C59B27 and maroon text)
+                    // Button 3: "[ ✉️ ઈમેલ ]" (White with Antique Gold border #C5A059 and Royal Sage-Green text)
                     Surface(
                         onClick = {
                             openEmailToCreator(
@@ -782,8 +781,8 @@ fun AppCreatorScreen(
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isDark) Color(0xFF28181C) else Color.White,
-                        border = BorderStroke(1.4.dp, LuxuryMetallicGold),
+                        color = if (isDark) Color(0xFF1F2421) else Color.White,
+                        border = BorderStroke(1.2.dp, AntiqueGold),
                         shadowElevation = 1.dp,
                         modifier = Modifier
                             .weight(1f)
@@ -795,7 +794,7 @@ fun AppCreatorScreen(
                                 text = if (isGu) "✉️ ઈમેલ" else "✉️ Email",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) LuxurySoftGold else LuxuryRoyalMaroon,
+                                color = if (isDark) SoftGoldAccent else RoyalSageGreen,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1020,8 +1019,7 @@ fun AppCreatorScreen(
                                                         modifier = Modifier.weight(1f)
                                                     )
                                                     IconButton(
-                                                        onClick = { attachedPhotoUri = null },
-                                                        modifier = Modifier.size(32.dp)
+                                                        onClick = { attachedPhotoUri = null }
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Filled.Close,
@@ -1049,6 +1047,7 @@ fun AppCreatorScreen(
                                             color = softSageBg,
                                             border = BorderStroke(1.dp, accentSage.copy(alpha = 0.35f)),
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .height(38.dp)
                                                 .testTag("creator_voice_to_text_button")
                                         ) {
@@ -1085,6 +1084,7 @@ fun AppCreatorScreen(
                                                 color = formCardBg,
                                                 border = BorderStroke(1.dp, accentSage.copy(alpha = 0.45f)),
                                                 modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
                                                     .height(38.dp)
                                                     .testTag("creator_attach_photo_button")
                                             ) {
