@@ -590,11 +590,11 @@ service cloud.firestore {
       }
 
       match /bulletins/{recordId} {
-        allow read: if isApprovedFamilyMember(familyId);
-        allow create, update: if isValidId(recordId) && canWriteFamily(familyId) &&
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() && isValidId(recordId) &&
                          isValidCommunityRecord(incoming()) && validOwnerField() &&
                          (resource == null || unchangedCreatedAt());
-        allow delete: if isValidId(recordId) && canDeleteSharedRecord(familyId);
+        allow delete: if isValidId(recordId) && (isRecordCreator() || canDeleteSharedRecord(familyId));
       }
 
       match /community_records/{recordId} {

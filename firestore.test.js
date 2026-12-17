@@ -2189,8 +2189,61 @@ test("Global AI settings (/app_config/ai_settings): admin writes, approved membe
   await assertFails(unauthDb.collection("app_config").doc("ai_settings").get());
 });
 
+test("Bal Gopal & bulletins under /families/{familyId}/bulletins allow any signed-in user to read/write while denying unauthenticated access", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastTime(5000);
 
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection("families").doc(globalId).collection("bulletins").get());
+  await assertFails(
+    unauthDb.collection("families").doc(globalId).collection("bulletins").doc("bg_unauth").set({
+      moduleType: "BAL_GOKUL",
+      title: "Anon Post",
+      status: "ACTIVE",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
+  // Signed-in user (even without members_access doc) can create & read BAL_GOKUL post
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").set({
+      moduleType: "BAL_GOKUL",
+      category: "ART",
+      title: "Drawing Winner",
+      gujaratiTitle: "ચિત્રકલા વિજેતા",
+      subtitle: "Aarav (Age 8)",
+      details: "First prize at school",
+      location: "Std 3 • Ranesari",
+      eventDate: "2026-12-17",
+      publicContact: "",
+      whatsappNumber: "",
+      amountOrSeats: "0",
+      upiId: "",
+      photoUri: "",
+      status: "ACTIVE",
+      verified: true,
+      consentGiven: true,
+      blessedBy: [],
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("bulletins").get());
 
+  // Another signed-in user can update (e.g. add blessing) without touching createdBy
+  await assertSucceeds(
+    bobDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").update({
+      blessedBy: ["Bob"],
+      updatedAt: pastTime(1000),
+    })
+  );
 
-
+  // Non-creator cannot delete someone else's Bal Gopal post; creator can delete own post
+  await assertFails(bobDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
+  await assertSucceeds(aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
+});

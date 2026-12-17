@@ -2777,6 +2777,12 @@ class BaglaDomainUnitTest {
             isPendingApproval = true
         )
         assertTrue(pendingGu.contains("એડમિન મંજૂરી"))
+
+        val withPath = com.example.firebase.friendlyFirestorePermissionMessage(
+            isGujarati = true,
+            debugPath = "families/bagla_parivar_global/bulletins/<auto-doc-id>"
+        )
+        assertTrue(withPath.contains("[Firestore Path: families/bagla_parivar_global/bulletins/<auto-doc-id>]"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1168,6 +1169,9 @@ private fun BaglaAppScaffold(
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
         if (!msg.isNullOrBlank()) {
+            if (msg.contains("Firestore Path:", ignoreCase = true)) {
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
             snackbarHostState.showSnackbar(msg)
             onClearStatusBanner()
         }

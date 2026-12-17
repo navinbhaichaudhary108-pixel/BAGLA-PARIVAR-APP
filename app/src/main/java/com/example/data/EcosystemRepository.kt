@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.example.domain.BusinessLocationHelper
 import com.example.domain.CloudPhotoEncoder
 import com.example.firebase.FirestoreRestFallbackClient
@@ -378,6 +379,11 @@ class EcosystemRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.e(
+                "BalGopalFirestore",
+                "Failing Firestore path: ${doc.path} | op=${if (isEdit) "UPDATE" else "CREATE"} | moduleType=${record.moduleType} | error=${formatFirestoreError(e)}",
+                e
+            )
             handleFirestoreError(e, if (isEdit) OperationType.UPDATE else OperationType.CREATE, doc.path)
             Result.failure(e)
         }
@@ -399,6 +405,11 @@ class EcosystemRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.e(
+                "BalGopalFirestore",
+                "Failing Firestore path: $path | op=DELETE | error=${formatFirestoreError(e)}",
+                e
+            )
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }

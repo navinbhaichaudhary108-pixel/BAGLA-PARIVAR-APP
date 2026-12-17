@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -98,20 +99,34 @@ class BaglaViewModel(
         _forceSyncResult.value = null
     }
 
-    private fun handleWriteFailure(err: Throwable, operationLabel: String) {
+    private fun handleWriteFailure(
+        err: Throwable,
+        operationLabel: String,
+        failingPath: String? = null
+    ) {
         val formatted = formatFirestoreError(err)
+        Log.e(
+            "BaglaFirestorePath",
+            "op=$operationLabel path=${failingPath ?: "unknown"} err=$formatted",
+            err
+        )
         val isPermissionDenied = isPermissionDeniedError(err) ||
             formatted.contains("PERMISSION_DENIED", ignoreCase = true)
         if (isPermissionDenied) {
             _statusBanner.value = friendlyFirestorePermissionMessage(
                 isGujarati = _language.value == AppLanguage.GUJARATI,
                 isDelete = operationLabel.startsWith("Delete", ignoreCase = true),
-                isPendingApproval = isPendingApproval.value
+                isPendingApproval = isPendingApproval.value,
+                debugPath = failingPath
             )
             return
         }
         syncService.reportWriteError(err, operationLabel)
-        _statusBanner.value = formatted
+        _statusBanner.value = if (!failingPath.isNullOrBlank()) {
+            "$formatted\n[Firestore Path: $failingPath]"
+        } else {
+            formatted
+        }
     }
 
     private val idRegistryEngine = BaglaIdRegistryEngine().apply {
@@ -1194,9 +1209,10 @@ class BaglaViewModel(
     fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
         if (rejectReadOnlyIfNeeded()) return
         val opLabel = if (record.moduleType == "BAL_GOKUL") "Save Bal Gopal" else "Save Bulletin"
+        val scope = currentScope()
+        val targetPath = "${scope.rootPath()}/bulletins/${record.id.ifBlank { "<auto-doc-id>" }}"
         viewModelScope.launch {
             try {
-                val scope = currentScope()
                 ecosystemRepository.saveCommunityRecord(scope, record)
                     .onSuccess {
                         syncService.clearWriteError()
@@ -1225,24 +1241,26 @@ class BaglaViewModel(
                         }
                         onSuccess()
                     }
-                    .onFailure { handleWriteFailure(it, opLabel) }
+                    .onFailure { handleWriteFailure(it, opLabel, failingPath = targetPath) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handleWriteFailure(e, opLabel)
+                handleWriteFailure(e, opLabel, failingPath = targetPath)
             }
         }
     }
 
     fun deleteCommunityRecord(recordId: String) {
         if (rejectReadOnlyIfNeeded()) return
+        val scope = currentScope()
+        val targetPath = "${scope.rootPath()}/bulletins/$recordId"
         viewModelScope.launch {
-            ecosystemRepository.deleteCommunityRecord(currentScope(), recordId)
+            ecosystemRepository.deleteCommunityRecord(scope, recordId)
                 .onSuccess {
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
                 }
-                .onFailure { handleWriteFailure(it, "Delete Bulletin") }
+                .onFailure { handleWriteFailure(it, "Delete Bulletin", failingPath = targetPath) }
         }
     }
 

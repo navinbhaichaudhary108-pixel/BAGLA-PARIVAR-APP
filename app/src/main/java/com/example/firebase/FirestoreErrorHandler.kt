@@ -84,22 +84,30 @@ fun isPermissionDeniedError(exception: Throwable): Boolean {
 fun friendlyFirestorePermissionMessage(
     isGujarati: Boolean,
     isDelete: Boolean = false,
-    isPendingApproval: Boolean = false
-): String = when {
-    isDelete -> if (isGujarati) {
-        "ડિલીટ કરવાની પરવાનગી નથી — ફક્ત એડમિન અથવા આ રેકોર્ડ બનાવનાર જ ડિલીટ કરી શકે છે."
-    } else {
-        "Delete restricted — only a verified Admin or the original creator can delete this record."
+    isPendingApproval: Boolean = false,
+    debugPath: String? = null
+): String {
+    val base = when {
+        isDelete -> if (isGujarati) {
+            "ડિલીટ કરવાની પરવાનગી નથી — ફક્ત એડમિન અથવા આ રેકોર્ડ બનાવનાર જ ડિલીટ કરી શકે છે."
+        } else {
+            "Delete restricted — only a verified Admin or the original creator can delete this record."
+        }
+        isPendingApproval -> if (isGujarati) {
+            "તમારું એકાઉન્ટ હજુ એડમિન મંજૂરીની રાહ જોઈ રહ્યું છે. મંજૂરી બાદ આ સુવિધા ખુલશે."
+        } else {
+            "Your account is awaiting Admin approval before accessing this feature."
+        }
+        else -> if (isGujarati) {
+            "માફ કરશો, આ માહિતી સેવ કરવાની પરવાનગી નથી. કૃપા કરીને ખાતરી કરો કે તમારું એકાઉન્ટ મંજૂર છે અથવા એડમિનનો સંપર્ક કરો."
+        } else {
+            "Sorry, permission is missing to save this record. Please ensure your account is approved or contact an admin."
+        }
     }
-    isPendingApproval -> if (isGujarati) {
-        "તમારું એકાઉન્ટ હજુ એડમિન મંજૂરીની રાહ જોઈ રહ્યું છે. મંજૂરી બાદ આ સુવિધા ખુલશે."
+    return if (!debugPath.isNullOrBlank()) {
+        "$base\n[Firestore Path: $debugPath]"
     } else {
-        "Your account is awaiting Admin approval before accessing this feature."
-    }
-    else -> if (isGujarati) {
-        "માફ કરશો, આ માહિતી સેવ કરવાની પરવાનગી નથી. કૃપા કરીને ખાતરી કરો કે તમારું એકાઉન્ટ મંજૂર છે અથવા એડમિનનો સંપર્ક કરો."
-    } else {
-        "Sorry, permission is missing to save this record. Please ensure your account is approved or contact an admin."
+        base
     }
 }
 

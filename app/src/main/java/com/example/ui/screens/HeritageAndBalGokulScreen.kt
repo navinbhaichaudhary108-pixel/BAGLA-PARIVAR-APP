@@ -617,11 +617,20 @@ fun HeritageAndBalGokulScreen(
                                             ).show()
                                         }
                                     } catch (e: Exception) {
+                                        val debugPath = "families/${com.example.data.GLOBAL_FAMILY_ID}/bulletins/${result.updatedRecord.id.ifBlank { "<auto-doc-id>" }}"
+                                        android.util.Log.e("BalGopalFirestore", "Save blessing failed at $debugPath", e)
                                         val isPerm = com.example.firebase.isPermissionDeniedError(e)
                                         val errText = if (isPerm) {
-                                            com.example.firebase.friendlyFirestorePermissionMessage(isGujarati = isGu)
+                                            com.example.firebase.friendlyFirestorePermissionMessage(
+                                                isGujarati = isGu,
+                                                debugPath = debugPath
+                                            )
                                         } else {
-                                            if (isGu) "માફ કરશો, આશીર્વાદ સેવ કરવામાં મુશ્કેલી આવી." else "Could not save blessing."
+                                            if (isGu) {
+                                                "માફ કરશો, આશીર્વાદ સેવ કરવામાં મુશ્કેલી આવી.\n[Firestore Path: $debugPath]"
+                                            } else {
+                                                "Could not save blessing.\n[Firestore Path: $debugPath]"
+                                            }
                                         }
                                         Toast.makeText(context, errText, Toast.LENGTH_LONG).show()
                                     }
@@ -832,13 +841,18 @@ fun HeritageAndBalGokulScreen(
                 try {
                     onSaveRecord(saved) {}
                 } catch (e: Exception) {
+                    val debugPath = "families/${com.example.data.GLOBAL_FAMILY_ID}/bulletins/${saved.id.ifBlank { "<auto-doc-id>" }}"
+                    android.util.Log.e("BalGopalFirestore", "Save Bal Gopal post failed at $debugPath", e)
                     val errText = if (com.example.firebase.isPermissionDeniedError(e)) {
-                        com.example.firebase.friendlyFirestorePermissionMessage(isGujarati = isGu)
+                        com.example.firebase.friendlyFirestorePermissionMessage(
+                            isGujarati = isGu,
+                            debugPath = debugPath
+                        )
                     } else {
                         if (isGu) {
-                            "માફ કરશો, પ્રતિભા સેવ કરવામાં મુશ્કેલી આવી — કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો."
+                            "માફ કરશો, પ્રતિભા સેવ કરવામાં મુશ્કેલી આવી — કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો.\n[Firestore Path: $debugPath]"
                         } else {
-                            "Could not save talent post — please try again."
+                            "Could not save talent post — please try again.\n[Firestore Path: $debugPath]"
                         }
                     }
                     Toast.makeText(context, errText, Toast.LENGTH_LONG).show()
