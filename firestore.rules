@@ -453,6 +453,15 @@ service cloud.firestore {
              hasValidTimestamps(data);
     }
 
+    function isValidAiSettings(data) {
+      return data.keys().hasAll(['geminiApiKey', 'updatedAt']) &&
+             data.keys().hasOnly(['geminiApiKey', 'preferredModel', 'updatedBy', 'updatedAt']) &&
+             data.geminiApiKey is string && data.geminiApiKey.size() >= 10 && data.geminiApiKey.size() <= 256 &&
+             (!('preferredModel' in data) || (data.preferredModel is string && data.preferredModel.size() <= 100)) &&
+             (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // --- 1. EXACT INVITE CODE LOOKUP (ZERO ENUMERATION) ---
     match /family_join_codes/{joinCode} {
       allow get: if isSignedIn() && isValidId(joinCode);
@@ -916,6 +925,14 @@ service cloud.firestore {
                        incoming().role in ['SUPER_ADMIN', 'ADMIN', 'BRANCH_ADMIN', 'RELEASE_MANAGER'] &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['role']);
       allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+
+    match /app_config/ai_settings {
+      allow get: if isSignedIn() && (isApprovedFamilyMember('bagla_parivar_global') || isAdmin());
+      allow list: if false;
+      allow create, update: if isSignedIn() && (isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                               isValidAiSettings(incoming());
+      allow delete: if isAdmin();
     }
 
     // --- 5. LEGACY TOP-LEVEL ID COLLECTIONS (LOCKED; ACTIVE SPARK TRANSACTIONS LIVE UNDER /families/{familyId}/...) ---

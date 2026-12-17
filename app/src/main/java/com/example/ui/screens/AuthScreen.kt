@@ -141,7 +141,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                        painter = painterResource(id = R.drawable.img_app_launcher_logo),
                         contentDescription = "બગલા પરિવાર લોગો",
                         modifier = Modifier
                             .size(92.dp)

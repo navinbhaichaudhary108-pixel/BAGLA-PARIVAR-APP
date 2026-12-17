@@ -85,7 +85,8 @@ class GlobalBaglaSyncService(
     val familySpaceRepository: FamilySpaceRepository,
     val currentUserId: String,
     private val localFamilyStore: LocalFamilyStore?,
-    private val localEcosystemStore: LocalEcosystemStore?
+    private val localEcosystemStore: LocalEcosystemStore?,
+    private val appContext: Context? = null
 ) {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -640,6 +641,55 @@ class GlobalBaglaSyncService(
                 _connectionTimedOut.value = true
             }
         }
+
+        // Real-time cloud sync for shared Admin AI settings (app_config/ai_settings)
+        if (appContext != null && localEcosystemStore != null) {
+            serviceScope.launch {
+                val savedModel = localEcosystemStore.loadGeminiModel()
+                if (savedModel.isNotBlank()) {
+                    com.example.ai.GeminiDirectClient.setVerifiedActiveModel(savedModel)
+                }
+                isCurrentUserApproved.collect { approved ->
+                    if (approved) {
+                        AiSettingsRepository.syncFromCloudIntoLocal(appContext, localEcosystemStore)
+                    }
+                }
+            }
+            serviceScope.launch {
+                var reg: com.google.firebase.firestore.ListenerRegistration? = null
+                try {
+                    isCurrentUserApproved.collect { approved ->
+                        reg?.remove()
+                        reg = null
+                        if (approved) {
+                            reg = db.collection("app_config")
+                                .document("ai_settings")
+                                .addSnapshotListener { snap, err ->
+                                    if (err != null || snap == null || !snap.exists()) return@addSnapshotListener
+                                    val cloudKey = snap.getString("geminiApiKey").orEmpty().trim()
+                                    val cloudModel = snap.getString("preferredModel").orEmpty().trim()
+                                    if (com.example.ai.GeminiApiKeyResolver.isUsableKey(cloudKey)) {
+                                        val localKey = localEcosystemStore.loadGeminiApiKey().trim()
+                                        val lastSig = localEcosystemStore.loadLastSyncedCloudApiKey()
+                                        if (localKey.isEmpty() || localKey == cloudKey ||
+                                            (lastSig.isNotEmpty() && lastSig == localKey.hashCode().toString())
+                                        ) {
+                                            if (localKey != cloudKey) localEcosystemStore.saveGeminiApiKey(cloudKey)
+                                            localEcosystemStore.saveLastSyncedCloudApiKey(cloudKey)
+                                        }
+                                    }
+                                    if (cloudModel.isNotEmpty() && localEcosystemStore.loadGeminiModel().isBlank()) {
+                                        localEcosystemStore.saveGeminiModel(cloudModel)
+                                        com.example.ai.GeminiDirectClient.setVerifiedActiveModel(cloudModel)
+                                    }
+                                }
+                        }
+                    }
+                } finally {
+                    reg?.remove()
+                }
+            }
+        }
     }
 
     fun close() {
@@ -715,7 +765,8 @@ class GlobalBaglaSyncService(
                 familySpaceRepository = spaceRepo,
                 currentUserId = userId,
                 localFamilyStore = LocalFamilyStore(appCtx),
-                localEcosystemStore = LocalEcosystemStore(appCtx)
+                localEcosystemStore = LocalEcosystemStore(appCtx),
+                appContext = appCtx
             )
         }
     }

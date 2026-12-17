@@ -50,7 +50,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
@@ -63,6 +65,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -108,6 +112,7 @@ import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.data.LocalEcosystemStore
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.NavinAiAssistMode
 import com.example.domain.NavinAiMediaHelpers
@@ -115,6 +120,7 @@ import com.example.domain.NavinAiPdfExporter
 import com.example.domain.NavinVoiceConversationBridge
 import com.example.domain.PendingAiAttachment
 import com.example.domain.SarthiTextSanitizer
+import com.example.ui.components.AiApiKeySetupDialog
 import com.example.ui.components.NavinAiAttachmentSheet
 import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.NavinAiBotanicalWatermarkCanvas
@@ -198,10 +204,16 @@ fun SarthiAiScreen(
     var isInputFocused by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var navinOverflowExpanded by remember { mutableStateOf(false) }
     var pendingAttachment by remember { mutableStateOf<PendingAiAttachment?>(null) }
     var activeMode by remember { mutableStateOf(NavinAiAssistMode.AUTO) }
     var preparingAttachment by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(Unit) {
+        aiViewModel.syncCloudAiSettings(context)
+    }
 
     // Hands-Free Two-Way Live Voice Conversation state
     var liveVoiceActive by remember { mutableStateOf(false) }
@@ -772,6 +784,42 @@ fun SarthiAiScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Box {
+                        IconButton(
+                            onClick = { navinOverflowExpanded = true },
+                            modifier = Modifier.testTag("navin_ai_overflow_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = if (isGu) "વધુ વિકલ્પો" else "More options",
+                                tint = headingInk
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = navinOverflowExpanded,
+                            onDismissRequest = { navinOverflowExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isGu) "🔑 AI API Key સેટિંગ" else "🔑 AI API Key Settings"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Key,
+                                        contentDescription = null,
+                                        tint = RoyalSageGreen
+                                    )
+                                },
+                                onClick = {
+                                    navinOverflowExpanded = false
+                                    showApiKeyDialog = true
+                                },
+                                modifier = Modifier.testTag("navin_ai_api_key_menu_item")
+                            )
+                        }
+                    }
                 }
 
                 // Full-Width 3-Equal-Column Header Action Bar: 🎙️ લાઈવ વૉઇસ | + નવી ચેટ | ચેટ હિસ્ટ્રી
@@ -1211,15 +1259,15 @@ fun SarthiAiScreen(
                                     ) {
                                         if (uiState.needsApiKeySetup) {
                                             Button(
-                                                onClick = onOpenSettings,
+                                                onClick = { showApiKeyDialog = true },
                                                 colors = ButtonDefaults.buttonColors(
-                                                    containerColor = NavinAiEmerald,
+                                                    containerColor = RoyalSageGreen,
                                                     contentColor = Color.White
                                                 ),
                                                 modifier = Modifier.testTag("sarthi_ai_open_settings_button")
                                             ) {
                                                 Text(
-                                                    if (isGu) "સેટિંગ્સમાં API Key ઉમેરો" else "Open Settings",
+                                                    if (isGu) "🔑 API Key ઉમેરો" else "🔑 Add API Key",
                                                     color = Color.White
                                                 )
                                             }
@@ -1528,6 +1576,28 @@ fun SarthiAiScreen(
                 aiViewModel.deleteSession(sessionId)
             },
             onDismiss = { showHistoryDialog = false }
+        )
+    }
+
+    if (showApiKeyDialog) {
+        val storeForDialog = aiViewModel.resolveEcoStore() ?: remember(context) { LocalEcosystemStore(context) }
+        AiApiKeySetupDialog(
+            store = storeForDialog,
+            language = language,
+            onSavedAndVerified = {
+                showApiKeyDialog = false
+                if (uiState.errorMessage != null && uiState.lastUserPrompt != null && !uiState.busy) {
+                    aiViewModel.retryLastMessage(
+                        members = members,
+                        events = events,
+                        language = language,
+                        familyProfiles = familyProfiles,
+                        businesses = businesses,
+                        communityRecords = communityRecords
+                    )
+                }
+            },
+            onDismiss = { showApiKeyDialog = false }
         )
     }
 }

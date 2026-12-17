@@ -430,6 +430,18 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["type", "allocatedId", "createdAt"]
+    },
+    "AiSettings": {
+      "title": "AiSettings",
+      "description": "Admin-managed global Gemini API configuration shared across approved Bagla Parivar devices.",
+      "type": "object",
+      "properties": {
+        "geminiApiKey": { "type": "string" },
+        "preferredModel": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["geminiApiKey", "updatedAt"]
     }
   },
   "firestore": {
@@ -560,6 +572,10 @@
     "/id_generation_history/{entryId}": {
       "schema": { "$ref": "#/entities/IdGenerationHistory" },
       "description": "Append-only backend audit log of generated Family and Member IDs."
+    },
+    "/app_config/ai_settings": {
+      "schema": { "$ref": "#/entities/AiSettings" },
+      "description": "Shared Gemini AI API key and verified model setting managed by Admins."
     }
   }
 }

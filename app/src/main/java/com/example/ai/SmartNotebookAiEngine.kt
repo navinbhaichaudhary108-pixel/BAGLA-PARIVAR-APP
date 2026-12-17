@@ -35,7 +35,7 @@ data class ExtractedWebContent(
  * - All 9 Studio Generators using `callGeminiStudio` + regex JSON extraction
  */
 class SmartNotebookAiEngine(
-    private val ecosystemStore: LocalEcosystemStore,
+    val ecosystemStore: LocalEcosystemStore,
     private val geminiClient: GeminiDirectClient = GeminiDirectClient.shared
 ) {
     private val webHttpClient: OkHttpClient by lazy {
@@ -45,6 +45,8 @@ class SmartNotebookAiEngine(
             .followRedirects(true)
             .build()
     }
+
+    fun hasConfiguredApiKey(): Boolean = GeminiApiKeyResolver.resolveKey(ecosystemStore).isNotBlank()
 
     private fun requireApiKey(): String {
         val key = GeminiApiKeyResolver.resolveKey(ecosystemStore)
@@ -88,7 +90,8 @@ class SmartNotebookAiEngine(
             prompt = prompt,
             attachments = listOf(attachment),
             expectsJson = true,
-            timeoutPerAttemptMs = 45_000L
+            timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore
         )
         return runCatching {
             val o = JSONObject(SmartNotebookHelper.extractJsonSafely(raw))
@@ -173,7 +176,8 @@ class SmartNotebookAiEngine(
             systemInstruction = "You are a concise study assistant.",
             prompt = prompt,
             expectsJson = false,
-            timeoutPerAttemptMs = 45_000L
+            timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore
         )
     }
 
@@ -207,7 +211,8 @@ class SmartNotebookAiEngine(
             systemInstruction = "Return strictly valid raw JSON only.",
             prompt = prompt,
             expectsJson = true,
-            timeoutPerAttemptMs = 45_000L
+            timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore
         )
         return runCatching {
             val o = JSONObject(SmartNotebookHelper.extractJsonSafely(raw))
@@ -262,6 +267,7 @@ class SmartNotebookAiEngine(
             userPrompt = question,
             enableGoogleSearch = false,
             timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore,
             onChunk = onChunk
         ).text
     }
@@ -418,7 +424,8 @@ class SmartNotebookAiEngine(
             systemInstruction = "You are Bagla Smart Notebook Studio AI. Follow the JSON shape in the prompt strictly and do not add extra commentary.",
             prompt = prompt,
             expectsJson = true,
-            timeoutPerAttemptMs = 55_000L
+            timeoutPerAttemptMs = 55_000L,
+            store = ecosystemStore
         )
         val cleanJson = SmartNotebookHelper.normalizeStudioJson(
             toolType = toolType,

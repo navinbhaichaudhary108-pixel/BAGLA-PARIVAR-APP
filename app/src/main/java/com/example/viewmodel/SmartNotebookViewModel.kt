@@ -39,7 +39,10 @@ data class SmartNotebookUiState(
     val streamingReply: String = "",
     val errorMessage: String? = null,
     val statusNotice: String? = null,
-    val activeStudioOutput: StudioOutput? = null
+    val activeStudioOutput: StudioOutput? = null,
+    val needsApiKeySetup: Boolean = false,
+    val pendingStudioRetryNotebookId: String? = null,
+    val pendingStudioRetryTool: StudioToolType? = null
 ) {
     val activeNotebook: SmartNotebook?
         get() = activeNotebookId?.let { id -> notebooks.firstOrNull { it.id == id } }
@@ -52,6 +55,43 @@ class SmartNotebookViewModel(
 
     private val _uiState = MutableStateFlow(SmartNotebookUiState(notebooks = notebookStore.loadNotebooks()))
     val uiState: StateFlow<SmartNotebookUiState> = _uiState.asStateFlow()
+
+    val ecosystemStore: LocalEcosystemStore
+        get() = aiEngine.ecosystemStore
+
+    fun syncCloudAiSettings(context: Context) {
+        viewModelScope.launch {
+            com.example.sync.AiSettingsRepository.syncFromCloudIntoLocal(context, aiEngine.ecosystemStore)
+        }
+    }
+
+    fun openApiKeyPrompt(
+        pendingNotebookId: String? = null,
+        pendingTool: StudioToolType? = null
+    ) {
+        _uiState.update {
+            it.copy(
+                needsApiKeySetup = true,
+                pendingStudioRetryNotebookId = pendingNotebookId,
+                pendingStudioRetryTool = pendingTool
+            )
+        }
+    }
+
+    fun dismissApiKeyPrompt(retryPendingIfKeyAvailable: Boolean, language: AppLanguage) {
+        val nbId = _uiState.value.pendingStudioRetryNotebookId
+        val tool = _uiState.value.pendingStudioRetryTool
+        _uiState.update {
+            it.copy(
+                needsApiKeySetup = false,
+                pendingStudioRetryNotebookId = null,
+                pendingStudioRetryTool = null
+            )
+        }
+        if (retryPendingIfKeyAvailable && nbId != null && tool != null && aiEngine.hasConfiguredApiKey()) {
+            generateStudioTool(notebookId = nbId, toolType = tool, language = language, openViewerImmediately = true)
+        }
+    }
 
     fun clearNotices() {
         _uiState.update { it.copy(errorMessage = null, statusNotice = null) }
@@ -203,7 +243,14 @@ class SmartNotebookViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(NB_TAG, "Failed to ingest PDF/Photo source", e)
-                _uiState.update { it.copy(busy = false, busyLabel = "", errorMessage = formatAiError(e, isGu)) }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
             }
         }
     }
@@ -267,7 +314,14 @@ class SmartNotebookViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(NB_TAG, "Source summary failed", e)
-                _uiState.update { it.copy(busy = false, busyLabel = "", errorMessage = formatAiError(e, isGu)) }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
             }
         }
     }
@@ -298,7 +352,14 @@ class SmartNotebookViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(NB_TAG, "Overview refresh failed", e)
-                _uiState.update { it.copy(busy = false, busyLabel = "", errorMessage = formatAiError(e, isGu)) }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
             }
         }
     }
@@ -367,7 +428,8 @@ class SmartNotebookViewModel(
                         busy = false,
                         busyLabel = "",
                         streamingReply = "",
-                        errorMessage = formatAiError(e, isGu)
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
                     )
                 }
             }
@@ -388,6 +450,18 @@ class SmartNotebookViewModel(
                 it.copy(
                     errorMessage = if (isGu) "પહેલાં 'Sources' ટૅબમાં ઓછામાં ઓછો એક સ્ત્રોત ઉમેરો અને પસંદ કરો."
                     else "Please add and select at least one source first."
+                )
+            }
+            return
+        }
+
+        if (!aiEngine.hasConfiguredApiKey()) {
+            _uiState.update {
+                it.copy(
+                    needsApiKeySetup = true,
+                    pendingStudioRetryNotebookId = notebookId,
+                    pendingStudioRetryTool = toolType,
+                    errorMessage = formatAiError(GeminiMissingKeyException(), isGu)
                 )
             }
             return
@@ -434,11 +508,15 @@ class SmartNotebookViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(NB_TAG, "Studio generation failed for $toolType", e)
+                val keyFailure = isKeyRelatedFailure(e)
                 _uiState.update {
                     it.copy(
                         busy = false,
                         busyLabel = "",
-                        errorMessage = formatAiError(e, isGu)
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = keyFailure,
+                        pendingStudioRetryNotebookId = if (keyFailure) notebookId else null,
+                        pendingStudioRetryTool = if (keyFailure) toolType else null
                     )
                 }
             }
@@ -484,18 +562,38 @@ class SmartNotebookViewModel(
         _uiState.update { it.copy(notebooks = updated, activeNotebookId = openId) }
     }
 
+    private fun isKeyRelatedFailure(e: Exception): Boolean {
+        if (e is GeminiMissingKeyException) return true
+        if (e is GeminiApiException) {
+            if (e.httpCode == 401 || e.httpCode == 403) return true
+            val msg = e.message.lowercase()
+            return e.httpCode == 400 && ("api key" in msg || "api_key" in msg)
+        }
+        return false
+    }
+
     private fun formatAiError(e: Exception, isGu: Boolean): String = when {
         e is GeminiMissingKeyException -> if (isGu) {
-            "API Key ખૂટે છે (${e.message}) — 'સેટિંગ્સ & APK' માં Gemini API Key ઉમેરો."
+            "API Key સેટ નથી — ઉપર ⋮ મેનુમાંથી Key ઉમેરો"
         } else {
-            "API Key missing (${e.message}) — add Gemini API Key in Settings & APK."
+            "API Key not set — add Key from ⋮ menu above"
+        }
+        e is GeminiApiException && (e.httpCode == 401 || e.httpCode == 403) -> {
+            if (isGu) "API Key ખોટી છે (${e.httpCode}): ${e.message}"
+            else "Invalid API Key (${e.httpCode}): ${e.message}"
+        }
+        e is GeminiApiException && e.httpCode == 429 -> {
+            if (isGu) "Quota પૂરો થયો છે (429): ${e.message}"
+            else "Quota exceeded (429): ${e.message}"
         }
         e is GeminiApiException -> {
             val statusPart = e.status?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
             "HTTP ${e.httpCode}$statusPart: ${e.message}"
         }
         else -> {
-            val raw = e.message?.takeIf { it.isNotBlank() } ?: e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            val raw = e.message?.takeIf { it.isNotBlank() }
+                ?: e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: e.javaClass.simpleName
             "${e.javaClass.simpleName}: $raw"
         }
     }

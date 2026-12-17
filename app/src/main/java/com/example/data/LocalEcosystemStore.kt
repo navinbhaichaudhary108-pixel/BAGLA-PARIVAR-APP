@@ -73,6 +73,26 @@ class LocalEcosystemStore(context: Context) {
     fun saveGeminiApiKey(apiKey: String) = secureApiKeyStore.saveGeminiApiKey(apiKey)
     fun clearGeminiApiKey() = secureApiKeyStore.clearGeminiApiKey()
 
+    fun loadGeminiModel(): String = prefs.getString(KEY_GEMINI_MODEL, "").orEmpty().trim()
+    fun saveGeminiModel(modelName: String) {
+        val cleaned = modelName.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_GEMINI_MODEL).apply()
+        } else {
+            prefs.edit().putString(KEY_GEMINI_MODEL, cleaned).apply()
+        }
+    }
+
+    fun loadLastSyncedCloudApiKey(): String = prefs.getString(KEY_LAST_CLOUD_GEMINI_KEY_HASH, "").orEmpty()
+    fun saveLastSyncedCloudApiKey(apiKey: String) {
+        val cleaned = apiKey.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_LAST_CLOUD_GEMINI_KEY_HASH).apply()
+        } else {
+            prefs.edit().putString(KEY_LAST_CLOUD_GEMINI_KEY_HASH, cleaned.hashCode().toString()).apply()
+        }
+    }
+
     // --- GITHUB REPOSITORY SLUG (FOR DIRECT GITHUB RELEASES APK DOWNLOAD) ---
     fun loadGitHubRepo(): String {
         val raw = prefs.getString(KEY_GITHUB_REPO, "").orEmpty().trim()
@@ -421,6 +441,8 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_SMART_NOTES = "eco_smart_notes_json"
         private const val KEY_GITHUB_REPO = "github_apk_repo_slug"
+        private const val KEY_GEMINI_MODEL = "bagla_gemini_model"
+        private const val KEY_LAST_CLOUD_GEMINI_KEY_HASH = "bagla_gemini_cloud_key_sig"
         private const val KEY_LAST_SEEN_NOTICE_PREFIX = "bulletin_last_seen_ms_"
         private const val KEY_DISMISSED_PINNED_PREFIX = "bulletin_dismissed_pinned_"
         private val LEGACY_PLACEHOLDER_GITHUB_REPOS = setOf(

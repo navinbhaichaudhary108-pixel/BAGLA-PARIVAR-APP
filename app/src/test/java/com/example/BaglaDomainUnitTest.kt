@@ -2666,6 +2666,7 @@ class BaglaDomainUnitTest {
         assertTrue(combinedDiagnostic.contains("gemini-2.0-flash(HTTP 404)"))
 
         // 3. 401 unauthorized fails fast without unnecessary fallback retries
+        com.example.ai.GeminiDirectClient.setVerifiedActiveModel("")
         val authAttempts = mutableListOf<String>()
         var authThrown = false
         try {
@@ -2682,6 +2683,7 @@ class BaglaDomainUnitTest {
         assertEquals(listOf("gemini-3-flash-preview"), authAttempts)
 
         // 4. When all hardcoded models return 404, callGeminiWithFallback auto-discovers verified flash model
+        com.example.ai.GeminiDirectClient.setVerifiedActiveModel("")
         val discoveryAttempts = mutableListOf<String>()
         val discoveredResult = kotlinx.coroutines.runBlocking {
             client.callGeminiWithFallback(
@@ -2697,15 +2699,62 @@ class BaglaDomainUnitTest {
                 "auto-discovered-ok"
             }
         }
+        com.example.ai.GeminiDirectClient.setVerifiedActiveModel("")
         assertEquals("auto-discovered-ok", discoveredResult)
         assertEquals(
             listOf("gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-002"),
             discoveryAttempts
         )
     }
+
+    @Test
+    fun geminiDirectClient_verifiedModelFirstAuthClassificationAndRegexJsonWork() {
+        // Reset any previous verified model after test
+        val client = com.example.ai.GeminiDirectClient()
+        try {
+            com.example.ai.GeminiDirectClient.setVerifiedActiveModel("gemini-2.5-flash")
+            val attempted = mutableListOf<String>()
+            val out = kotlinx.coroutines.runBlocking {
+                client.callGeminiWithFallback { model ->
+                    attempted.add(model)
+                    "verified-first-$model"
+                }
+            }
+            assertEquals("verified-first-gemini-2.5-flash", out)
+            assertEquals(listOf("gemini-2.5-flash"), attempted)
+        } finally {
+            com.example.ai.GeminiDirectClient.setVerifiedActiveModel("")
+        }
+
+        // Auth vs deprecation vs quota classification
+        assertTrue(
+            com.example.ai.GeminiDirectClient.isAuthFailure(
+                com.example.ai.GeminiApiException(403, "PERMISSION_DENIED", "API key not valid. Please pass a valid API key.")
+            )
+        )
+        assertFalse(
+            com.example.ai.GeminiDirectClient.isAuthFailure(
+                com.example.ai.GeminiApiException(429, "RESOURCE_EXHAUSTED", "Quota exceeded")
+            )
+        )
+        assertTrue(
+            com.example.ai.GeminiDirectClient.isModelUnsupportedOrDeprecated(
+                com.example.ai.GeminiApiException(404, "NOT_FOUND", "This model models/gemini-2.5-flash-lite is no longer available to new users")
+            )
+        )
+
+        // Safe regex JSON extraction handles prose + fences + arrays
+        assertEquals(
+            """{"slides":[{"title":"ગીર"}]}""",
+            com.example.ai.GeminiDirectClient.extractJsonWithRegex(
+                "Here is the slide deck:\n```json\n{\"slides\":[{\"title\":\"ગીર\"}]}\n```\nEnjoy!"
+            )
+        )
+        assertEquals(
+            """[{"q":"પ્રશ્ન ૧","a":"જવાબ ૧"}]""",
+            com.example.ai.GeminiDirectClient.extractJsonWithRegex(
+                "Output:\n[{\"q\":\"પ્રશ્ન ૧\",\"a\":\"જવાબ ૧\"}]"
+            )
+        )
+    }
 }
-
-
-
-
-

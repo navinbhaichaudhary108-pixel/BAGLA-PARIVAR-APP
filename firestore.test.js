@@ -2112,6 +2112,84 @@ test("AI Agent Smart Notes (/users/{uid}/notes): strict owner-only CRUD, allowli
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("notes").doc("note_1").delete());
 });
 
+test("Global AI settings (/app_config/ai_settings): admin writes, approved members read, unapproved/non-admin/ghost fields fail", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastTime(2000);
+
+  // Seed Alice as APPROVED global family member; Bob remains unapproved
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore()
+      .collection("families").doc("bagla_parivar_global")
+      .collection("members_access").doc(ALICE_UID)
+      .set({
+        uid: ALICE_UID,
+        displayName: "Alice Approved",
+        role: "FAMILY_MEMBER",
+        status: "APPROVED",
+        joinedAt: pastTime(20000),
+        updatedAt: pastTime(20000),
+      });
+  });
+
+  // Unauthenticated & non-admin cannot write
+  await assertFails(
+    unauthDb.collection("app_config").doc("ai_settings").set({
+      geminiApiKey: "AIzaSyFakeKey1234567890",
+      preferredModel: "gemini-2.5-flash",
+      updatedBy: "anon",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("app_config").doc("ai_settings").set({
+      geminiApiKey: "AIzaSyFakeKey1234567890",
+      preferredModel: "gemini-2.5-flash",
+      updatedBy: ALICE_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Admin write with ghost field or short key fails
+  await assertFails(
+    adminDb.collection("app_config").doc("ai_settings").set({
+      geminiApiKey: "short",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("app_config").doc("ai_settings").set({
+      geminiApiKey: "AIzaSyAdminKey1234567890",
+      ghostField: true,
+      updatedAt: now,
+    })
+  );
+
+  // Admin valid write succeeds
+  await assertSucceeds(
+    adminDb.collection("app_config").doc("ai_settings").set({
+      geminiApiKey: "AIzaSyAdminKey1234567890",
+      preferredModel: "gemini-2.5-flash",
+      updatedBy: ADMIN_UID,
+      updatedAt: now,
+    })
+  );
+
+  // Approved member can read exact document (get), cannot list collection
+  await assertSucceeds(aliceDb.collection("app_config").doc("ai_settings").get());
+  await assertFails(aliceDb.collection("app_config").get());
+
+  // Unapproved & unauthenticated users cannot read
+  await assertFails(bobDb.collection("app_config").doc("ai_settings").get());
+  await assertFails(unauthDb.collection("app_config").doc("ai_settings").get());
+});
+
+
 
 
 

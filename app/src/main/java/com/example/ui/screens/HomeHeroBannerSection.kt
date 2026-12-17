@@ -151,9 +151,9 @@ internal fun HomeHeroBannerCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(13.dp),
                     color = Color.White,
-                    border = BorderStroke(1.8.dp, Color(0xFFD4AF37)),
+                    border = BorderStroke(1.5.dp, Color(0xFFD4AF37)),
                     shadowElevation = 4.dp,
                     modifier = Modifier
                         .size(46.dp)
@@ -163,14 +163,14 @@ internal fun HomeHeroBannerCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(2.dp)
-                            .clip(CircleShape),
+                            .clip(RoundedCornerShape(11.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                            painter = painterResource(id = R.drawable.img_app_launcher_logo),
                             contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
                             modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            contentScale = ContentScale.Fit
                         )
                     }
                 }

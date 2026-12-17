@@ -151,7 +151,8 @@ class GeminiDirectClient(
         enableGoogleSearch: Boolean = false,
         onChunk: (String) -> Unit
     ): GeminiStreamResult = withContext(Dispatchers.IO) {
-        val url = "$BASE_URL/models/$modelName:streamGenerateContent?alt=sse"
+        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+        val url = "$BASE_URL/models/$modelName:streamGenerateContent?alt=sse&key=$encodedKey"
         val bodyJson = buildChatRequestBody(
             systemInstruction = systemInstruction,
             history = history,
@@ -161,7 +162,6 @@ class GeminiDirectClient(
         )
         val request = Request.Builder()
             .url(url)
-            .addHeader("x-goog-api-key", apiKey)
             .addHeader("Accept", "text/event-stream")
             .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
@@ -262,7 +262,8 @@ class GeminiDirectClient(
         prompt: String,
         attachments: List<GeminiInlineAttachment> = emptyList()
     ): String = withContext(Dispatchers.IO) {
-        val url = "$BASE_URL/models/$modelName:generateContent"
+        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+        val url = "$BASE_URL/models/$modelName:generateContent?key=$encodedKey"
         val bodyJson = buildRequestBody(
             systemInstruction = systemInstruction,
             history = emptyList(),
@@ -271,7 +272,6 @@ class GeminiDirectClient(
         )
         val request = Request.Builder()
             .url(url)
-            .addHeader("x-goog-api-key", apiKey)
             .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -403,6 +403,7 @@ class GeminiDirectClient(
     suspend fun <T> callGeminiWithFallback(
         apiKey: String = "",
         timeoutPerAttemptMs: Long = 45_000L,
+        store: LocalEcosystemStore? = null,
         onAttemptStart: () -> Unit = {},
         modelDiscoveryOverride: (suspend (key: String, alreadyTried: Set<String>) -> List<String>)? = null,
         block: suspend (modelName: String) -> T
@@ -414,7 +415,9 @@ class GeminiDirectClient(
         var lastStatus: String? = "UNAVAILABLE"
         var sawModelUnavailable = false
 
+        val storedModel = store?.loadGeminiModel().orEmpty().trim()
         val initialChain = buildList {
+            storedModel.takeIf { it.isNotBlank() }?.let { add(it) }
             verifiedDiscoveredModel?.takeIf { it.isNotBlank() }?.let { add(it) }
             addAll(TEXT_MODEL_FALLBACK_CHAIN)
         }.distinct()
@@ -463,6 +466,12 @@ class GeminiDirectClient(
         for (modelName in initialChain) {
             val res = tryModel(modelName)
             if (res.isSuccess) {
+                if (modelDiscoveryOverride == null) {
+                    verifiedDiscoveredModel = modelName
+                    if (store != null && storedModel != modelName) {
+                        store.saveGeminiModel(modelName)
+                    }
+                }
                 return res.getOrThrow()
             }
         }
@@ -483,12 +492,13 @@ class GeminiDirectClient(
                 emptyList()
             }
 
-            for (discoveredModel in discoveredModels.take(2)) {
+            for (discoveredModel in discoveredModels.take(3)) {
                 if (discoveredModel in triedModels) continue
                 val res = tryModel(discoveredModel)
                 if (res.isSuccess) {
                     if (modelDiscoveryOverride == null) {
                         verifiedDiscoveredModel = discoveredModel
+                        store?.saveGeminiModel(discoveredModel)
                     }
                     return res.getOrThrow()
                 }
@@ -540,6 +550,40 @@ class GeminiDirectClient(
     }
 
     /**
+     * Verifies a user-pasted Gemini API key via `GET /v1beta/models?key=<KEY>`,
+     * throws [GeminiApiException] with the exact HTTP code/message if invalid,
+     * and returns the best available `gemini-*-flash` model ID.
+     */
+    suspend fun verifyApiKeyAndDiscoverFlashModel(apiKey: String): String = withContext(Dispatchers.IO) {
+        val cleanedKey = apiKey.trim()
+        if (cleanedKey.isBlank()) throw GeminiMissingKeyException()
+        val encodedKey = URLEncoder.encode(cleanedKey, "UTF-8")
+        val url = "$BASE_URL/models?key=$encodedKey"
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+
+        shortTimeoutHttpClient.newCall(request).execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw parseApiError(response.code, rawBody)
+            }
+            val models = selectAvailableFlashModelsFromJson(rawBody)
+            val chosen = models.firstOrNull { "flash" in it.lowercase(Locale.ROOT) }
+                ?: models.firstOrNull()
+                ?: throw GeminiApiException(
+                    httpCode = 404,
+                    status = "NO_MODELS",
+                    message = "No compatible Gemini Flash model found for this API key"
+                )
+            verifiedDiscoveredModel = chosen
+            chosen
+        }
+    }
+
+    /**
      * Unified non-streaming Gemini response helper shared by BOTH Navin AI and Bagla Smart Notebook.
      * Uses the exact same API key, 3-model cascade, and dynamic `/v1beta/models` auto-detection fallback.
      */
@@ -549,7 +593,8 @@ class GeminiDirectClient(
         prompt: String,
         attachments: List<GeminiInlineAttachment> = emptyList(),
         expectsJson: Boolean = false,
-        timeoutPerAttemptMs: Long = 45_000L
+        timeoutPerAttemptMs: Long = 45_000L,
+        store: LocalEcosystemStore? = null
     ): String {
         val effectiveSystem = if (expectsJson) {
             buildString {
@@ -564,7 +609,8 @@ class GeminiDirectClient(
 
         val raw = callGeminiWithFallback(
             apiKey = apiKey,
-            timeoutPerAttemptMs = timeoutPerAttemptMs
+            timeoutPerAttemptMs = timeoutPerAttemptMs,
+            store = store
         ) { modelName ->
             generateContent(
                 apiKey = apiKey,
@@ -594,11 +640,13 @@ class GeminiDirectClient(
         attachments: List<GeminiInlineAttachment> = emptyList(),
         enableGoogleSearch: Boolean = false,
         timeoutPerAttemptMs: Long = 45_000L,
+        store: LocalEcosystemStore? = null,
         onAttemptStart: () -> Unit = {},
         onChunk: (String) -> Unit = {}
     ): GeminiStreamResult = callGeminiWithFallback(
         apiKey = apiKey,
         timeoutPerAttemptMs = timeoutPerAttemptMs,
+        store = store,
         onAttemptStart = onAttemptStart
     ) { modelName ->
         streamGenerateContentWithGrounding(
@@ -623,14 +671,16 @@ class GeminiDirectClient(
         systemInstruction: String = "",
         expectsJson: Boolean = false,
         attachments: List<GeminiInlineAttachment> = emptyList(),
-        timeoutPerAttemptMs: Long = 55_000L
+        timeoutPerAttemptMs: Long = 55_000L,
+        store: LocalEcosystemStore? = null
     ): String = generateGeminiResponse(
         apiKey = apiKey,
         systemInstruction = systemInstruction,
         prompt = prompt,
         attachments = attachments,
         expectsJson = expectsJson,
-        timeoutPerAttemptMs = timeoutPerAttemptMs
+        timeoutPerAttemptMs = timeoutPerAttemptMs,
+        store = store
     )
 
     /**
@@ -640,13 +690,18 @@ class GeminiDirectClient(
     suspend fun callGeminiWithFallback(
         apiKey: String,
         payload: JSONObject,
-        timeoutPerAttemptMs: Long = 45_000L
-    ): String = callGeminiWithFallback(apiKey = apiKey, timeoutPerAttemptMs = timeoutPerAttemptMs) { modelName ->
+        timeoutPerAttemptMs: Long = 45_000L,
+        store: LocalEcosystemStore? = null
+    ): String = callGeminiWithFallback(
+        apiKey = apiKey,
+        timeoutPerAttemptMs = timeoutPerAttemptMs,
+        store = store
+    ) { modelName ->
         withContext(Dispatchers.IO) {
-            val url = "$BASE_URL/models/$modelName:generateContent"
+            val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+            val url = "$BASE_URL/models/$modelName:generateContent?key=$encodedKey"
             val request = Request.Builder()
                 .url(url)
-                .addHeader("x-goog-api-key", apiKey)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
@@ -946,6 +1001,12 @@ class GeminiDirectClient(
 
         @Volatile
         private var verifiedDiscoveredModel: String? = null
+
+        fun setVerifiedActiveModel(modelName: String) {
+            verifiedDiscoveredModel = modelName.trim().takeIf { it.isNotEmpty() }
+        }
+
+        fun getVerifiedActiveModel(): String? = verifiedDiscoveredModel
 
         val shared: GeminiDirectClient by lazy { GeminiDirectClient() }
 

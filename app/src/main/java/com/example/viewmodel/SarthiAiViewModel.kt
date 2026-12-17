@@ -194,6 +194,15 @@ class SarthiAiViewModel(
         }
     }
 
+    fun resolveEcoStore(): LocalEcosystemStore? = ecosystemStore
+
+    fun syncCloudAiSettings(context: android.content.Context) {
+        val store = ecosystemStore ?: return
+        viewModelScope.launch {
+            com.example.sync.AiSettingsRepository.syncFromCloudIntoLocal(context, store)
+        }
+    }
+
     /**
      * Calls the Gemini 3-model cascade (`gemini-3-flash-preview` -> `gemini-2.5-flash` -> `gemini-2.0-flash`)
      * with dynamic `/v1beta/models` auto-detection fallback via `GeminiDirectClient.callGeminiWithFallback`.
@@ -206,6 +215,7 @@ class SarthiAiViewModel(
         return geminiClient.callGeminiWithFallback(
             apiKey = apiKey,
             timeoutPerAttemptMs = PRIMARY_TIMEOUT_MS,
+            store = ecosystemStore,
             onAttemptStart = onAttemptStart
         ) { modelName ->
             block(modelName, apiKey)
@@ -402,43 +412,30 @@ class SarthiAiViewModel(
     private fun formatFriendlyError(e: Exception, language: AppLanguage): String {
         val raw = e.message.orEmpty().lowercase()
         val isGu = language == AppLanguage.GUJARATI
+        val exactMsg = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
         return when {
             e is GeminiMissingKeyException -> {
-                if (isGu) {
-                    "નવીન AI માટે Gemini API Key સેટ કરેલ નથી. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં જઈ તમારી Gemini API Key પેસ્ટ કરી સેવ કરો."
-                } else {
-                    "Gemini API Key is not configured yet. Please open 'Profile → Settings & APK' and paste your Gemini API Key to activate Navin AI."
-                }
+                if (isGu) "API Key સેટ નથી — ઉપર ⋮ મેનુમાંથી Key ઉમેરો"
+                else "API Key not set — add Key from ⋮ menu above"
             }
             isKeyError(e) -> {
-                if (isGu) {
-                    "Gemini API Key અમાન્ય અથવા સમાપ્ત થયેલ છે. કૃપા કરીને 'પ્રોફાઈલ → સેટિંગ્સ & APK' માં સાચી Gemini API Key પેસ્ટ કરી સેવ કરો."
-                } else {
-                    "The configured Gemini API Key is invalid or restricted. Please update your Gemini API Key in 'Profile → Settings & APK'."
-                }
+                val code = (e as? GeminiApiException)?.httpCode ?: 403
+                if (isGu) "API Key ખોટી છે ($code): $exactMsg"
+                else "Invalid API Key ($code): $exactMsg"
             }
             "quota" in raw || "429" in raw || "resource_exhausted" in raw || (e is GeminiApiException && e.httpCode == 429) -> {
-                if (isGu) {
-                    "નવીન AI પર હાલમાં વધુ વિનંતીઓ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
-                } else {
-                    "Navin AI is experiencing high demand. Please retry in a few seconds."
-                }
+                if (isGu) "Quota પૂરો થયો છે (429): $exactMsg"
+                else "Quota exceeded (429): $exactMsg"
             }
             "unable to resolve host" in raw || "network" in raw || "failed to connect" in raw || "timeout" in raw -> {
-                if (isGu) {
-                    "ઇન્ટરનેટ કનેક્શન ઉપલબ્ધ નથી અથવા નેટવર્ક ધીમું છે. કૃપા કરીને ઇન્ટરનેટ તપાસી ફરી પ્રયાસ કરો."
-                } else {
-                    "No internet connection or slow network. Please check your connection and retry."
-                }
+                if (isGu) "ઇન્ટરનેટ/નેટવર્ક સમસ્યા: $exactMsg"
+                else "Network error: $exactMsg"
             }
-            else -> {
-                val detail = e.localizedMessage?.take(140).orEmpty()
-                if (isGu) {
-                    "નવીન AI જવાબ લાવવામાં અસમર્થ રહ્યું. કૃપા કરીને 'ફરી પ્રયાસ કરો' બટન દબાવો.${if (detail.isNotBlank()) "\n($detail)" else ""}"
-                } else {
-                    "Navin AI could not complete the request. Please tap Retry.${if (detail.isNotBlank()) "\n($detail)" else ""}"
-                }
+            e is GeminiApiException -> {
+                val statusPart = e.status?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+                "HTTP ${e.httpCode}$statusPart: $exactMsg"
             }
+            else -> "${e.javaClass.simpleName}: $exactMsg"
         }
     }
 

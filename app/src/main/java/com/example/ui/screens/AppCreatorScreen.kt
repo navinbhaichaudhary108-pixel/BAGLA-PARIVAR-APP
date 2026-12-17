@@ -444,11 +444,11 @@ fun AppCreatorScreen(
                             )
                             .padding(horizontal = 18.dp, vertical = 20.dp)
                     ) {
-                        // Top-left Circular Bagla Parivar Tree-Shaped "B" Logo in Gold-Bordered Badge
+                        // Top-left Bagla Parivar Official Logo Badge
                         Surface(
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(12.dp),
                             color = Color.White,
-                            border = BorderStroke(1.6.dp, LuxuryMetallicGold),
+                            border = BorderStroke(1.4.dp, LuxuryMetallicGold),
                             shadowElevation = 3.dp,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -456,13 +456,13 @@ fun AppCreatorScreen(
                                 .testTag("creator_card_parivar_logo")
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.img_bagla_family_emblem),
+                                painter = painterResource(id = R.drawable.img_app_launcher_logo),
                                 contentDescription = if (isGu) "બગલા પરિવાર લોગો" else "Bagla Parivar Logo",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(2.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(10.dp))
                             )
                         }
 

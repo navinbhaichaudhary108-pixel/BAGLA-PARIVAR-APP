@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -127,6 +128,7 @@ fun SmartNotebookWorkspaceScreen(
     busyLabel: String,
     streamingReply: String,
     viewModel: SmartNotebookViewModel,
+    onOpenApiKeySettings: () -> Unit = {},
     onBackToHome: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
@@ -320,6 +322,19 @@ fun SmartNotebookWorkspaceScreen(
                                         )
                                     }
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isGu) "🔑 AI API Key સેટિંગ" else "🔑 AI API Key Settings"
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, tint = accent) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenApiKeySettings()
+                                },
+                                modifier = Modifier.testTag("workspace_api_key_menu_item")
                             )
                             DropdownMenuItem(
                                 text = { Text(if (isGu) "નોટબુક કાઢી નાખો" else "Delete Notebook", color = Color(0xFFB91C1C)) },

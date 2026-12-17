@@ -40,7 +40,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +91,7 @@ import com.example.data.SmartNotebook
 import com.example.data.StudioToolType
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.SmartNotebookHelper
+import com.example.ui.components.AiApiKeySetupDialog
 import com.example.ui.components.SmartNotebookStudioViewerDialog
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.HomeCardDarkSurface
@@ -115,6 +120,11 @@ fun SmartNotebookRootScreen(
     val isGu = language == AppLanguage.GUJARATI
     val viewModel = remember(context) { SmartNotebookViewModel.create(context) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showManualApiKeyDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.syncCloudAiSettings(context)
+    }
 
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { msg ->
@@ -191,7 +201,8 @@ fun SmartNotebookRootScreen(
                             openViewerImmediately = true
                         )
                     }
-                }
+                },
+                onOpenApiKeySettings = { showManualApiKeyDialog = true }
             )
         } else {
             SmartNotebookWorkspaceScreen(
@@ -201,6 +212,7 @@ fun SmartNotebookRootScreen(
                 busyLabel = uiState.busyLabel,
                 streamingReply = uiState.streamingReply,
                 viewModel = viewModel,
+                onOpenApiKeySettings = { showManualApiKeyDialog = true },
                 onBackToHome = { viewModel.openNotebook(null) }
             )
         }
@@ -213,6 +225,27 @@ fun SmartNotebookRootScreen(
                 onShareText = { title, body ->
                     ContactAndExportHelpers.shareText(context, title, body)
                     activeNotebook?.let { viewModel.markShared(it.id) }
+                }
+            )
+        }
+
+        if (showManualApiKeyDialog || uiState.needsApiKeySetup) {
+            AiApiKeySetupDialog(
+                store = viewModel.ecosystemStore,
+                language = language,
+                onSavedAndVerified = {
+                    showManualApiKeyDialog = false
+                    viewModel.dismissApiKeyPrompt(
+                        retryPendingIfKeyAvailable = true,
+                        language = language
+                    )
+                },
+                onDismiss = {
+                    showManualApiKeyDialog = false
+                    viewModel.dismissApiKeyPrompt(
+                        retryPendingIfKeyAvailable = false,
+                        language = language
+                    )
                 }
             )
         }
@@ -231,7 +264,8 @@ private fun SmartNotebookHomeContent(
     onCreateNotebook: (title: String, emoji: String) -> Unit,
     onQuickPhotoScan: (android.net.Uri) -> Unit,
     onQuickVoiceNote: (String) -> Unit,
-    onQuickPlayOrGenerateAudio: (SmartNotebook) -> Unit
+    onQuickPlayOrGenerateAudio: (SmartNotebook) -> Unit,
+    onOpenApiKeySettings: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val context = LocalContext.current
@@ -247,6 +281,7 @@ private fun SmartNotebookHomeContent(
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var overflowExpanded by remember { mutableStateOf(false) }
 
     val filtered = remember(notebooks, selectedTab, searchQuery) {
         SmartNotebookHelper.filterNotebooks(notebooks, selectedTab, searchQuery)
@@ -325,6 +360,38 @@ private fun SmartNotebookHomeContent(
                             contentDescription = if (isGu) "શોધો" else "Search",
                             tint = accent
                         )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { overflowExpanded = true },
+                            modifier = Modifier.testTag("smart_notebook_home_overflow_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = if (isGu) "વધુ વિકલ્પો" else "More options",
+                                tint = accent
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowExpanded,
+                            onDismissRequest = { overflowExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isGu) "🔑 AI API Key સેટિંગ" else "🔑 AI API Key Settings"
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Key, contentDescription = null, tint = accent)
+                                },
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenApiKeySettings()
+                                },
+                                modifier = Modifier.testTag("smart_notebook_home_api_key_menu_item")
+                            )
+                        }
                     }
                 }
             )
