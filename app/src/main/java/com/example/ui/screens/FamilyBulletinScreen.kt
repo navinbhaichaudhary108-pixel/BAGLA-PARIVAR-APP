@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,10 +19,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,7 +59,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +70,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,8 +88,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.ActivityLog
 import com.example.data.AppLanguage
@@ -98,11 +105,20 @@ import com.example.domain.FamilyInsightsHelper
 import com.example.domain.UpcomingCelebration
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.MapPinIcon
-import com.example.ui.theme.RoyalMaroon
-import com.example.ui.theme.SaffronGold
+import com.example.ui.theme.DeepInk
+import com.example.ui.theme.HomeCardDarkSurface
+import com.example.ui.theme.HomeCreamBackground
+import com.example.ui.theme.HomeMutedGray
+import com.example.ui.theme.NavinAiGujaratiSerifFamily
+import com.example.ui.theme.RoyalSageGreen
+import com.example.ui.theme.RoyalSageGreenDarkAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val BulletinAntiqueGold = Color(0xFFC5A059)
+private val BulletinBorderLight = Color(0xFFE2E8E4)
+private val BulletinSoftSageTrack = Color(0xFFEEF3EF)
 
 const val BULLETIN_CATEGORY_PREFIX = "BULLETIN_POST:"
 
@@ -121,7 +137,7 @@ val BULLETIN_CATEGORIES_GU: List<BulletinCategoryOption> = listOf(
         guLabel = "મહત્વની સૂચના",
         enLabel = "Important Notice",
         emoji = "📢",
-        accentColor = Color(0xFF721022),
+        accentColor = RoyalSageGreen,
         supportsPin = true
     ),
     BulletinCategoryOption(
@@ -136,7 +152,7 @@ val BULLETIN_CATEGORIES_GU: List<BulletinCategoryOption> = listOf(
         guLabel = "સગાઈ & લગ્ન સમાચાર",
         enLabel = "Wedding / Engagement",
         emoji = "💍",
-        accentColor = Color(0xFF9D174D)
+        accentColor = Color(0xFF2D6A4F)
     ),
     BulletinCategoryOption(
         code = "URGENT_HELP",
@@ -222,10 +238,10 @@ fun formatNaturalActivityLog(log: ActivityLog, language: AppLanguage): String {
 
 /**
  * Elder-friendly Digital Family Noticeboard ("પરિવાર બુલેટિન & સૂચનાઓ"):
+ * - Unified Royal Sage-Green (#1E4635) & Antique Gold (#C5A059) Notion-inspired styling.
  * - Tab 0: Main Bulletin & Notices feed (15-day Upcoming Birthdays & Anniversaries with 1-tap WhatsApp wish,
  *          Pinned & Categorized Bulletin Posts with WhatsApp share, Active SOS alerts, Upcoming Events)
- * - Tab 1: Secondary "પ્રવૃત્તિ લોગ / Activity" tab showing natural Gujarati activity sentences
- * - Floating `+` button for "+ નવી સૂચના / સમાચાર ઉમેરો" modal with 5 Gujarati categories, Pin toggle & Photo upload.
+ * - Tab 1: Secondary "પ્રવૃત્તિ લોગ / Activity" tab showing natural Gujarati activity sentences.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -244,6 +260,13 @@ fun FamilyBulletinScreen(
     BackHandler { onBack() }
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
+    val dark = isSystemInDarkTheme()
+    val pageBg = if (dark) Color(0xFF131916) else HomeCreamBackground
+    val cardBg = if (dark) HomeCardDarkSurface else Color.White
+    val borderCol = if (dark) Color(0xFF2B3831) else BulletinBorderLight
+    val accent = if (dark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val titleInk = if (dark) Color(0xFFF1F5F2) else DeepInk
+    val mutedInk = if (dark) Color(0xFFA7B7AF) else HomeMutedGray
 
     LaunchedEffect(communityRecords.size) {
         onMarkNoticesSeen()
@@ -288,38 +311,34 @@ fun FamilyBulletinScreen(
     }
 
     Scaffold(
+        containerColor = pageBg,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = pageBg,
+                    titleContentColor = accent
+                ),
                 title = {
                     Text(
                         text = if (isGu) "પરિવાર બુલેટિન & સૂચનાઓ" else "Family Bulletin & Notices",
-                        fontWeight = FontWeight.Bold
+                        fontFamily = NavinAiGujaratiSerifFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("bulletin_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = accent
+                        )
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            if (activeTab == 0) {
-                FloatingActionButton(
-                    onClick = {
-                        editingPost = null
-                        showCreateDialog = true
-                    },
-                    containerColor = RoyalMaroon,
-                    contentColor = Color.White,
-                    modifier = Modifier.testTag("bulletin_add_post_fab")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = if (isGu) "નવી સૂચના / સમાચાર ઉમેરો" else "Create Bulletin Post"
-                    )
-                }
-            }
         }
     ) { padding ->
         Column(
@@ -327,55 +346,98 @@ fun FamilyBulletinScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Primary vs Secondary Tab Switcher ("બુલેટિન & સૂચનાઓ" vs "પ્રવૃત્તિ લોગ / Activity")
-            Row(
+            // Symmetrical 50%-50% Equal-Width Segmented Bar ("બુલેટિન & સૂચનાઓ" vs "પ્રવૃત્તિ લોગ")
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                shape = RoundedCornerShape(14.dp),
+                color = if (dark) Color(0xFF1B241F) else BulletinSoftSageTrack,
+                border = BorderStroke(1.dp, borderCol)
             ) {
-                FilterChip(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    leadingIcon = { Icon(Icons.Filled.Campaign, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = {
-                        Text(
-                            text = if (isGu) "બુલેટિન & સૂચનાઓ" else "Bulletin & Notices",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalMaroon,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White
-                    ),
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("bulletin_tab_notices")
-                )
-                FilterChip(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    label = {
-                        Text(
-                            text = if (isGu) "પ્રવૃત્તિ લોગ (${activityLogs.size})" else "Activity (${activityLogs.size})",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RoyalMaroon,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color.White
-                    ),
-                    modifier = Modifier.testTag("bulletin_tab_activity")
-                )
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val tab0Selected = activeTab == 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (tab0Selected) RoyalSageGreen else Color.Transparent)
+                            .clickable { activeTab = 0 }
+                            .testTag("bulletin_tab_notices"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Campaign,
+                                contentDescription = null,
+                                tint = if (tab0Selected) Color.White else accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isGu) "બુલેટિન & સૂચનાઓ" else "Bulletin & Notices",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (tab0Selected) Color.White else accent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    val tab1Selected = activeTab == 1
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (tab1Selected) RoyalSageGreen else Color.Transparent)
+                            .clickable { activeTab = 1 }
+                            .testTag("bulletin_tab_activity"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.History,
+                                contentDescription = null,
+                                tint = if (tab1Selected) Color.White else accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isGu) "પ્રવૃત્તિ લોગ (${activityLogs.size})" else "Activity (${activityLogs.size})",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (tab1Selected) Color.White else accent,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
 
             if (activeTab == 0) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     // 1. Active Emergency SOS Alerts (if any)
@@ -421,15 +483,21 @@ fun FamilyBulletinScreen(
                         BulletinCelebrations15DaysSection(
                             celebrations = upcoming15DayCelebrations,
                             language = language,
+                            cardBg = cardBg,
+                            borderCol = borderCol,
+                            accent = accent,
+                            titleInk = titleInk,
+                            mutedInk = mutedInk,
+                            dark = dark,
                             onSendWhatsAppWish = { cel ->
                                 sendBulletinCelebrationWhatsApp(context, cel, language)
                             }
                         )
                     }
 
-                    // 3. Noticeboard Header + Quick Create Button + Category Filter Chips
+                    // 3. Noticeboard Header + Contextual Add Button (hidden when empty state CTA is shown) + Category Filter Chips
                     item(key = "noticeboard_header") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -439,43 +507,77 @@ fun FamilyBulletinScreen(
                                     text = if (isGu) "📢 પરિવાર નોટિસબોર્ડ (${bulletinPosts.size})" else "📢 Family Noticeboard (${bulletinPosts.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = RoyalMaroon
+                                    color = accent
                                 )
-                                TextButton(
-                                    onClick = {
-                                        editingPost = null
-                                        showCreateDialog = true
-                                    },
-                                    modifier = Modifier.testTag("bulletin_inline_add_btn")
-                                ) {
-                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isGu) "નવી સૂચના" else "New Post", fontWeight = FontWeight.Bold)
+                                if (bulletinPosts.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            editingPost = null
+                                            showCreateDialog = true
+                                        },
+                                        modifier = Modifier.testTag("bulletin_inline_add_btn")
+                                    ) {
+                                        Text(
+                                            text = if (isGu) "+ નવી સૂચના ઉમેરો" else "+ Add Notice",
+                                            fontWeight = FontWeight.Bold,
+                                            color = accent
+                                        )
+                                    }
                                 }
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item {
+                                    val allSelected = selectedCategoryCode == null
                                     FilterChip(
-                                        selected = selectedCategoryCode == null,
+                                        selected = allSelected,
                                         onClick = { selectedCategoryCode = null },
-                                        label = { Text(if (isGu) "બધા" else "All") },
+                                        label = {
+                                            Text(
+                                                text = if (isGu) "બધા" else "All",
+                                                fontWeight = if (allSelected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = RoyalMaroon,
-                                            selectedLabelColor = Color.White
-                                        )
+                                            selectedContainerColor = RoyalSageGreen,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = cardBg,
+                                            labelColor = titleInk
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = allSelected,
+                                            borderColor = borderCol,
+                                            selectedBorderColor = RoyalSageGreen
+                                        ),
+                                        modifier = Modifier.testTag("bulletin_filter_all")
                                     )
                                 }
                                 items(BULLETIN_CATEGORIES_GU, key = { it.code }) { opt ->
+                                    val catSelected = selectedCategoryCode == opt.code
                                     FilterChip(
-                                        selected = selectedCategoryCode == opt.code,
+                                        selected = catSelected,
                                         onClick = {
-                                            selectedCategoryCode = if (selectedCategoryCode == opt.code) null else opt.code
+                                            selectedCategoryCode = if (catSelected) null else opt.code
                                         },
-                                        label = { Text("${opt.emoji} ${if (isGu) opt.guLabel else opt.enLabel}") },
+                                        label = {
+                                            Text(
+                                                text = "${opt.emoji} ${if (isGu) opt.guLabel else opt.enLabel}",
+                                                fontWeight = if (catSelected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = opt.accentColor,
-                                            selectedLabelColor = Color.White
-                                        )
+                                            selectedContainerColor = RoyalSageGreen,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = cardBg,
+                                            labelColor = titleInk
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = catSelected,
+                                            borderColor = borderCol,
+                                            selectedBorderColor = RoyalSageGreen
+                                        ),
+                                        modifier = Modifier.testTag("bulletin_filter_${opt.code}")
                                     )
                                 }
                             }
@@ -487,55 +589,62 @@ fun FamilyBulletinScreen(
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.45f))
+                                colors = CardDefaults.cardColors(containerColor = cardBg),
+                                border = BorderStroke(1.dp, BulletinAntiqueGold.copy(alpha = 0.55f))
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(22.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = RoyalMaroon.copy(alpha = 0.1f),
-                                        modifier = Modifier.size(56.dp)
+                                        color = RoyalSageGreen.copy(alpha = 0.10f),
+                                        border = BorderStroke(1.dp, BulletinAntiqueGold.copy(alpha = 0.45f)),
+                                        modifier = Modifier.size(58.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 Icons.Filled.NotificationsActive,
                                                 contentDescription = null,
-                                                tint = RoyalMaroon,
-                                                modifier = Modifier.size(30.dp)
+                                                tint = accent,
+                                                modifier = Modifier.size(28.dp)
                                             )
                                         }
                                     }
                                     Text(
                                         text = if (isGu) "પરિવાર માટે પ્રથમ સૂચના કે સમાચાર મૂકો" else "Post the First Family Notice",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = titleInk,
+                                        textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = if (isGu) "મહત્વની સૂચના, અભિનંદન, સગાઈ-લગ્ન સમાચાર, રક્તદાન મદદ કે શોક સમાચાર પરિવાર સાથે તરત શેર કરો."
                                         else "Share important announcements, achievements, wedding news, urgent help, or condolences instantly.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = mutedInk,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 19.sp
                                     )
                                     Button(
                                         onClick = {
                                             editingPost = null
                                             showCreateDialog = true
                                         },
+                                        shape = RoundedCornerShape(14.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = RoyalMaroon,
+                                            containerColor = RoyalSageGreen,
                                             contentColor = Color.White
-                                        )
+                                        ),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("bulletin_empty_add_btn")
                                     ) {
-                                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = if (isGu) "+ નવી સૂચના / સમાચાર ઉમેરો" else "+ Add Notice / News",
+                                            text = if (isGu) "+ નવી સૂચના ઉમેરો" else "+ Add Notice",
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -548,6 +657,11 @@ fun FamilyBulletinScreen(
                             BulletinPostCard(
                                 post = post,
                                 language = language,
+                                cardBg = cardBg,
+                                borderCol = borderCol,
+                                accent = accent,
+                                titleInk = titleInk,
+                                mutedInk = mutedInk,
                                 onShareWhatsApp = { shareBulletinPostToWhatsApp(context, post, language) },
                                 onEdit = {
                                     editingPost = post
@@ -564,7 +678,7 @@ fun FamilyBulletinScreen(
                             Text(
                                 text = if (isGu) "📅 આગામી પરિવાર પ્રસંગો" else "📅 Upcoming Family Events",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = RoyalMaroon,
+                                color = accent,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -572,7 +686,8 @@ fun FamilyBulletinScreen(
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                colors = CardDefaults.cardColors(containerColor = cardBg),
+                                border = BorderStroke(1.dp, borderCol)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -583,18 +698,19 @@ fun FamilyBulletinScreen(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = RoyalMaroon.copy(alpha = 0.1f),
+                                        color = RoyalSageGreen.copy(alpha = 0.1f),
                                         modifier = Modifier.size(44.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.Event, contentDescription = null, tint = RoyalMaroon)
+                                            Icon(Icons.Filled.Event, contentDescription = null, tint = accent)
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = ev.displayTitle(language),
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = titleInk
                                         )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -603,15 +719,15 @@ fun FamilyBulletinScreen(
                                             Text(
                                                 text = EventCountdownHelper.formatReadableDate(ev.eventDate, language),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = mutedInk
                                             )
                                             if (ev.location.isNotBlank()) {
-                                                Text("•", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("•", style = MaterialTheme.typography.bodySmall, color = mutedInk)
                                                 MapPinIcon(size = 13.dp, tint = LocationPinAccentColor)
                                                 Text(
                                                     text = ev.location,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = mutedInk,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -620,13 +736,14 @@ fun FamilyBulletinScreen(
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = SaffronGold.copy(alpha = 0.22f)
+                                        color = BulletinAntiqueGold.copy(alpha = 0.2f),
+                                        border = BorderStroke(0.8.dp, BulletinAntiqueGold.copy(alpha = 0.45f))
                                     ) {
                                         Text(
                                             text = EventCountdownHelper.countdownBadgeText(ev.eventDate, language),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = RoyalMaroon,
+                                            color = accent,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -647,14 +764,16 @@ fun FamilyBulletinScreen(
                             text = if (isGu) "📋 પરિવાર પ્રવૃત્તિ ઇતિહાસ" else "📋 Family Activity History",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = RoyalMaroon
+                            color = accent
                         )
                     }
                     if (activityLogs.isEmpty()) {
                         item {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp)
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = cardBg),
+                                border = BorderStroke(1.dp, borderCol)
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -663,11 +782,11 @@ fun FamilyBulletinScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Filled.History, contentDescription = null, tint = RoyalMaroon, modifier = Modifier.size(34.dp))
+                                    Icon(Icons.Filled.History, contentDescription = null, tint = accent, modifier = Modifier.size(34.dp))
                                     Text(
                                         text = if (isGu) "હજી કોઈ પ્રવૃત્તિ નોંધાયેલ નથી." else "No family activity recorded yet.",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = mutedInk
                                     )
                                 }
                             }
@@ -687,7 +806,8 @@ fun FamilyBulletinScreen(
                                     .fillMaxWidth()
                                     .testTag("activity_log_item_${log.id}"),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                colors = CardDefaults.cardColors(containerColor = cardBg),
+                                border = BorderStroke(1.dp, borderCol)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
@@ -697,13 +817,13 @@ fun FamilyBulletinScreen(
                                         text = naturalText,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = titleInk
                                     )
                                     if (dateStr.isNotBlank()) {
                                         Text(
                                             text = dateStr,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = mutedInk
                                         )
                                     }
                                 }
@@ -770,6 +890,12 @@ fun FamilyBulletinScreen(
 private fun BulletinCelebrations15DaysSection(
     celebrations: List<UpcomingCelebration>,
     language: AppLanguage,
+    cardBg: Color,
+    borderCol: Color,
+    accent: Color,
+    titleInk: Color,
+    mutedInk: Color,
+    dark: Boolean,
     onSendWhatsAppWish: (UpcomingCelebration) -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
@@ -782,19 +908,20 @@ private fun BulletinCelebrations15DaysSection(
             Text(
                 text = if (isGu) "🎂 આગામી જન્મદિવસ & વર્ષગાંઠ (૧૫ દિવસ)" else "🎂 Birthdays & Anniversaries (Next 15 Days)",
                 style = MaterialTheme.typography.titleSmall,
-                color = RoyalMaroon,
+                color = accent,
                 fontWeight = FontWeight.Bold
             )
             if (celebrations.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = SaffronGold.copy(alpha = 0.2f)
+                    color = BulletinAntiqueGold.copy(alpha = 0.2f),
+                    border = BorderStroke(0.8.dp, BulletinAntiqueGold.copy(alpha = 0.45f))
                 ) {
                     Text(
                         text = if (isGu) "${EventCountdownHelper.toGujaratiDigits(celebrations.size)} શુભ દિન" else "${celebrations.size}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = RoyalMaroon,
+                        color = accent,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -805,19 +932,36 @@ private fun BulletinCelebrations15DaysSection(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                border = BorderStroke(1.dp, borderCol)
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Filled.Cake, contentDescription = null, tint = SaffronGold)
+                    Surface(
+                        shape = CircleShape,
+                        color = BulletinAntiqueGold.copy(alpha = 0.14f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Filled.Cake,
+                                contentDescription = null,
+                                tint = BulletinAntiqueGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = if (isGu) "આગામી ૧૫ દિવસમાં કોઈ જન્મદિવસ કે લગ્ન વર્ષગાંઠ નોંધાયેલ નથી."
                         else "No birthdays or anniversaries in the next 15 days.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = mutedInk,
+                        lineHeight = 18.sp
                     )
                 }
             }
@@ -847,10 +991,10 @@ private fun BulletinCelebrations15DaysSection(
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(
                             width = if (isToday) 1.5.dp else 1.dp,
-                            color = if (isToday) SaffronGold else SaffronGold.copy(alpha = 0.4f)
+                            color = if (isToday) BulletinAntiqueGold else borderCol
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = if (isToday) Color(0xFFFFFBEB) else MaterialTheme.colorScheme.surface
+                            containerColor = if (isToday && !dark) Color(0xFFFFFBEB) else cardBg
                         )
                     ) {
                         Column(
@@ -867,8 +1011,8 @@ private fun BulletinCelebrations15DaysSection(
                                     modifier = Modifier
                                         .size(50.dp)
                                         .clip(CircleShape)
-                                        .background(if (cel.isBirthday) Color(0xFF047857) else RoyalMaroon)
-                                        .border(2.dp, SaffronGold, CircleShape),
+                                        .background(RoyalSageGreen)
+                                        .border(2.dp, BulletinAntiqueGold, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (cel.member.profilePhotoUri.isNotBlank()) {
@@ -893,6 +1037,7 @@ private fun BulletinCelebrations15DaysSection(
                                         text = cel.member.displayName(language),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
+                                        color = titleInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -903,26 +1048,26 @@ private fun BulletinCelebrations15DaysSection(
                                         Icon(
                                             imageVector = if (cel.isBirthday) Icons.Filled.Cake else Icons.Filled.Favorite,
                                             contentDescription = null,
-                                            tint = if (cel.isBirthday) Color(0xFFB45309) else RoyalMaroon,
+                                            tint = if (cel.isBirthday) BulletinAntiqueGold else accent,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = "${if (cel.isBirthday) (if (isGu) "જન્મદિવસ" else "Birthday") else (if (isGu) "લગ્ન વર્ષગાંઠ" else "Anniversary")} • ${cel.dateString}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = mutedInk
                                         )
                                     }
                                 }
 
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isToday) Color(0xFF15803D) else SaffronGold.copy(alpha = 0.25f)
+                                    color = if (isToday) RoyalSageGreen else BulletinAntiqueGold.copy(alpha = 0.22f)
                                 ) {
                                     Text(
                                         text = countdownBadge,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isToday) Color.White else RoyalMaroon,
+                                        color = if (isToday) Color.White else accent,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
@@ -931,12 +1076,13 @@ private fun BulletinCelebrations15DaysSection(
                             Button(
                                 onClick = { onSendWhatsAppWish(cel) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF1B8A4B),
+                                    containerColor = RoyalSageGreen,
                                     contentColor = Color.White
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .testTag("bulletin_wish_wa_${cel.member.id}")
                             ) {
                                 Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -959,6 +1105,11 @@ private fun BulletinCelebrations15DaysSection(
 private fun BulletinPostCard(
     post: CommunityRecord,
     language: AppLanguage,
+    cardBg: Color,
+    borderCol: Color,
+    accent: Color,
+    titleInk: Color,
+    mutedInk: Color,
     onShareWhatsApp: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -973,12 +1124,12 @@ private fun BulletinPostCard(
             .fillMaxWidth()
             .testTag("bulletin_post_card_${post.id}"),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         border = BorderStroke(
             width = if (isPinned) 1.5.dp else 1.dp,
-            color = if (isPinned) SaffronGold else option.accentColor.copy(alpha = 0.28f)
+            color = if (isPinned) BulletinAntiqueGold else borderCol
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (isPinned) 4.dp else 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isPinned) 3.dp else 1.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Top Category + Pinned Banner Strip
@@ -988,8 +1139,8 @@ private fun BulletinPostCard(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                option.accentColor.copy(alpha = 0.16f),
-                                option.accentColor.copy(alpha = 0.05f)
+                                option.accentColor.copy(alpha = 0.14f),
+                                option.accentColor.copy(alpha = 0.04f)
                             )
                         )
                     )
@@ -1015,19 +1166,19 @@ private fun BulletinPostCard(
                     if (isPinned) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = SaffronGold
+                            color = BulletinAntiqueGold
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = Color(0xFF4B0714), modifier = Modifier.size(13.dp))
+                                Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = Color(0xFF142B20), modifier = Modifier.size(13.dp))
                                 Text(
                                     text = if (isGu) "પિન કરેલ" else "Pinned",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF4B0714)
+                                    color = Color(0xFF142B20)
                                 )
                             }
                         }
@@ -1061,7 +1212,7 @@ private fun BulletinPostCard(
                             text = post.displayTitle(language),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = titleInk
                         )
                         val meta = listOf(
                             post.subtitle.takeIf { it.isNotBlank() }?.let { "👤 $it" },
@@ -1073,15 +1224,15 @@ private fun BulletinPostCard(
                             Text(
                                 text = meta,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = mutedInk
                             )
                         }
                     }
                     Row {
-                        IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Edit Notice", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit Notice", tint = accent, modifier = Modifier.size(19.dp))
                         }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onDelete) {
                             Icon(Icons.Filled.Delete, contentDescription = "Delete Notice", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
                         }
                     }
@@ -1091,19 +1242,23 @@ private fun BulletinPostCard(
                     Text(
                         text = post.details,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = titleInk
                     )
                 }
 
                 if (post.publicContact.isNotBlank()) {
                     OutlinedButton(
                         onClick = { ContactAndExportHelpers.dialPhone(context, post.publicContact) },
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
                     ) {
-                        Icon(Icons.Filled.Call, contentDescription = null, tint = Color(0xFF15803D), modifier = Modifier.size(17.dp))
+                        Icon(Icons.Filled.Call, contentDescription = null, tint = accent, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = if (isGu) "સંપર્ક કરો: ${post.publicContact}" else "Call: ${post.publicContact}",
+                            color = accent,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -1112,12 +1267,13 @@ private fun BulletinPostCard(
                 Button(
                     onClick = onShareWhatsApp,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF1B8A4B),
+                        containerColor = RoyalSageGreen,
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("bulletin_share_wa_${post.id}")
                 ) {
                     Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1187,11 +1343,11 @@ private fun AddEditBulletinPostDialog(
                 text = if (initialPost != null) {
                     if (isGu) "સૂચના / સમાચાર સુધારો" else "Edit Bulletin Post"
                 } else {
-                    if (isGu) "નવી સૂચના / સમાચાર ઉમેરો" else "Create Bulletin Post"
+                    if (isGu) "નવી સૂચના ઉમેરો" else "Create Bulletin Post"
                 },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = RoyalMaroon
+                color = RoyalSageGreen
             )
         },
         text = {
@@ -1225,7 +1381,7 @@ private fun AddEditBulletinPostDialog(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = opt.accentColor,
+                                selectedContainerColor = RoyalSageGreen,
                                 selectedLabelColor = Color.White
                             ),
                             modifier = Modifier.testTag("bulletin_cat_${opt.code}")
@@ -1237,8 +1393,8 @@ private fun AddEditBulletinPostDialog(
                 if (selectedOpt.supportsPin) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = SaffronGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f)),
+                        color = BulletinAntiqueGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BulletinAntiqueGold.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1251,7 +1407,7 @@ private fun AddEditBulletinPostDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Filled.PushPin, contentDescription = null, tint = RoyalMaroon, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.PushPin, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(18.dp))
                                 Text(
                                     text = if (isGu) "ટોચ પર પિન કરો (Pin at Top)" else "Pin at Top of Noticeboard",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1318,7 +1474,7 @@ private fun AddEditBulletinPostDialog(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, BulletinAntiqueGold.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1341,7 +1497,8 @@ private fun AddEditBulletinPostDialog(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(6.dp)
-                                        .size(28.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .size(32.dp)
                                         .background(Color.Black.copy(alpha = 0.65f), CircleShape)
                                 ) {
                                     Icon(Icons.Filled.Close, contentDescription = "Remove Photo", tint = Color.White, modifier = Modifier.size(16.dp))
@@ -1354,11 +1511,13 @@ private fun AddEditBulletinPostDialog(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
+                            border = BorderStroke(1.dp, RoyalSageGreen.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(48.dp)
                                 .testTag("bulletin_upload_photo_btn")
                         ) {
-                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = RoyalMaroon, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (photoUri.isBlank()) {
@@ -1366,7 +1525,7 @@ private fun AddEditBulletinPostDialog(
                                 } else {
                                     if (isGu) "ફોટો બદલો" else "Change Photo"
                                 },
-                                color = RoyalMaroon,
+                                color = RoyalSageGreen,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -1416,7 +1575,7 @@ private fun AddEditBulletinPostDialog(
                     )
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalMaroon,
+                    containerColor = RoyalSageGreen,
                     contentColor = Color.White
                 ),
                 modifier = Modifier.testTag("bulletin_publish_btn")

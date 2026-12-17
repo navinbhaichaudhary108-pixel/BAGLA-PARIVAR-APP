@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +110,8 @@ fun AiAgentCardRenderer(
             card = card,
             language = language,
             isDark = isDark,
-            onOpenMember = onOpenMember
+            onOpenMember = onOpenMember,
+            onOpenDigitalIdCard = onOpenDigitalIdCard
         )
         is AgentCardPayload.RelationshipCard -> RelationshipActionCard(
             card = card,
@@ -221,7 +223,8 @@ private fun MemberSearchResultsActionCard(
     card: AgentCardPayload.MemberSearchResults,
     language: AppLanguage,
     isDark: Boolean,
-    onOpenMember: (String) -> Unit
+    onOpenMember: (String) -> Unit,
+    onOpenDigitalIdCard: (String) -> Unit
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
@@ -289,7 +292,8 @@ private fun MemberSearchResultsActionCard(
                                 if (isGu) "જય શ્રી કૃષ્ણ 🙏" else "Jai Shri Krishna 🙏"
                             )
                         }
-                    }
+                    },
+                    onOpenIdCard = { onOpenDigitalIdCard(member.id) }
                 )
             }
         }
@@ -303,113 +307,168 @@ private fun AgentMemberRowItem(
     isDark: Boolean,
     onClick: () -> Unit,
     onCall: () -> Unit,
-    onWhatsApp: () -> Unit
+    onWhatsApp: () -> Unit,
+    onOpenIdCard: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val phone = member.phone.ifBlank { member.whatsappNumber }
     val code = MemberIdGenerator.resolveDisplayCode(member)
-    Row(
+    val borderColor = if (isDark) AgentNotionBorderDark else AgentNotionBorderLight
+    val accentTint = if (isDark) AgentSageTintDark else AgentSageDeep
+    val subSurface = if (isDark) AgentNotionSubsurfaceDark else AgentNotionSubsurfaceLight
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(AgentSageDeep.copy(alpha = 0.12f))
-                .border(1.dp, if (isDark) AgentNotionBorderDark else AgentNotionBorderLight, CircleShape),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (member.profilePhotoUri.isNotBlank()) {
-                AsyncImage(
-                    model = member.profilePhotoUri,
-                    contentDescription = member.displayName(language),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(44.dp).clip(CircleShape)
-                )
-            } else {
-                Text(
-                    text = member.displayName(language).take(1).uppercase(),
-                    fontWeight = FontWeight.Bold,
-                    color = if (isDark) AgentSageTintDark else AgentSageDeep,
-                    fontSize = 16.sp
-                )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(AgentSageDeep.copy(alpha = 0.12f))
+                    .border(1.dp, borderColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (member.profilePhotoUri.isNotBlank()) {
+                    AsyncImage(
+                        model = member.profilePhotoUri,
+                        contentDescription = member.displayName(language),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(CircleShape)
+                    )
+                } else {
+                    Text(
+                        text = member.displayName(language).take(1).uppercase(),
+                        fontWeight = FontWeight.Bold,
+                        color = accentTint,
+                        fontSize = 16.sp
+                    )
+                }
             }
-        }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = member.respectfulDisplayName(language),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val meta = listOfNotNull(
-                member.primaryLocation().takeIf { it.isNotBlank() },
-                member.bloodGroup.takeIf { it.isNotBlank() && !it.equals("UNKNOWN", true) }?.let { "🩸 $it" },
-                member.profession.ifBlank { member.businessName }.takeIf { it.isNotBlank() }
-            ).joinToString(" • ")
-            if (meta.isNotBlank()) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = member.respectfulDisplayName(language),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-            if (code.isNotBlank()) {
-                Text(
-                    text = code,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isDark) AgentSageTintDark else AgentSageDeep
-                )
+                val meta = listOfNotNull(
+                    member.primaryLocation().takeIf { it.isNotBlank() },
+                    member.bloodGroup.takeIf { it.isNotBlank() && !it.equals("UNKNOWN", true) }?.let { "🩸 $it" },
+                    member.profession.ifBlank { member.businessName }.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (code.isNotBlank()) {
+                    Text(
+                        text = code,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentTint
+                    )
+                }
             }
         }
 
-        if (phone.isNotBlank()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Rich 1-tap Action Row: 📞 કોલ | 💬 WhatsApp | 🪪 ID
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (phone.isNotBlank()) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(10.dp),
                     color = AgentSageDeep,
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onCall)
                         .testTag("agent_call_${member.id}")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Call,
-                            contentDescription = if (isGu) "કૉલ કરો" else "Call",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isGu) "📞 કોલ" else "📞 Call",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(10.dp),
                     color = AgentWhatsAppGreen,
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
+                        .weight(1.1f)
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onWhatsApp)
                         .testTag("agent_wa_${member.id}")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "WhatsApp",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "💬 WhatsApp",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = subSurface,
+                border = BorderStroke(1.dp, borderColor),
+                modifier = Modifier
+                    .weight(if (phone.isNotBlank()) 0.85f else 1f)
+                    .minimumInteractiveComponentSize()
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenIdCard)
+                    .testTag("agent_id_btn_${member.id}")
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "🪪 ID",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentTint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

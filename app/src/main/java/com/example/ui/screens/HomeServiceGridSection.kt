@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -399,7 +397,6 @@ internal fun HomeDigitalServicesGrid(
     onOpenHeritage: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onNavigateToProfile: () -> Unit,
-    onOpenAiAgent: () -> Unit,
     onOpenMusicStudio: () -> Unit = {},
     onOpenDadaMemorial: () -> Unit = {},
     onOpenGokulGopal: () -> Unit = {},
@@ -486,7 +483,7 @@ internal fun HomeDigitalServicesGrid(
                 onClick = onOpenHeritage
             )
         }
-        // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. AI Agent (સ્માર્ટ પરિવાર સહાયક)
+        // Row 3: 7. આંકડા & PDF, 8. સેટિંગ્સ & APK, 9. સ્માર્ટ નોટબુક (📓)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -513,11 +510,11 @@ internal fun HomeDigitalServicesGrid(
             EcosystemActionTile(
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("eco_ai_agent"),
-                icon = Icons.Filled.SmartToy,
-                label = "AI Agent",
+                    .testTag("eco_smart_notebook"),
+                emojiBadge = "📓",
+                label = if (isGu) "સ્માર્ટ નોટબુક" else "Smart Notebook",
                 darkTheme = darkTheme,
-                onClick = onOpenAiAgent
+                onClick = onOpenSmartNotebook
             )
         }
         // Row 4: 10. શુભ પ્રસંગ મ્યુઝિક, 11. દાદાની સ્મૃતિ, 12. ગોકુળ ગોપાલ
@@ -553,100 +550,6 @@ internal fun HomeDigitalServicesGrid(
                 label = if (isGu) "બાળ ગોપાલ" else "Bal Gopal",
                 darkTheme = darkTheme,
                 onClick = onOpenGokulGopal
-            )
-        }
-
-        // Full-Width Search-Bar-Sized Anchor Bar: "📓 બગલા સ્માર્ટ નોટબુક (AI Study & Document Notebook)"
-        HomeSmartNotebookAnchorBar(
-            isGu = isGu,
-            darkTheme = darkTheme,
-            onClick = onOpenSmartNotebook
-        )
-    }
-}
-
-/**
- * Symmetrical full-width 48dp anchor tab bar directly below "બગલા પરિવાર ડિજિટલ સેવાઓ",
- * matching the horizontal alignment, 48dp height, and 14dp rounded border of the top Search Bar.
- */
-@Composable
-internal fun HomeSmartNotebookAnchorBar(
-    isGu: Boolean,
-    darkTheme: Boolean,
-    onClick: () -> Unit
-) {
-    val sageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
-    val surfaceColor = if (darkTheme) Color(0xFF1D2722) else Color(0xFFF4F8F5)
-    val chipBg = if (darkTheme) Color(0xFF283A31) else Color(0xFFE6F0EA)
-    val titleColor = if (darkTheme) Color(0xFFF8FAFC) else DeepInk
-
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .testTag("home_smart_notebook_bar"),
-        shape = RoundedCornerShape(14.dp),
-        color = surfaceColor,
-        border = BorderStroke(1.2.dp, sageAccent),
-        tonalElevation = 0.dp,
-        shadowElevation = if (darkTheme) 1.dp else 1.5.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = RoyalSageGreen,
-                modifier = Modifier.size(30.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "📓",
-                        fontSize = 15.sp
-                    )
-                }
-            }
-            Text(
-                text = if (isGu) "બગલા સ્માર્ટ નોટબુક" else "Bagla Smart Notebook",
-                style = TextStyle(
-                    fontFamily = NotoSansGujaratiFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = titleColor
-                ),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = chipBg,
-                border = BorderStroke(0.7.dp, sageAccent.copy(alpha = 0.35f))
-            ) {
-                Text(
-                    text = if (isGu) "AI નોટ્સ • Quiz • Audio" else "AI Notes • Quiz • Audio",
-                    style = TextStyle(
-                        fontFamily = NotoSansGujaratiFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = sageAccent
-                    ),
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = if (isGu) "બગલા સ્માર્ટ નોટબુક ખોલો" else "Open Smart Notebook",
-                tint = sageAccent,
-                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -820,6 +723,7 @@ internal fun EcosystemActionTile(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     iconPainter: Painter? = null,
+    emojiBadge: String? = null,
     iconSize: Dp = 19.dp,
     label: String,
     subtitle: String? = null,
@@ -858,7 +762,12 @@ internal fun EcosystemActionTile(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        if (iconPainter != null) {
+                        if (!emojiBadge.isNullOrBlank()) {
+                            Text(
+                                text = emojiBadge,
+                                fontSize = 18.sp
+                            )
+                        } else if (iconPainter != null) {
                             Icon(
                                 painter = iconPainter,
                                 contentDescription = label,

@@ -1294,11 +1294,13 @@ object ContactAndExportHelpers {
             theme = theme
         )
 
-        // 2. Left Column: Rounded-Rectangle Member Photo (88:104 ratio -> 244x288) + "જોડાવાનું વર્ષ" below
+        // 2. Left Column: Vertically Centered Rounded-Rectangle Member Photo (88:104 ratio -> 244x288)
         val photoLeft = 56f
-        val photoTop = 228f
         val photoW = 244f
         val photoH = 288f
+        val cardBodyTop = 186f
+        val cardBodyBottom = height - 14f
+        val photoTop = cardBodyTop + ((cardBodyBottom - cardBodyTop - photoH) / 2f)
         val photoRect = RectF(photoLeft, photoTop, photoLeft + photoW, photoTop + photoH)
         val photoRadius = 30f
 
@@ -1377,51 +1379,6 @@ object ContactAndExportHelpers {
                 alpha = 180
                 style = Paint.Style.STROKE
                 strokeWidth = 2f
-            }
-        )
-
-        // "જોડાવાનું વર્ષ" neatly below portrait
-        val joinYearDisplay = resolveJoiningYearDisplay(member, memberCode, language)
-        val joinBox = RectF(photoLeft, photoRect.bottom + 24f, photoLeft + photoW, photoRect.bottom + 114f)
-        canvas.drawRoundRect(
-            joinBox,
-            18f,
-            18f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (theme.isDarkSurface) Color.argb(65, 232, 200, 104) else Color.argb(46, 197, 155, 39)
-            }
-        )
-        canvas.drawRoundRect(
-            joinBox,
-            18f,
-            18f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = antiqueGold
-                alpha = 160
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-            }
-        )
-        canvas.drawText(
-            if (isGu) "જોડાવાનું વર્ષ" else "Joined Year",
-            joinBox.centerX(),
-            joinBox.top + 36f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.labelInkArgb
-                textSize = 23f
-                typeface = Typeface.create(gujaratiSans, Typeface.NORMAL)
-                textAlign = Paint.Align.CENTER
-            }
-        )
-        canvas.drawText(
-            joinYearDisplay,
-            joinBox.centerX(),
-            joinBox.top + 74f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.primaryInkArgb
-                textSize = 30f
-                typeface = Typeface.create(gujaratiSans, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
             }
         )
 

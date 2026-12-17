@@ -93,6 +93,15 @@ class AiAgentViewModel(
     )
     val uiState: StateFlow<AiAgentUiState> = _uiState.asStateFlow()
 
+    fun resolveEcoStore(): LocalEcosystemStore = ecosystemStore
+
+    fun syncCloudAiSettings(context: Context) {
+        viewModelScope.launch {
+            com.example.sync.AiSettingsRepository.syncFromCloudIntoLocal(context, ecosystemStore)
+            refreshApiKeyStatus()
+        }
+    }
+
     fun refreshApiKeyStatus() {
         val missing = GeminiApiKeyResolver.resolveKey(ecosystemStore).isBlank()
         if (_uiState.value.missingApiKey != missing) {
@@ -180,9 +189,9 @@ class AiAgentViewModel(
                         activeStepLabel = "",
                         missingApiKey = true,
                         errorMessage = if (isGu) {
-                            "AI Agent ચલાવવા માટે સેટિંગ્સમાં Gemini API Key સેટ કરો."
+                            "API Key સેટ નથી — ઉપર ⋮ મેનુમાંથી AI API Key ઉમેરો."
                         } else {
-                            "Please configure your Gemini API Key in Settings to use AI Agent."
+                            "API Key not set — add your Gemini API Key from the ⋮ menu."
                         }
                     )
                 }
@@ -194,7 +203,7 @@ class AiAgentViewModel(
         _uiState.value = _uiState.value.copy(
             messages = updatedWithUser,
             isThinking = true,
-            activeStepLabel = if (isGu) "AI Agent કાર્યવાહી વિચારી રહ્યું છે..." else "AI Agent is analyzing & running tools...",
+            activeStepLabel = if (isGu) "સ્માર્ટ એજન્ટ કાર્યવાહી કરી રહ્યું છે..." else "Smart Agent is running tools...",
             errorMessage = null,
             missingApiKey = false
         )
@@ -230,33 +239,30 @@ class AiAgentViewModel(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: GeminiApiException) {
-                val friendly = when (e.httpCode) {
-                    401, 403 -> if (isGu) {
-                        "Gemini API Key અમાન્ય છે. કૃપા કરીને સેટિંગ્સમાં Key તપાસો."
+                val friendly = when {
+                    e.httpCode == 401 || e.httpCode == 403 -> if (isGu) {
+                        "API Key ખોટી છે (${e.httpCode}) — ઉપર ⋮ મેનુમાંથી Key તપાસો."
                     } else {
-                        "Gemini API Key is invalid or restricted. Please verify it in Settings."
+                        "Invalid API Key (${e.httpCode}) — verify your key from the ⋮ menu."
                     }
-                    429, 503 -> if (isGu) {
-                        "AI Agent પર હાલ ટ્રાફિક વધુ છે. કૃપા કરીને થોડી સેકન્ડ પછી ફરી પ્રયાસ કરો."
+                    e.httpCode == 429 -> if (isGu) {
+                        "Quota પૂરો થયો છે (429): ${e.message}"
                     } else {
-                        "AI Agent is currently busy. Please retry in a few seconds."
+                        "Quota exceeded (429): ${e.message}"
                     }
-                    else -> if (isGu) {
-                        "AI Agent પ્રતિસાદ મેળવવામાં મુશ્કેલી આવી: ${e.message}"
-                    } else {
-                        "AI Agent request failed: ${e.message}"
-                    }
+                    else -> e.message
                 }
                 _uiState.value = _uiState.value.copy(
                     isThinking = false,
                     activeStepLabel = "",
+                    missingApiKey = e.httpCode == 401 || e.httpCode == 403,
                     errorMessage = friendly
                 )
             } catch (e: Exception) {
-                val friendly = if (isGu) {
+                val friendly = e.localizedMessage?.takeIf { it.isNotBlank() } ?: if (isGu) {
                     "ઇન્ટરનેટ અથવા સર્વર કનેક્શન ચકાસીને ફરી પ્રયાસ કરો."
                 } else {
-                    "Connection error: ${e.localizedMessage ?: "Please try again."}"
+                    "Connection error — please try again."
                 }
                 _uiState.value = _uiState.value.copy(
                     isThinking = false,

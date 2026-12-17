@@ -716,6 +716,39 @@ class GeminiDirectClient(
     }
 
     /**
+     * Executes a pre-built Gemini REST JSON [payload] (e.g. function calling / tools) across the exact
+     * same 3-model cascade + dynamic `/v1beta/models` auto-detection fallback shared with Navin AI &
+     * Smart Notebook, returning the full raw [JSONObject] response and the active model ID used.
+     */
+    suspend fun generateRawJsonWithFallback(
+        apiKey: String,
+        payload: JSONObject,
+        timeoutPerAttemptMs: Long = 45_000L,
+        store: LocalEcosystemStore? = null
+    ): Pair<JSONObject, String> = callGeminiWithFallback(
+        apiKey = apiKey,
+        timeoutPerAttemptMs = timeoutPerAttemptMs,
+        store = store
+    ) { modelName ->
+        withContext(Dispatchers.IO) {
+            val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+            val url = "$BASE_URL/models/$modelName:generateContent?key=$encodedKey"
+            val request = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw parseApiError(response.code, rawBody)
+                }
+                JSONObject(rawBody) to modelName
+            }
+        }
+    }
+
+    /**
      * Fetches a freshly generated AI image directly from the completely free, keyless
      * Pollinations AI endpoint (`https://image.pollinations.ai/prompt/...`) with automatic
      * retry on transient errors. Zero API key or billing required.

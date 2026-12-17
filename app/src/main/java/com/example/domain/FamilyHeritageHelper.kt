@@ -187,9 +187,9 @@ object FamilyHeritageHelper {
 
         val templeNote = kuldeviRecord?.details?.trim()?.takeIf { it.isNotBlank() }
             ?: if (isGu) {
-                "બગલા પરિવારના કુળદેવી શ્રી ચામુંડા માતાજીનું પવિત્ર સ્થાનક, મૂળ વતન રાણેસરી."
+                "બગલા પરિવારના કુળદેવી શ્રી ચામુંડા માતાજીનું પવિત્ર સ્થાનક."
             } else {
-                "Sacred Kuldevi shrine of Bagla Parivar at ancestral village Ranesari."
+                "Sacred Kuldevi shrine of Bagla Parivar."
             }
 
         return KuldeviHeroData(
@@ -201,6 +201,31 @@ object FamilyHeritageHelper {
             templeNote = templeNote,
             mapsQueryOrUrl = mapsQuery
         )
+    }
+
+    fun buildShareTempleInfoText(heroData: KuldeviHeroData, isGu: Boolean): String {
+        val mapsLink = if (heroData.mapsQueryOrUrl.startsWith("http", ignoreCase = true)) {
+            heroData.mapsQueryOrUrl
+        } else {
+            "https://www.google.com/maps/search/?api=1&query=${java.net.URLEncoder.encode(heroData.mapsQueryOrUrl, "UTF-8")}"
+        }
+        return buildString {
+            if (isGu) {
+                appendLine("🛕 *${heroData.kuldeviName}* — બગલા પરિવાર કુળદેવી સ્થાનક")
+                appendLine("🌿 ગોત્ર / કુળ: ${heroData.gotra}")
+                appendLine("🏡 ગામ: ${heroData.ancestralVillage}")
+                appendLine("⏰ દર્શન સમય: ${heroData.darshanTimings}")
+                appendLine("🗓️ ઉત્સવ & હવન: ${heroData.festivalDates}")
+                appendLine("📍 Google Maps: $mapsLink")
+            } else {
+                appendLine("🛕 *${heroData.kuldeviName}* — Bagla Parivar Kuldevi Temple")
+                appendLine("🌿 Gotra / Clan: ${heroData.gotra}")
+                appendLine("🏡 Village: ${heroData.ancestralVillage}")
+                appendLine("⏰ Darshan Timings: ${heroData.darshanTimings}")
+                appendLine("🗓️ Festivals & Havan: ${heroData.festivalDates}")
+                appendLine("📍 Google Maps: $mapsLink")
+            }
+        }.trim()
     }
 
     fun extractYearOrTithiTag(record: CommunityRecord): String {

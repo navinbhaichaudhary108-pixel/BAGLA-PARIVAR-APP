@@ -443,79 +443,11 @@ class AiAgentService(
             )
         }
 
-        var lastError: Exception? = null
-
-        for ((index, modelName) in MODEL_FALLBACK_CHAIN.withIndex()) {
-            // Brief retry on transient rate-limit (429/503) for the primary model before stepping down the chain
-            val retryDelaysMs = if (index == 0) longArrayOf(1_200L) else longArrayOf()
-            var moveToNextModel = false
-
-            for (attempt in 0..retryDelaysMs.size) {
-                try {
-                    val res = executeSingleCall(apiKey, modelName, requestBody)
-                    return res to modelName
-                } catch (e: GeminiApiException) {
-                    lastError = e
-                    if (isAuthFailure(e)) {
-                        throw e
-                    }
-                    if (isModelUnsupportedOrDeprecated(e)) {
-                        moveToNextModel = true
-                        break
-                    }
-                    if (isRetryableStatus(e)) {
-                        if (attempt < retryDelaysMs.size) {
-                            delay(retryDelaysMs[attempt])
-                            continue
-                        }
-                        moveToNextModel = true
-                        break
-                    }
-                    // Any other model-level error: try remaining fallback models before surfacing error
-                    moveToNextModel = true
-                    break
-                }
-            }
-            if (!moveToNextModel) break
-        }
-
-        throw lastError ?: GeminiApiException(
-            httpCode = 503,
-            status = "UNAVAILABLE",
-            message = "All Gemini models in fallback chain failed."
+        return GeminiDirectClient.shared.generateRawJsonWithFallback(
+            apiKey = apiKey,
+            payload = requestBody,
+            timeoutPerAttemptMs = 45_000L
         )
-    }
-
-    private fun executeSingleCall(
-        apiKey: String,
-        modelName: String,
-        bodyJson: JSONObject
-    ): JSONObject {
-        val url = "$BASE_URL/models/$modelName:generateContent"
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
-        httpClient.newCall(request).execute().use { response ->
-            val rawBody = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val parsed = runCatching {
-                    val err = JSONObject(rawBody).optJSONObject("error")
-                    Pair(
-                        err?.optString("status").orEmpty().ifBlank { null },
-                        err?.optString("message").orEmpty().ifBlank { rawBody.take(240) }
-                    )
-                }.getOrNull()
-                throw GeminiApiException(
-                    httpCode = response.code,
-                    status = parsed?.first,
-                    message = parsed?.second?.ifBlank { "HTTP ${response.code}" } ?: "HTTP ${response.code}"
-                )
-            }
-            return JSONObject(rawBody)
-        }
     }
 
     internal fun isRetryableStatus(err: GeminiApiException): Boolean =

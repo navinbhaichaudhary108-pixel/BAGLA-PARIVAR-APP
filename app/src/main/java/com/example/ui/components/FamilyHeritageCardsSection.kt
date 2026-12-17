@@ -99,7 +99,8 @@ private val HeritagePillBorder = Color(0xFFE2E8E4)
 fun HeritageKuldeviHeroCard(
     heroData: KuldeviHeroData,
     isGu: Boolean,
-    onOpenMap: (String, String) -> Unit
+    onOpenMap: (String, String) -> Unit,
+    onShareTemple: () -> Unit
 ) {
     var darshanExpanded by remember { mutableStateOf(false) }
 
@@ -300,45 +301,78 @@ fun HeritageKuldeviHeroCard(
                                         color = Color(0xFFFDE68A)
                                     )
                                 }
-                                Text(
-                                    text = heroData.templeNote,
-                                    fontFamily = NotoSansGujaratiFamily,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 17.sp,
-                                    color = Color.White.copy(alpha = 0.85f)
-                                )
                             }
                         }
                     }
                 }
 
-                // Full-width Antique Gold Google Maps Button
-                Button(
-                    onClick = { onOpenMap(heroData.mapsQueryOrUrl, heroData.kuldeviName) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HeritageAntiqueGold,
-                        contentColor = HeritageSageDeep
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("kuldevi_temple_maps_btn")
+                // Primary Gold Google Maps CTA + Compact Secondary WhatsApp Share Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.LocationOn,
-                        contentDescription = "Temple Map",
-                        tint = HeritageSageDeep,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isGu) "મંદિર લોકેશન (Google Maps)" else "Open Temple in Google Maps",
-                        fontFamily = NotoSansGujaratiFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp,
-                        color = HeritageSageDeep
-                    )
+                    Button(
+                        onClick = { onOpenMap(heroData.mapsQueryOrUrl, heroData.kuldeviName) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HeritageAntiqueGold,
+                            contentColor = HeritageSageDeep
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("kuldevi_temple_maps_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = "Temple Map",
+                            tint = HeritageSageDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "મંદિર લોકેશન (Google Maps)" else "Temple Location (Maps)",
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = HeritageSageDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Surface(
+                        onClick = onShareTemple,
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(1.2.dp, HeritageAntiqueGold),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("kuldevi_temple_share_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = if (isGu) "મંદિર માહિતી શેર કરો" else "Share Temple Info",
+                                tint = Color(0xFFFDE68A),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Text(
+                                text = if (isGu) "શેર" else "Share",
+                                fontFamily = NotoSansGujaratiFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFDE68A),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -358,13 +392,16 @@ fun HeritageCategoryFilterBar(
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("heritage_category_chips")
     ) {
         item(key = "cat_all") {
             HeritageFilterPill(
-                label = if (isGu) "🌟 બધા" else "🌟 All",
+                emoji = "🌟",
+                label = if (isGu) "બધા" else "All",
                 selected = selectedCategoryCode == null,
                 darkTheme = darkTheme,
                 onClick = { onSelectCategory(null) },
@@ -373,7 +410,8 @@ fun HeritageCategoryFilterBar(
         }
         items(FamilyHeritageHelper.CATEGORIES, key = { it.code }) { spec ->
             HeritageFilterPill(
-                label = "${spec.emoji} ${if (isGu) spec.guLabel else spec.enLabel}",
+                emoji = spec.emoji,
+                label = if (isGu) spec.guLabel else spec.enLabel,
                 selected = selectedCategoryCode == spec.code,
                 darkTheme = darkTheme,
                 onClick = {
@@ -387,6 +425,7 @@ fun HeritageCategoryFilterBar(
 
 @Composable
 private fun HeritageFilterPill(
+    emoji: String,
     label: String,
     selected: Boolean,
     darkTheme: Boolean,
@@ -413,10 +452,16 @@ private fun HeritageFilterPill(
             color = if (selected) activeBg else inactiveBg,
             border = if (selected) null else BorderStroke(1.dp, inactiveBorder)
         ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
+                Text(
+                    text = emoji,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
                 Text(
                     text = label,
                     fontFamily = NotoSansGujaratiFamily,

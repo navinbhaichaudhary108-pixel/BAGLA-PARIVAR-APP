@@ -536,7 +536,7 @@ fun DigitalIdCardScreen(
                     }
                 }
 
-                // 3b. Permanent Family ID & Member ID Left-Aligned Separate Display + 1-Tap Copy Strip
+                // 3b. Permanent Family ID & Member ID Equal-Width, Equal-Height Bold Copy Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -555,25 +555,26 @@ fun DigitalIdCardScreen(
                         color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
                         border = BorderStroke(1.dp, LuxuryMetallicGold),
                         modifier = Modifier
-                            .weight(0.42f)
-                            .height(42.dp)
+                            .weight(1f)
+                            .height(50.dp)
                             .testTag("copy_family_id_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.Start
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = if (isGu) "ફેમિલી ID" else "Family ID",
-                                    fontSize = 8.5.sp,
-                                    lineHeight = 10.sp,
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
                                     textAlign = TextAlign.Start,
@@ -583,13 +584,15 @@ fun DigitalIdCardScreen(
                                 Text(
                                     text = familyCode,
                                     fontFamily = com.example.ui.theme.InterFontFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    letterSpacing = (-0.2).sp,
                                     fontWeight = FontWeight.Bold,
                                     style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -598,7 +601,7 @@ fun DigitalIdCardScreen(
                                 imageVector = Icons.Filled.ContentCopy,
                                 contentDescription = if (isGu) "ફેમિલી ID કોપી કરો" else "Copy Family ID",
                                 tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -617,25 +620,26 @@ fun DigitalIdCardScreen(
                         color = if (isDark) Color(0xFF332615) else LuxuryCreamGoldFill,
                         border = BorderStroke(1.dp, LuxuryMetallicGold),
                         modifier = Modifier
-                            .weight(0.58f)
-                            .height(42.dp)
+                            .weight(1f)
+                            .height(50.dp)
                             .testTag("copy_member_id_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.Start
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = if (isGu) "મેમ્બર ID" else "Member ID",
-                                    fontSize = 8.5.sp,
-                                    lineHeight = 10.sp,
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDark) LuxuryMetallicGoldSoft else LuxuryInkMuted,
                                     textAlign = TextAlign.Start,
@@ -645,13 +649,15 @@ fun DigitalIdCardScreen(
                                 Text(
                                     text = memberCode,
                                     fontFamily = com.example.ui.theme.InterFontFamily,
-                                    fontSize = 11.sp,
-                                    lineHeight = 14.sp,
+                                    fontSize = 12.sp,
+                                    lineHeight = 15.sp,
+                                    letterSpacing = (-0.2).sp,
                                     fontWeight = FontWeight.Bold,
                                     style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                     color = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
                                     textAlign = TextAlign.Start,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -660,7 +666,7 @@ fun DigitalIdCardScreen(
                                 imageVector = Icons.Filled.ContentCopy,
                                 contentDescription = if (isGu) "મેમ્બર ID કોપી કરો" else "Copy Member ID",
                                 tint = if (isDark) LuxuryMetallicGoldBright else LuxuryRoyalMaroon,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }

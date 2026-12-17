@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -285,8 +286,8 @@ private fun UnifiedDigitalCardHeaderTitles(theme: DigitalIdCardTheme) {
 
 /**
  * 1. FRONT SIDE – આગળની બાજુ (Clean Personal & Contact Identity — NO QR Code)
- * - Left Column: Rounded-rectangle Member Photo (88dp x 104dp) with subtle antique-gold border
- *   (Gujarati initials fallback) + "જોડાવાનું વર્ષ" neatly below.
+ * - Left Column: Vertically centered rounded-rectangle Member Photo (88dp x 104dp) with antique-gold border
+ *   (Gujarati initials fallback).
  * - Right Column: Member's Full Name in Bold 18sp (Noto Serif Gujarati), followed by a clean
  *   2-column aligned list with icons (11.5sp normal muted labels vs 13sp bold dark values):
  *     1) Member ID
@@ -321,9 +322,6 @@ internal fun LuxuryDigitalIdFrontCard(
         ContactAndExportHelpers.resolveIdCardOccupation(member, language)
     }
     val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
-    val joiningYear = remember(member, memberCode, language) {
-        ContactAndExportHelpers.resolveJoiningYearDisplay(member, memberCode, language)
-    }
 
     LuxurySmartCardShell(
         familyCode = familyCode,
@@ -339,11 +337,13 @@ internal fun LuxuryDigitalIdFrontCard(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left Column: Rounded-Rectangle Member Photo (88dp x 104dp) + "જોડાવાનું વર્ષ" below
+            // Left Column: Vertically Centered Rounded-Rectangle Member Photo (88dp x 104dp)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.width(88.dp)
+                modifier = Modifier
+                    .width(88.dp)
+                    .fillMaxHeight()
             ) {
                 RoundedGoldPortraitBox(
                     member = member,
@@ -351,52 +351,6 @@ internal fun LuxuryDigitalIdFrontCard(
                     height = 104.dp,
                     accentColor = Color(theme.headerStartArgb)
                 )
-
-                Spacer(Modifier.height(8.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (theme.isDarkSurface) {
-                        IdCardMetallicGoldBright.copy(alpha = 0.14f)
-                    } else {
-                        IdCardCreamGoldFill.copy(alpha = 0.92f)
-                    },
-                    border = BorderStroke(0.8.dp, accentBorder.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("digital_id_joining_year")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Text(
-                            text = if (isGu) "જોડાવાનું વર્ષ" else "Joined Year",
-                            fontFamily = NotoSansGujaratiFamily,
-                            fontSize = 9.5.sp,
-                            lineHeight = 11.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = labelInk,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Text(
-                            text = joiningYear,
-                            fontFamily = NotoSansGujaratiFamily,
-                            fontSize = 12.sp,
-                            lineHeight = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primaryInk,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
             }
 
             // Right Column: Full Name (Bold 18sp Noto Serif Gujarati) + 6 Clean Aligned Detail Rows

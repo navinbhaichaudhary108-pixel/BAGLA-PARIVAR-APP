@@ -7,14 +7,19 @@ import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -337,15 +343,35 @@ fun HeritageAndBalGokulScreen(
                 },
                 actions = {
                     if (subTab == 0) {
-                        IconButton(
-                            onClick = onOpenSarthiAi,
-                            modifier = Modifier.testTag("heritage_navin_ai_action")
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onOpenSarthiAi)
+                                .testTag("heritage_navin_ai_action"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = if (isGu) "Navin AI ને વારસા વિશે પૂછો" else "Ask Navin AI",
-                                tint = sageAccent
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (darkTheme) Color(0xFF22332B) else Color(0xFFF4F8F5),
+                                border = BorderStroke(1.dp, HeritageAntiqueGold),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isGu) "✨ AI પૂછો" else "✨ Ask AI",
+                                        fontFamily = NotoSansGujaratiFamily,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = sageAccent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -408,7 +434,15 @@ fun HeritageAndBalGokulScreen(
                     HeritageKuldeviHeroCard(
                         heroData = heroData,
                         isGu = isGu,
-                        onOpenMap = { loc, name -> openMapsLocation(loc, name) }
+                        onOpenMap = { loc, name -> openMapsLocation(loc, name) },
+                        onShareTemple = {
+                            val shareText = FamilyHeritageHelper.buildShareTempleInfoText(heroData, isGu)
+                            ContactAndExportHelpers.shareToWhatsApp(
+                                context = context,
+                                text = shareText,
+                                title = heroData.kuldeviName
+                            )
+                        }
                     )
                 }
 
@@ -430,8 +464,8 @@ fun HeritageAndBalGokulScreen(
                             darkTheme = darkTheme,
                             hasCategoryFilter = selectedCategory != null,
                             onResetFilter = { selectedCategory = null },
-                            onAddHeritage = {
-                                presetHeritageCategory = selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
+                            onAddHeritage = { presetCat ->
+                                presetHeritageCategory = presetCat ?: selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
                                 editingHeritageRecord = null
                                 showHeritageDialog = true
                             }
@@ -457,41 +491,41 @@ fun HeritageAndBalGokulScreen(
                             onDelete = { recordPendingDelete = rec }
                         )
                     }
-                }
 
-                // 5. Single Full-Width Outlined "+ નવો વારસો ઉમેરો" Button below list
-                item(key = "heritage_add_bottom_cta") {
-                    OutlinedButton(
-                        onClick = {
-                            presetHeritageCategory = selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
-                            editingHeritageRecord = null
-                            showHeritageDialog = true
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.2.dp, sageAccent),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
-                            contentColor = sageAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("heritage_add_bottom_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = sageAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (isGu) "નવો વારસો ઉમેરો" else "Add New Heritage",
-                            fontFamily = NotoSansGujaratiFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = sageAccent
-                        )
+                    // 5. Single Full-Width Outlined "+ નવો વારસો ઉમેરો" Button below list
+                    item(key = "heritage_add_bottom_cta") {
+                        OutlinedButton(
+                            onClick = {
+                                presetHeritageCategory = selectedCategory ?: FamilyHeritageHelper.CAT_KULDEVI
+                                editingHeritageRecord = null
+                                showHeritageDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, sageAccent),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (darkTheme) Color(0xFF1F2421) else Color.White,
+                                contentColor = sageAccent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("heritage_add_bottom_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = sageAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isGu) "નવો વારસો ઉમેરો" else "Add New Heritage",
+                                fontFamily = NotoSansGujaratiFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sageAccent
+                            )
+                        }
                     }
                 }
             } else {
@@ -787,13 +821,14 @@ fun HeritageAndBalGokulScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeritageArchiveEmptyState(
     isGu: Boolean,
     darkTheme: Boolean,
     hasCategoryFilter: Boolean,
     onResetFilter: () -> Unit,
-    onAddHeritage: () -> Unit
+    onAddHeritage: (String?) -> Unit
 ) {
     val cardBg = if (darkTheme) Color(0xFF1F2421) else Color.White
     val cardBorder = if (darkTheme) Color(0xFF33443B) else Color(0xFFE2E8E4)
@@ -812,7 +847,7 @@ private fun HeritageArchiveEmptyState(
                 .fillMaxWidth()
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
                 shape = CircleShape,
@@ -852,25 +887,107 @@ private fun HeritageArchiveEmptyState(
                 textAlign = TextAlign.Center
             )
             if (hasCategoryFilter) {
-                TextButton(onClick = onResetFilter) {
-                    Text(
-                        text = if (isGu) "બધી શ્રેણીઓ જુઓ" else "Show All Categories",
-                        color = sageAccent,
-                        fontWeight = FontWeight.Bold
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onResetFilter,
+                        border = BorderStroke(1.dp, sageAccent),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text(
+                            text = if (isGu) "બધી શ્રેણીઓ જુઓ" else "Show All Categories",
+                            color = sageAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Button(
+                        onClick = { onAddHeritage(null) },
+                        colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("heritage_empty_add_btn")
+                    ) {
+                        Text(
+                            text = if (isGu) "+ નવો વારસો ઉમેરો" else "+ Add New Heritage",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             } else {
                 Button(
-                    onClick = onAddHeritage,
+                    onClick = { onAddHeritage(null) },
                     colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.height(48.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("heritage_empty_add_btn")
                 ) {
                     Text(
-                        text = if (isGu) "+ પહેલો વારસો ઉમેરો" else "+ Add First Record",
+                        text = if (isGu) "+ નવો વારસો ઉમેરો" else "+ Add New Heritage",
+                        fontFamily = NotoSansGujaratiFamily,
                         color = Color.White,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
                     )
+                }
+
+                // 3 Quick-Start Category Chips
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val quickStarts = listOf(
+                        Triple(
+                            FamilyHeritageHelper.CAT_KULDEVI,
+                            if (isGu) "+ કુળદેવી ઇતિહાસ" else "+ Kuldevi History",
+                            "heritage_quick_kuldevi"
+                        ),
+                        Triple(
+                            FamilyHeritageHelper.CAT_ELDERS,
+                            if (isGu) "+ વડીલની જીવનગાથા" else "+ Elder Biography",
+                            "heritage_quick_elders"
+                        ),
+                        Triple(
+                            FamilyHeritageHelper.CAT_PHOTOS,
+                            if (isGu) "+ ઐતિહાસિક ફોટો" else "+ Historic Photo",
+                            "heritage_quick_photos"
+                        )
+                    )
+                    quickStarts.forEach { (categoryCode, label, tag) ->
+                        Surface(
+                            onClick = { onAddHeritage(categoryCode) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (darkTheme) Color(0xFF26352E) else Color(0xFFF4F8F5),
+                            border = BorderStroke(
+                                1.dp,
+                                if (darkTheme) HeritageAntiqueGold else RoyalSageGreen.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
+                                .testTag(tag)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontFamily = NotoSansGujaratiFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = sageAccent,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

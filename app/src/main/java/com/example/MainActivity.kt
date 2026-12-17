@@ -144,7 +144,6 @@ import com.example.ui.screens.AppCreatorScreen
 import com.example.ui.screens.ParivarMusicStudioScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
-import com.example.ui.screens.AiAgentScreen
 import com.example.ui.screens.SarthiAiScreen
 import com.example.ui.screens.SettingsAndApkOverlayScreen
 import com.example.ui.screens.SmartNotebookRootScreen
@@ -1002,11 +1001,11 @@ private fun BaglaAppScaffold(
     var showDigitalIdOverlay by remember { mutableStateOf(false) }
     var showFamilyProfilesOverlay by remember { mutableStateOf(false) }
     var showSarthiAiOverlay by remember { mutableStateOf(false) }
+    var sarthiPrefillPrompt by remember { mutableStateOf<String?>(null) }
     var showEventsOverlay by remember { mutableStateOf(false) }
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
-    var showAiAgentOverlay by remember { mutableStateOf(false) }
     var showMusicStudioOverlay by remember { mutableStateOf(false) }
     var showSmartNotebookOverlay by remember { mutableStateOf(false) }
     var showSettingsApkOverlay by remember { mutableStateOf(false) }
@@ -1131,7 +1130,6 @@ private fun BaglaAppScaffold(
             showDirectoryOverlay = false
             showRelationshipFinderOverlay = false
             showAppCreatorOverlay = false
-            showAiAgentOverlay = false
             showMusicStudioOverlay = false
             showSmartNotebookOverlay = false
             showSettingsApkOverlay = false
@@ -1153,7 +1151,6 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay = false
         showRelationshipFinderOverlay = false
         showAppCreatorOverlay = false
-        showAiAgentOverlay = false
         showMusicStudioOverlay = false
         showSmartNotebookOverlay = false
         showSettingsApkOverlay = false
@@ -1197,7 +1194,6 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay ||
         showRelationshipFinderOverlay ||
         showAppCreatorOverlay ||
-        showAiAgentOverlay ||
         showMusicStudioOverlay ||
         showSmartNotebookOverlay ||
         showSettingsApkOverlay ||
@@ -1311,39 +1307,6 @@ private fun BaglaAppScaffold(
                 )
             }
 
-            // 2d. Standalone Independent "AI Agent" Overlay (completely isolated from Navin AI)
-            showAiAgentOverlay -> {
-                AiAgentScreen(
-                    agentViewModel = aiAgentViewModel,
-                    members = members,
-                    familyProfiles = familyProfiles,
-                    smartNotes = smartNotes,
-                    language = language,
-                    isAdmin = isAdmin || isLocalMode,
-                    onSaveMember = onSaveMember,
-                    onBulkUpdateMembers = onBulkUpdateMembers,
-                    onSaveEvent = onSaveEvent,
-                    onSaveSmartNote = onSaveSmartNote,
-                    onDeleteSmartNote = onDeleteSmartNote,
-                    onOpenMember = { memberId -> activeMemberProfileId = memberId },
-                    onOpenDigitalIdCard = { memberId ->
-                        digitalIdMemberId = memberId
-                        showDigitalIdOverlay = true
-                    },
-                    onHighlightPathInTree = { pathIds, label ->
-                        treeHighlightedPathIds = pathIds
-                        treeHighlightLabel = label
-                        showAiAgentOverlay = false
-                        selectedTab = MainTab.TREE
-                    },
-                    onOpenSettings = {
-                        showAiAgentOverlay = false
-                        selectedTab = MainTab.PROFILE
-                    },
-                    onBack = { showAiAgentOverlay = false }
-                )
-            }
-
             // 2e. AI Heritage & Celebration Music Studio Overlay ("🎵 પરિવાર મ્યુઝિક અને ધૂન સ્ટુડિયો")
             showMusicStudioOverlay -> {
                 ParivarMusicStudioScreen(
@@ -1402,10 +1365,13 @@ private fun BaglaAppScaffold(
                     ) {
                         SarthiAiScreen(
                             aiViewModel = aiViewModel,
+                            agentViewModel = aiAgentViewModel,
                             members = members,
                             familyProfiles = familyProfiles,
                             events = events,
+                            smartNotes = smartNotes,
                             language = language,
+                            isAdmin = isAdmin || isLocalMode,
                             businesses = businesses,
                             communityRecords = communityRecords,
                             onOpenMember = { m ->
@@ -1424,7 +1390,24 @@ private fun BaglaAppScaffold(
                             onOpenMusicStudio = {
                                 showSarthiAiOverlay = false
                                 showMusicStudioOverlay = true
-                            }
+                            },
+                            onSaveMember = onSaveMember,
+                            onBulkUpdateMembers = onBulkUpdateMembers,
+                            onSaveEvent = onSaveEvent,
+                            onSaveSmartNote = onSaveSmartNote,
+                            onDeleteSmartNote = onDeleteSmartNote,
+                            onOpenDigitalIdCard = { memberId ->
+                                digitalIdMemberId = memberId
+                                showDigitalIdOverlay = true
+                            },
+                            onHighlightPathInTree = { pathIds, label ->
+                                treeHighlightedPathIds = pathIds
+                                treeHighlightLabel = label
+                                showSarthiAiOverlay = false
+                                selectedTab = MainTab.TREE
+                            },
+                            initialDraftPrompt = sarthiPrefillPrompt,
+                            onConsumeInitialDraftPrompt = { sarthiPrefillPrompt = null }
                         )
                     }
                 }
@@ -1478,7 +1461,17 @@ private fun BaglaAppScaffold(
                             onSaveProfile = onSaveFamilyProfile,
                             onDeleteProfile = onDeleteFamilyProfile,
                             onOpenMember = { memberId -> activeMemberProfileId = memberId },
-                            onLinkBranchToAncestor = onLinkBranchToAncestor
+                            onLinkBranchToAncestor = onLinkBranchToAncestor,
+                            onOpenTree = { targetProfile, scopedMembers ->
+                                val highlightIds = buildSet {
+                                    if (targetProfile.headMemberId.isNotBlank()) add(targetProfile.headMemberId)
+                                    scopedMembers.forEach { add(it.id) }
+                                }
+                                treeHighlightedPathIds = highlightIds
+                                treeHighlightLabel = targetProfile.displayTitle(language)
+                                showFamilyProfilesOverlay = false
+                                selectedTab = MainTab.TREE
+                            }
                         )
                     }
                 }
@@ -1532,7 +1525,18 @@ private fun BaglaAppScaffold(
                             currentUserName = userName,
                             onSaveRecord = saveCommunityRecordWithSelfMute,
                             onDeleteRecord = onDeleteCommunityRecord,
-                            onOpenSarthiAi = { showSarthiAiOverlay = true },
+                            onOpenSarthiAi = {
+                                sarthiPrefillPrompt = if (ecoHub == EcosystemHubType.HERITAGE_BAL_GOKUL) {
+                                    if (language == AppLanguage.GUJARATI) {
+                                        "બગલા પરિવારના કુળદેવી ચામુંડા માઁ (રાણેસરી), ગોવદાભાઈ કુળ-ગોત્ર, અને પરિવાર વારસાના ઇતિહાસ-પરંપરાઓ વિશે વિગતવાર સમજાવો."
+                                    } else {
+                                        "Tell me about Bagla Parivar's Kuldevi Chamunda Maa (Ranesari), Govdabhai clan lineage, and our family heritage archive."
+                                    }
+                                } else {
+                                    null
+                                }
+                                showSarthiAiOverlay = true
+                            },
                             onBack = { activeEcosystemHub = null }
                         )
                     }
@@ -1807,7 +1811,6 @@ private fun BaglaAppScaffold(
                     onNavigateToEvents = { showEventsOverlay = true },
                     onNavigateToProfile = { showSettingsApkOverlay = true },
                     onOpenAppCreator = { showAppCreatorOverlay = true },
-                    onOpenAiAgent = { showAiAgentOverlay = true },
                     onOpenMusicStudio = { showMusicStudioOverlay = true },
                     onOpenSmartNotebook = { showSmartNotebookOverlay = true },
                     unreadNoticesCount = feedEvaluation.unreadCount,
@@ -1845,10 +1848,13 @@ private fun BaglaAppScaffold(
 
                 MainTab.SARTHI_AI -> SarthiAiScreen(
                     aiViewModel = aiViewModel,
+                    agentViewModel = aiAgentViewModel,
                     members = members,
                     familyProfiles = familyProfiles,
                     events = events,
+                    smartNotes = smartNotes,
                     language = language,
+                    isAdmin = isAdmin || isLocalMode,
                     businesses = businesses,
                     communityRecords = communityRecords,
                     onOpenMember = { m -> activeMemberProfileId = m.id },
@@ -1860,7 +1866,22 @@ private fun BaglaAppScaffold(
                     },
                     onOpenSettings = { selectedTab = MainTab.PROFILE },
                     onInputFocusChanged = { active -> isSarthiChatInputActive = active },
-                    onOpenMusicStudio = { showMusicStudioOverlay = true }
+                    onOpenMusicStudio = { showMusicStudioOverlay = true },
+                    onSaveMember = onSaveMember,
+                    onBulkUpdateMembers = onBulkUpdateMembers,
+                    onSaveEvent = onSaveEvent,
+                    onSaveSmartNote = onSaveSmartNote,
+                    onDeleteSmartNote = onDeleteSmartNote,
+                    onOpenDigitalIdCard = { memberId ->
+                        digitalIdMemberId = memberId
+                        showDigitalIdOverlay = true
+                    },
+                    onHighlightPathInTree = { pathIds, label ->
+                        treeHighlightedPathIds = pathIds
+                        treeHighlightLabel = label
+                        showSarthiAiOverlay = false
+                        selectedTab = MainTab.TREE
+                    }
                 )
 
                 MainTab.BUSINESS -> BusinessHubScreen(

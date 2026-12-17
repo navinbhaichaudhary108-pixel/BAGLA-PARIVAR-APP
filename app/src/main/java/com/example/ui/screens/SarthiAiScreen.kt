@@ -12,6 +12,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
@@ -74,6 +76,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -113,12 +116,15 @@ import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.LocalEcosystemStore
+import com.example.data.SmartNote
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.GmailAssistantClient
 import com.example.domain.NavinAiAssistMode
 import com.example.domain.NavinAiMediaHelpers
 import com.example.domain.NavinAiPdfExporter
 import com.example.domain.NavinVoiceConversationBridge
 import com.example.domain.PendingAiAttachment
+import com.example.domain.PersonalAssistantHelpers
 import com.example.domain.SarthiTextSanitizer
 import com.example.ui.components.AiApiKeySetupDialog
 import com.example.ui.components.NavinAiAttachmentSheet
@@ -158,6 +164,7 @@ import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
 import com.example.ui.theme.navinEditorialUiFontFamily
+import com.example.viewmodel.AiAgentViewModel
 import com.example.viewmodel.AiChatMessage
 import com.example.viewmodel.AiChatSession
 import com.example.viewmodel.SarthiAiViewModel
@@ -190,12 +197,34 @@ fun SarthiAiScreen(
     onOpenInTree: (FamilyMember) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
-    onOpenMusicStudio: () -> Unit = {}
+    onOpenMusicStudio: () -> Unit = {},
+    initialDraftPrompt: String? = null,
+    onConsumeInitialDraftPrompt: () -> Unit = {},
+    agentViewModel: AiAgentViewModel? = null,
+    smartNotes: List<SmartNote> = emptyList(),
+    isAdmin: Boolean = false,
+    onSaveMember: (FamilyMember, () -> Unit) -> Unit = { _, cb -> cb() },
+    onBulkUpdateMembers: (List<String>, String, String, (Result<Int>) -> Unit) -> Unit = { _, _, _, cb -> cb(Result.success(0)) },
+    onSaveEvent: (FamilyEvent, () -> Unit) -> Unit = { _, cb -> cb() },
+    onSaveSmartNote: (SmartNote, (Result<SmartNote>) -> Unit) -> Unit = { n, cb -> cb(Result.success(n)) },
+    onDeleteSmartNote: (String) -> Unit = {},
+    onOpenDigitalIdCard: (String) -> Unit = {},
+    onHighlightPathInTree: (Set<String>, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val uiState by aiViewModel.uiState.collectAsStateWithLifecycle()
+
+    val resolvedAgentVm = agentViewModel ?: remember(context) {
+        val store = aiViewModel.resolveEcoStore() ?: LocalEcosystemStore(context)
+        AiAgentViewModel(
+            appContext = context.applicationContext,
+            ecosystemStore = store,
+            sessionOwnerKey = "navin_agent_shared"
+        )
+    }
+    val agentUiState by resolvedAgentVm.uiState.collectAsStateWithLifecycle()
 
     val coroutineScope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
@@ -208,11 +237,23 @@ fun SarthiAiScreen(
     var navinOverflowExpanded by remember { mutableStateOf(false) }
     var pendingAttachment by remember { mutableStateOf<PendingAiAttachment?>(null) }
     var activeMode by remember { mutableStateOf(NavinAiAssistMode.AUTO) }
+    var workspaceMode by rememberSaveable { mutableStateOf(NavinAiWorkspaceMode.CHAT) }
+    var voiceReplyEnabled by rememberSaveable { mutableStateOf(false) }
     var preparingAttachment by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     LaunchedEffect(Unit) {
         aiViewModel.syncCloudAiSettings(context)
+        resolvedAgentVm.syncCloudAiSettings(context)
+    }
+
+    LaunchedEffect(initialDraftPrompt) {
+        val draft = initialDraftPrompt?.trim().orEmpty()
+        if (draft.isNotEmpty()) {
+            workspaceMode = NavinAiWorkspaceMode.CHAT
+            input = draft
+            onConsumeInitialDraftPrompt()
+        }
     }
 
     // Hands-Free Two-Way Live Voice Conversation state
@@ -224,10 +265,12 @@ fun SarthiAiScreen(
     }
     var livePartialTranscript by remember { mutableStateOf("") }
     var lastAutoSpokenMsgId by remember { mutableStateOf<String?>(null) }
+    var lastAutoSpokenAgentMsgId by remember { mutableStateOf<String?>(null) }
     var pendingAutoListenAfterTts by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
     val isImeVisible = WindowInsets.isImeVisible
     val listState = rememberLazyListState()
+    val agentListState = rememberLazyListState()
 
     val canvasBg = if (isDark) NavinDarkCanvasTop else NavinEditorialCream
     val elevatedPillBg = if (isDark) Color(0xFF1F2421) else Color.White
@@ -284,6 +327,94 @@ fun SarthiAiScreen(
             mode = modeOverride,
             isLiveVoiceMode = fromLiveVoice
         )
+    }
+
+    fun sendAgentQuery(queryText: String) {
+        val trimmed = queryText.trim()
+        if (trimmed.isEmpty() || agentUiState.isThinking) return
+        voiceNotice = null
+        stopSpeaking()
+        resolvedAgentVm.sendCommand(
+            rawInput = trimmed,
+            members = members,
+            familyProfiles = familyProfiles,
+            language = language,
+            isAdmin = isAdmin,
+            smartNotes = smartNotes
+        )
+    }
+
+    fun sendUnifiedComposerInput(queryText: String) {
+        if (workspaceMode == NavinAiWorkspaceMode.AGENT && pendingAttachment == null) {
+            sendAgentQuery(queryText)
+        } else {
+            sendQuery(queryText)
+        }
+    }
+
+    // Gmail OAuth & Device Contacts / Call Launchers for Agent Action Cards
+    val gmailConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val token = if (result.resultCode == Activity.RESULT_OK) {
+            GmailAssistantClient.extractTokenFromConsentResult(context, result.data)
+        } else {
+            null
+        }
+        resolvedAgentVm.setGmailAccessTokenAndRetry(token)
+        if (token.isNullOrBlank() && result.resultCode != Activity.RESULT_CANCELED) {
+            Toast.makeText(
+                context,
+                if (isGu) "Gmail પરવાનગી પૂર્ણ થઈ શકી નથી." else "Gmail authorization incomplete.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(agentUiState.pendingGmailConsentIntent) {
+        val pending = agentUiState.pendingGmailConsentIntent ?: return@LaunchedEffect
+        runCatching {
+            gmailConsentLauncher.launch(IntentSenderRequest.Builder(pending).build())
+        }.onFailure {
+            resolvedAgentVm.dismissPendingGmailConsent()
+        }
+    }
+
+    var pendingContactRefresh by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingContactRefresh
+        pendingContactRefresh = null
+        if (granted && pending != null) {
+            resolvedAgentVm.refreshPhoneContactsOnCard(pending.first, pending.second, members, language)
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                if (isGu) "ફોન કોન્ટેક્ટ્સ વાંચવાની પરવાનગી મળી નથી." else "Contacts permission denied.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    var pendingCallPhone by remember { mutableStateOf<String?>(null) }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val num = pendingCallPhone
+        pendingCallPhone = null
+        if (!num.isNullOrBlank()) {
+            PersonalAssistantHelpers.placePhoneCallOrDial(context, num)
+        }
+    }
+
+    fun handlePlaceCall(phone: String) {
+        if (PersonalAssistantHelpers.hasCallPhonePermission(context)) {
+            PersonalAssistantHelpers.placePhoneCallOrDial(context, phone)
+        } else {
+            pendingCallPhone = phone
+            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
     }
 
     // 1. Zero-Permission Photo Picker Launcher (Google Play Policy compliant)
@@ -403,12 +534,16 @@ fun SarthiAiScreen(
             if (!spoken.isNullOrBlank()) {
                 voiceNotice = null
                 input = ""
-                sendQuery(
-                    queryText = spoken,
-                    attachmentOverride = if (liveVoiceActive) null else pendingAttachment,
-                    modeOverride = if (liveVoiceActive) NavinAiAssistMode.AUTO else activeMode,
-                    fromLiveVoice = liveVoiceActive
-                )
+                if (workspaceMode == NavinAiWorkspaceMode.AGENT && !liveVoiceActive) {
+                    sendAgentQuery(spoken)
+                } else {
+                    sendQuery(
+                        queryText = spoken,
+                        attachmentOverride = if (liveVoiceActive) null else pendingAttachment,
+                        modeOverride = if (liveVoiceActive) NavinAiAssistMode.AUTO else activeMode,
+                        fromLiveVoice = liveVoiceActive
+                    )
+                }
             }
         }
     }
@@ -692,6 +827,37 @@ fun SarthiAiScreen(
         }
     }
 
+    // Automatically speak AI/Agent replies aloud when "🔊 વૉઇસ જવાબ" toggle is ON
+    LaunchedEffect(
+        voiceReplyEnabled,
+        workspaceMode,
+        uiState.busy,
+        uiState.messages.size,
+        agentUiState.isThinking,
+        agentUiState.messages.size
+    ) {
+        if (!voiceReplyEnabled || liveVoiceActive || !ttsReady) return@LaunchedEffect
+        if (workspaceMode == NavinAiWorkspaceMode.AGENT) {
+            if (agentUiState.isThinking) return@LaunchedEffect
+            val latestAgent = agentUiState.messages.lastOrNull { !it.isUser } ?: return@LaunchedEffect
+            if (latestAgent.id != lastAutoSpokenAgentMsgId) {
+                lastAutoSpokenAgentMsgId = latestAgent.id
+                voiceBridge.speak(
+                    utteranceId = latestAgent.id,
+                    rawText = latestAgent.text,
+                    bcp47Locale = if (isGu) "gu-IN" else "en-IN"
+                )
+            }
+        } else {
+            if (uiState.busy) return@LaunchedEffect
+            val latestAi = uiState.messages.lastOrNull { !it.fromUser } ?: return@LaunchedEffect
+            if (latestAi.id != lastAutoSpokenMsgId) {
+                lastAutoSpokenMsgId = latestAi.id
+                speakMessage(latestAi)
+            }
+        }
+    }
+
     // Automatically resume listening 400ms after TTS UtteranceProgressListener.onDone() finishes
     LaunchedEffect(pendingAutoListenAfterTts, liveVoiceActive, uiState.busy) {
         if (pendingAutoListenAfterTts && liveVoiceActive && !uiState.busy) {
@@ -715,6 +881,14 @@ fun SarthiAiScreen(
             listState.animateScrollToItem((total - 1).coerceAtLeast(0))
         }
     }
+    LaunchedEffect(agentUiState.messages.size, agentUiState.isThinking, workspaceMode) {
+        if (workspaceMode == NavinAiWorkspaceMode.AGENT) {
+            val total = agentUiState.messages.size + if (agentUiState.isThinking) 1 else 0
+            if (total > 0) {
+                agentListState.animateScrollToItem(total)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -722,8 +896,8 @@ fun SarthiAiScreen(
             .background(canvasBg)
             .imePadding()
     ) {
-        // Ultra-subtle botanical watermark only on the serene welcome screen; keep chat canvas pure Notion paper
-        if (isEmptyConversation) {
+        // Ultra-subtle botanical watermark only on the serene welcome screen in Chat mode; keep canvas pure Notion paper
+        if (workspaceMode == NavinAiWorkspaceMode.CHAT && isEmptyConversation) {
             NavinAiBotanicalWatermarkCanvas(
                 isDark = isDark,
                 modifier = Modifier.fillMaxSize()
@@ -731,7 +905,7 @@ fun SarthiAiScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Unclipped Top Header: Navin AI + Subtitle & 3 Uniform #1E4635-Outlined Pills
+            // 1. Unclipped Top Header: Navin AI + Compact Live/History/⋮ + 2-Mode Toggle + Quick-Action Pills
             val headerPillOutline = if (isDark) RoyalSageGreenDarkAccent.copy(alpha = 0.65f) else RoyalSageGreen
             val headerPillInk = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
 
@@ -743,7 +917,7 @@ fun SarthiAiScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     NavinAiBanyanEmblem(
@@ -759,8 +933,8 @@ fun SarthiAiScreen(
                             text = "Navin AI",
                             style = TextStyle(
                                 fontFamily = NavinEditorialHeadingFamily,
-                                fontSize = 19.5.sp,
-                                lineHeight = 24.sp,
+                                fontSize = 19.sp,
+                                lineHeight = 23.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.15.sp,
                                 platformStyle = gujaratiSafePlatformStyle
@@ -773,10 +947,10 @@ fun SarthiAiScreen(
                             text = if (isGu) "બગલા પરિવારનો ડિજિટલ સહાયક" else "Digital Assistant of Bagla Parivar",
                             style = TextStyle(
                                 fontFamily = uiFont,
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Medium,
-                                letterSpacing = 0.2.sp,
+                                letterSpacing = 0.15.sp,
                                 platformStyle = gujaratiSafePlatformStyle
                             ),
                             color = mutedInk,
@@ -784,6 +958,52 @@ fun SarthiAiScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    // Compact Live Voice Pill
+                    Surface(
+                        onClick = {
+                            workspaceMode = NavinAiWorkspaceMode.CHAT
+                            toggleLiveVoiceMode()
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = if (liveVoiceActive) RoyalSageGreen else Color.Transparent,
+                        border = BorderStroke(1.dp, headerPillOutline),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(34.dp)
+                            .testTag("navin_ai_live_voice_toggle")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (liveVoiceActive) {
+                                    if (isGu) "🎙️ ચાલુ" else "🎙️ Live"
+                                } else {
+                                    if (isGu) "🎙️ લાઈવ" else "🎙️ Live"
+                                },
+                                fontFamily = uiFont,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (liveVoiceActive) Color.White else headerPillInk,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { showHistoryDialog = true },
+                        modifier = Modifier.testTag("navin_ai_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = if (isGu) "ચેટ હિસ્ટ્રી" else "Chat History",
+                            tint = headingInk
+                        )
+                    }
+
                     Box {
                         IconButton(
                             onClick = { navinOverflowExpanded = true },
@@ -799,6 +1019,85 @@ fun SarthiAiScreen(
                             expanded = navinOverflowExpanded,
                             onDismissRequest = { navinOverflowExpanded = false }
                         ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (isGu) "🔄 નવી ચેટ" else "🔄 New Chat")
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = null,
+                                        tint = RoyalSageGreen
+                                    )
+                                },
+                                onClick = {
+                                    navinOverflowExpanded = false
+                                    stopSpeaking()
+                                    stopContinuousListening()
+                                    voiceNotice = null
+                                    input = ""
+                                    pendingAttachment = null
+                                    activeMode = NavinAiAssistMode.AUTO
+                                    if (workspaceMode == NavinAiWorkspaceMode.AGENT) {
+                                        resolvedAgentVm.clearSession()
+                                    } else {
+                                        aiViewModel.clearChat()
+                                    }
+                                },
+                                modifier = Modifier.testTag("sarthi_ai_clear_button")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            if (isGu) "🔊 વૉઇસ જવાબ" else "🔊 Voice Reply"
+                                        )
+                                        if (voiceReplyEnabled) {
+                                            Text(
+                                                text = if (isGu) "(ચાલુ)" else "(ON)",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = RoyalSageGreen
+                                            )
+                                        }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = null,
+                                        tint = RoyalSageGreen
+                                    )
+                                },
+                                trailingIcon = if (voiceReplyEnabled) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = RoyalSageGreen,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    navinOverflowExpanded = false
+                                    val next = !voiceReplyEnabled
+                                    voiceReplyEnabled = next
+                                    if (!next) {
+                                        stopSpeaking()
+                                    } else {
+                                        if (workspaceMode == NavinAiWorkspaceMode.AGENT) {
+                                            lastAutoSpokenAgentMsgId = agentUiState.messages.lastOrNull { !it.isUser }?.id
+                                        } else {
+                                            lastAutoSpokenMsgId = uiState.messages.lastOrNull { !it.fromUser }?.id
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("navin_ai_voice_reply_menu_item")
+                            )
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -822,131 +1121,33 @@ fun SarthiAiScreen(
                     }
                 }
 
-                // Full-Width 3-Equal-Column Header Action Bar: 🎙️ લાઈવ વૉઇસ | + નવી ચેટ | ચેટ હિસ્ટ્રી
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val actionButtonFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
-                    val actionSurfaceColor = if (isDark) Color(0xFF1F2421) else Color.White
-
-                    Surface(
-                        onClick = { toggleLiveVoiceMode() },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (liveVoiceActive) RoyalSageGreen else actionSurfaceColor,
-                        border = BorderStroke(1.dp, headerPillOutline),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("navin_ai_live_voice_toggle")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (liveVoiceActive) {
-                                    if (isGu) "🎙️ લાઈવ ચાલુ" else "🎙️ Live On"
-                                } else {
-                                    if (isGu) "🎙️ લાઈવ વૉઇસ" else "🎙️ Live Voice"
-                                },
-                                style = TextStyle(
-                                    fontFamily = actionButtonFont,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.1.sp,
-                                    platformStyle = gujaratiSafePlatformStyle
-                                ),
-                                color = if (liveVoiceActive) Color.White else headerPillInk,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Surface(
-                        onClick = {
-                            stopSpeaking()
+                // 2-Mode Toggle: 💬 સામાન્ય ચેટ | ⚡ સ્માર્ટ એજન્ટ
+                NavinAiWorkspaceModeToggle(
+                    selectedMode = workspaceMode,
+                    isGu = isGu,
+                    isDark = isDark,
+                    onSelectMode = { mode ->
+                        workspaceMode = mode
+                        if (mode == NavinAiWorkspaceMode.AGENT) {
+                            liveVoiceActive = false
                             stopContinuousListening()
-                            voiceNotice = null
-                            input = ""
-                            pendingAttachment = null
-                            activeMode = NavinAiAssistMode.AUTO
-                            aiViewModel.clearChat()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = actionSurfaceColor,
-                        border = BorderStroke(1.dp, headerPillOutline),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("sarthi_ai_clear_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isGu) "+ નવી ચેટ" else "+ New Chat",
-                                style = TextStyle(
-                                    fontFamily = actionButtonFont,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.1.sp,
-                                    platformStyle = gujaratiSafePlatformStyle
-                                ),
-                                color = headerPillInk,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
+                )
 
-                    Surface(
-                        onClick = { showHistoryDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        color = actionSurfaceColor,
-                        border = BorderStroke(1.dp, headerPillOutline),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .testTag("navin_ai_history_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isGu) "ચેટ હિસ્ટ્રી" else "Chat History",
-                                style = TextStyle(
-                                    fontFamily = actionButtonFont,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.1.sp,
-                                    platformStyle = gujaratiSafePlatformStyle
-                                ),
-                                color = headerPillInk,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                // Quick-Action Shortcut Pills (👥 સભ્યો, 🩸 બ્લડ ગ્રુપ, 🪪 ID કાર્ડ, 📍 નકશો / રસ્તો, 🌤️ હવામાન, 🚌 પ્રવાસ, ...)
+                NavinAiQuickActionStrip(
+                    isGu = isGu,
+                    isDark = isDark,
+                    enabled = !agentUiState.isThinking,
+                    onSelectStarter = { starter ->
+                        workspaceMode = NavinAiWorkspaceMode.AGENT
+                        liveVoiceActive = false
+                        stopContinuousListening()
+                        sendAgentQuery(if (isGu) starter.promptGu else starter.promptEn)
                     }
-                }
+                )
+
                 HorizontalDivider(thickness = 1.dp, color = dividerColor)
             }
 
@@ -1009,8 +1210,78 @@ fun SarthiAiScreen(
                 }
             }
 
-            // 2. Main Editorial Area: Ultra-Clean Minimalist Welcome Canvas OR Full-Width Document Thread
-            if (isEmptyConversation) {
+            // 2. Main Editorial Area: Smart Agent Action Stream OR Minimalist Chat Welcome / Document Thread
+            if (workspaceMode == NavinAiWorkspaceMode.AGENT) {
+                NavinAiAgentWorkspaceStream(
+                    uiState = agentUiState,
+                    listState = agentListState,
+                    isGu = isGu,
+                    isDark = isDark,
+                    isAdmin = isAdmin,
+                    memberCount = members.size,
+                    language = language,
+                    modifier = Modifier.weight(1f),
+                    onRunPrompt = { prompt -> sendAgentQuery(prompt) },
+                    onOpenMember = { memberId ->
+                        members.firstOrNull { it.id == memberId }?.let(onOpenMember)
+                    },
+                    onOpenDigitalIdCard = onOpenDigitalIdCard,
+                    onHighlightPathInTree = onHighlightPathInTree,
+                    onConfirmAddMember = { draft ->
+                        resolvedAgentVm.confirmAddMemberDraft(draft, onSaveMember, language)
+                    },
+                    onCancelAddMember = { draftId ->
+                        resolvedAgentVm.cancelAddMemberDraft(draftId)
+                    },
+                    onConfirmCreateEvent = { draft ->
+                        resolvedAgentVm.confirmCreateEventDraft(draft, onSaveEvent, language)
+                    },
+                    onCancelCreateEvent = { draftId ->
+                        resolvedAgentVm.cancelCreateEventDraft(draftId)
+                    },
+                    onConfirmBulkUpdate = { draft ->
+                        resolvedAgentVm.confirmBulkUpdateDraft(
+                            draft = draft,
+                            isAdmin = isAdmin,
+                            onBulkUpdateMembers = onBulkUpdateMembers,
+                            language = language
+                        )
+                    },
+                    onCancelBulkUpdate = { draftId ->
+                        resolvedAgentVm.cancelBulkUpdateDraft(draftId)
+                    },
+                    onConnectGmail = { draftId, query ->
+                        resolvedAgentVm.connectAndFetchEmails(draftId, query, context, language)
+                    },
+                    onConfirmSendEmail = { card, to, subject, body ->
+                        resolvedAgentVm.confirmComposeEmail(card, to, subject, body, context, language)
+                    },
+                    onCancelComposeEmail = { draftId ->
+                        resolvedAgentVm.cancelComposeEmail(draftId)
+                    },
+                    onConfirmSaveNote = { card, title, content, category ->
+                        resolvedAgentVm.confirmSmartNote(card, title, content, category, onSaveSmartNote, language)
+                    },
+                    onDeleteNote = onDeleteSmartNote,
+                    onCancelNote = { draftId ->
+                        resolvedAgentVm.cancelSmartNote(draftId)
+                    },
+                    onRequestContactsPermission = { draftId, queryName ->
+                        if (PersonalAssistantHelpers.hasContactsPermission(context)) {
+                            resolvedAgentVm.refreshPhoneContactsOnCard(draftId, queryName, members, language)
+                        } else {
+                            pendingContactRefresh = draftId to queryName
+                            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        }
+                    },
+                    onPlaceCall = ::handlePlaceCall,
+                    onUpdatePersonalCardStatus = { id, status, feedback ->
+                        resolvedAgentVm.markCardStatus(id, status, feedback)
+                    },
+                    onOpenApiKeyDialog = { showApiKeyDialog = true },
+                    onDismissError = { resolvedAgentVm.dismissError() }
+                )
+            } else if (isEmptyConversation) {
                 val greetingSerifFamily = if (isGu) NavinAiGujaratiSerifFamily else LoraSerifFamily
                 val greetingAccentColor = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
                 val welcomeSubtitleInk = if (isDark) Color(0xFFCBD5E1) else Color(0xFF4A5550)
@@ -1341,6 +1612,8 @@ fun SarthiAiScreen(
                 )
             }
 
+            val composerBusy = if (workspaceMode == NavinAiWorkspaceMode.AGENT) agentUiState.isThinking else uiState.busy
+
             // 4. Unified Notion-Style Floating Pill Input Bar ('+') + Text Field + Soft Sage Mic + Royal Sage Send
             val composerBg = if (isDark) Color(0xFF1F2421) else Color.White
             val composerBorderColor = if (isDark) {
@@ -1377,7 +1650,7 @@ fun SarthiAiScreen(
                         // Left '+' Attachment Button (Photo Upload, Camera, PDF/Doc, AI Modes)
                         IconButton(
                             onClick = { showAttachmentSheet = true },
-                            enabled = !uiState.busy && !preparingAttachment,
+                            enabled = !composerBusy && !preparingAttachment,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
@@ -1420,6 +1693,9 @@ fun SarthiAiScreen(
                                     activeMode == NavinAiAssistMode.PDF_DOC -> {
                                         if (isGu) "કયો લેટર / PDF બનાવવો છે તે લખો..." else "Describe the letter or PDF to create..."
                                     }
+                                    workspaceMode == NavinAiWorkspaceMode.AGENT -> {
+                                        if (isGu) "એજન્ટ કમાન્ડ લખો (દા.ત. થરાદના O+ સભ્યો)..." else "Type an agent command (e.g., O+ members)..."
+                                    }
                                     else -> {
                                         if (isGu) "ગુજરાતીમાં બોલો અથવા પૂછો..." else "Speak or ask in Gujarati..."
                                     }
@@ -1456,9 +1732,9 @@ fun SarthiAiScreen(
                                 keyboardActions = KeyboardActions(
                                     onSend = {
                                         val toSend = input.trim()
-                                        if (!uiState.busy && !preparingAttachment && (toSend.isNotEmpty() || pendingAttachment != null)) {
+                                        if (!composerBusy && !preparingAttachment && (toSend.isNotEmpty() || pendingAttachment != null)) {
                                             input = ""
-                                            sendQuery(toSend)
+                                            sendUnifiedComposerInput(toSend)
                                         }
                                     }
                                 ),
@@ -1475,7 +1751,7 @@ fun SarthiAiScreen(
                         // Cohesive Soft Sage-Green Voice Microphone Button
                         IconButton(
                             onClick = { launchVoiceInput(if (liveVoiceActive) liveVoiceLang.bcp47 else if (isGu) "gu-IN" else "en-IN") },
-                            enabled = !uiState.busy,
+                            enabled = !composerBusy,
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
@@ -1493,7 +1769,7 @@ fun SarthiAiScreen(
                         Spacer(Modifier.width(6.dp))
 
                         // Royal Sage-Green Send Button
-                        val canSend = !uiState.busy && !preparingAttachment && (input.isNotBlank() || pendingAttachment != null)
+                        val canSend = !composerBusy && !preparingAttachment && (input.isNotBlank() || pendingAttachment != null)
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
@@ -1506,7 +1782,7 @@ fun SarthiAiScreen(
                                     val toSend = input.trim()
                                     if (toSend.isNotEmpty() || pendingAttachment != null) {
                                         input = ""
-                                        sendQuery(toSend)
+                                        sendUnifiedComposerInput(toSend)
                                     }
                                 }
                                 .testTag("sarthi_ai_send_button"),
@@ -1530,14 +1806,17 @@ fun SarthiAiScreen(
             isGu = isGu,
             isDark = isDark,
             onPickPhoto = {
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
             onCapturePhoto = {
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 requestCameraCapture()
             },
             onPickDocument = {
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 documentPickerLauncher.launch(
                     arrayOf(
                         "application/pdf",
@@ -1550,10 +1829,12 @@ fun SarthiAiScreen(
                 )
             },
             onSelectImageGenMode = {
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 pendingAttachment = null
                 activeMode = NavinAiAssistMode.IMAGE_GEN
             },
             onSelectPdfMode = {
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 pendingAttachment = null
                 activeMode = NavinAiAssistMode.PDF_DOC
             },
@@ -1569,6 +1850,7 @@ fun SarthiAiScreen(
             isDark = isDark,
             onRestore = { sessionId ->
                 stopSpeaking()
+                workspaceMode = NavinAiWorkspaceMode.CHAT
                 aiViewModel.restoreSession(sessionId)
                 showHistoryDialog = false
             },
@@ -1586,7 +1868,12 @@ fun SarthiAiScreen(
             language = language,
             onSavedAndVerified = {
                 showApiKeyDialog = false
-                if (uiState.errorMessage != null && uiState.lastUserPrompt != null && !uiState.busy) {
+                resolvedAgentVm.refreshApiKeyStatus()
+                if (workspaceMode == NavinAiWorkspaceMode.CHAT &&
+                    uiState.errorMessage != null &&
+                    uiState.lastUserPrompt != null &&
+                    !uiState.busy
+                ) {
                     aiViewModel.retryLastMessage(
                         members = members,
                         events = events,
