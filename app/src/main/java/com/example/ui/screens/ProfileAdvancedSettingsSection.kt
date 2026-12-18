@@ -888,7 +888,11 @@ internal fun GeminiApiKeySettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = "Navin AI", tint = sarthiGreen, modifier = Modifier.size(20.dp))
+                com.example.ui.components.NavinAiBanyanEmblem(
+                    size = 24.dp,
+                    showGoldenLeafAccents = false,
+                    contentDescriptionText = "Navin AI"
+                )
                 Text(
                     text = if (isGu) "Navin AI • એડમિન API Key ઓવરરાઈડ" else "Navin AI • Admin API Key Override",
                     style = MaterialTheme.typography.titleSmall,

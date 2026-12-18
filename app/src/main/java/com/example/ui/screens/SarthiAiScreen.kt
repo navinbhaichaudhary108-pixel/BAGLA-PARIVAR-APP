@@ -197,7 +197,6 @@ fun SarthiAiScreen(
     onOpenInTree: (FamilyMember) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onInputFocusChanged: (Boolean) -> Unit = {},
-    onOpenMusicStudio: () -> Unit = {},
     initialDraftPrompt: String? = null,
     onConsumeInitialDraftPrompt: () -> Unit = {},
     agentViewModel: AiAgentViewModel? = null,
@@ -923,7 +922,7 @@ fun SarthiAiScreen(
                     NavinAiBanyanEmblem(
                         size = 40.dp,
                         showGoldenLeafAccents = false,
-                        containerColor = RoyalSageGreen,
+                        isDark = isDark,
                         contentDescriptionText = "Navin AI Logo",
                         modifier = Modifier.testTag("navin_ai_header_banyan_badge")
                     )
@@ -1351,7 +1350,6 @@ fun SarthiAiScreen(
                         NavinAiBanyanEmblem(
                             size = 72.dp,
                             showGoldenLeafAccents = true,
-                            containerColor = RoyalSageGreen,
                             isDark = isDark,
                             contentDescriptionText = if (isGu) "Navin AI લોગો" else "Navin AI Logo",
                             modifier = Modifier.testTag("navin_ai_center_banyan_emblem")
@@ -1470,8 +1468,9 @@ fun SarthiAiScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     NavinAiBanyanEmblem(
-                                        size = 22.dp,
+                                        size = 24.dp,
                                         showGoldenLeafAccents = false,
+                                        isDark = isDark,
                                         contentDescriptionText = "Navin AI"
                                     )
                                     CircularProgressIndicator(

@@ -34,12 +34,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,12 +78,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppLanguage
@@ -94,7 +102,6 @@ import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
 import kotlinx.coroutines.launch
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
 const val DADA_MEMORIAL_PROFILE_CATEGORY = "DADA_MEMORIAL_PROFILE"
@@ -102,6 +109,7 @@ const val DADA_MEMORIAL_TRIBUTE_CATEGORY = "DADA_MEMORIAL_TRIBUTE"
 const val DADA_MEMORIAL_PUSHPANJALI_CATEGORY = "DADA_MEMORIAL_PUSHPANJALI"
 const val DADA_MEMORIAL_PHOTO_CATEGORY = "DADA_MEMORIAL_PHOTO"
 const val DADA_MEMORIAL_MILESTONE_CATEGORY = "DADA_MEMORIAL_MILESTONE"
+const val DADA_MEMORIAL_DONATION_CATEGORY = "DADA_MEMORIAL_DONATION"
 
 internal const val DEFAULT_DADA_NAME_GU = "જગશીભાઈ ગોવદાભાઈ પટેલ"
 internal const val DEFAULT_DADA_NAME_EN = "Jagshibhai Govdabhai Patel"
@@ -113,6 +121,7 @@ internal const val DEFAULT_DADA_VILLAGE_GU = "રાણેસરી"
 internal const val DEFAULT_DADA_VILLAGE_EN = "Ranesari"
 
 private val MemorialGold = Color(0xFFC5A059)
+private val MemorialGoldDarkText = Color(0xFFA67C2E)
 private val MemorialGoldSoft = Color(0xFFEBD9B1)
 private val SoftSageChipBg = Color(0xFFE8F0EC)
 private const val PUSHPANJALI_PREFS_NAME = "dada_memorial_pushpanjali_prefs"
@@ -196,6 +205,12 @@ fun DadaMemorialScreen(
                 it.category.equals(DADA_MEMORIAL_MILESTONE_CATEGORY, ignoreCase = true)
         }
     }
+    val memorialDonations = remember(records) {
+        records.filter {
+            it.moduleType == "HERITAGE_STORY" &&
+                it.category.equals(DADA_MEMORIAL_DONATION_CATEGORY, ignoreCase = true)
+        }
+    }
 
     // Strict One-User-One-Tribute (Pushpanjali) state backed by Firestore records + SharedPreferences lock
     val pushpanjaliPrefs = remember(context) {
@@ -228,13 +243,15 @@ fun DadaMemorialScreen(
     }
 
     // Screen UI State
-    var activeTab by remember { mutableIntStateOf(0) } // 0 = સ્મૃતિ & પ્રાર્થના, 1 = ફોટો ગેલેરી, 2 = જીવન સફર
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = સ્મૃતિ & પ્રાર્થના, 1 = ફોટો ગેલેરી, 2 = જીવન સફર, 3 = દાદાની યાદમાં દાન
     var showAdminMenu by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showAddTributeDialog by remember { mutableStateOf(false) }
     var pendingTributePrefill by remember { mutableStateOf("") }
     var showAddPhotoDialog by remember { mutableStateOf(false) }
     var showAddMilestoneDialog by remember { mutableStateOf(false) }
+    var showAddDonationDialog by remember { mutableStateOf(false) }
+    var editingDonation by remember { mutableStateOf<CommunityRecord?>(null) }
     var showShareDialog by remember { mutableStateOf(false) }
     var isExportingCard by remember { mutableStateOf(false) }
     var previewPhoto by remember { mutableStateOf<CommunityRecord?>(null) }
@@ -279,17 +296,18 @@ fun DadaMemorialScreen(
     }
     val dadaPhotoUri = memorialProfile?.photoUri.orEmpty()
 
+    val omShantiLine = if (isGu) "॥ ૐ શાંતિ ॥" else "॥ Om Shanti ॥"
+
     fun buildFormattedShareText(): String = buildString {
         appendLine(
-            if (isGu) "🙏 બગલા પરિવાર — ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ"
-            else "🙏 Bagla Parivar — Heartfelt Tribute • Om Shanti"
+            if (isGu) "🙏 બગલા પરિવાર — ભાવભીની શ્રદ્ધાંજલિ"
+            else "🙏 Bagla Parivar — Heartfelt Tribute"
         )
         appendLine(dadaName)
-        appendLine(dadaSubtitle)
+        appendLine(omShantiLine)
         appendLine(dateAndVillagePillText)
         appendLine()
         appendLine(dadaBiography)
-        appendLine(if (isGu) "🙏 ॐ શાંતિ" else "🙏 Om Shanti")
     }
 
     fun handlePushpanjaliTap() {
@@ -469,7 +487,7 @@ fun DadaMemorialScreen(
                                     color = RoyalSageGreen
                                 ) {
                                     Text(
-                                        text = if (isGu) "🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ" else "🙏 Sacred Tribute • Om Shanti",
+                                        text = if (isGu) "🙏 ભાવભીની શ્રદ્ધાંજલિ" else "🙏 Heartfelt Tribute",
                                         style = TextStyle(
                                             fontFamily = uiFont,
                                             fontSize = 11.5.sp,
@@ -482,8 +500,8 @@ fun DadaMemorialScreen(
 
                                 Spacer(Modifier.height(2.dp))
 
-                                // Circular Portrait with Thin Golden Border & Soft Floral/Golden Halo
-                                DadaPortraitWithFloralHalo(
+                                // Circular Portrait with Thin Golden Border & Soft Warm Spiritual Halo Glow
+                                DadaPortraitWithSpiritualHalo(
                                     photoUri = dadaPhotoUri,
                                     contentDescription = dadaName,
                                     isDark = isDark,
@@ -503,16 +521,18 @@ fun DadaMemorialScreen(
                                     textAlign = TextAlign.Center
                                 )
 
-                                // Subtitle
+                                // Respectful "॥ ૐ શાંતિ ॥" directly below the name
                                 Text(
-                                    text = dadaSubtitle,
+                                    text = omShantiLine,
                                     style = TextStyle(
-                                        fontFamily = uiFont,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = mutedInk
+                                        fontFamily = if (isGu) NavinAiGujaratiSerifFamily else InterFontFamily,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.6.sp,
+                                        color = if (isDark) MemorialGold else MemorialGoldDarkText
                                     ),
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("dada_memorial_om_shanti_line")
                                 )
 
                                 // Single Combined Date & Village Pill Badge
@@ -1081,7 +1101,7 @@ fun DadaMemorialScreen(
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = accentSage),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .height(48.dp)
                             ) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -1090,6 +1110,132 @@ fun DadaMemorialScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Tab 3: દાદાની યાદમાં દાન (Memorial Donations)
+                if (activeTab == 3) {
+                    item(key = "donations_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isGu) "દાદાની યાદમાં દાન" else "Donations in Dada's Memory",
+                                style = TextStyle(
+                                    fontFamily = if (isGu) NavinAiGujaratiSerifFamily else InterFontFamily,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = titleInk
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (isGu) "${toGujaratiDigits(memorialDonations.size)} નોંધ" else "${memorialDonations.size} entries",
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = mutedInk
+                                )
+                            )
+                        }
+                    }
+
+                    item(key = "add_donation_cta") {
+                        Button(
+                            onClick = {
+                                editingDonation = null
+                                showAddDonationDialog = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalSageGreen,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("dada_memorial_add_donation_btn")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isGu) "+ દાનની વિગત ઉમેરો" else "+ Add Donation Details",
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+
+                    if (memorialDonations.isEmpty()) {
+                        item(key = "empty_donations") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = cardBg,
+                                border = BorderStroke(1.dp, MemorialGold.copy(alpha = 0.45f))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(22.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VolunteerActivism,
+                                        contentDescription = null,
+                                        tint = accentSage,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                    Text(
+                                        text = if (isGu) {
+                                            "પૂજ્ય દાદાની પાવન સ્મૃતિમાં ગૌશાળા, અન્નક્ષેત્ર, મંદિર કે શાળા માટે કરેલ દાનની વિગતો અને ફોટો અહીં નોંધી શકો છો."
+                                        } else {
+                                            "Record charitable donations (Gaushala, Annakshetra, Temple, School, etc.) and receipts made in Dada's loving memory."
+                                        },
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 13.sp,
+                                            lineHeight = 20.sp,
+                                            color = mutedInk
+                                        ),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(memorialDonations, key = { it.id }) { donation ->
+                            val canManage = isAdmin ||
+                                (currentUserId.isNotBlank() && donation.createdBy == currentUserId) ||
+                                donation.createdBy.isBlank()
+                            DadaDonationCard(
+                                donation = donation,
+                                language = language,
+                                isGu = isGu,
+                                isDark = isDark,
+                                canManage = canManage,
+                                cardBg = cardBg,
+                                borderColor = borderColor,
+                                accentSage = accentSage,
+                                mutedSageBg = mutedSageBg,
+                                titleInk = titleInk,
+                                mutedInk = mutedInk,
+                                uiFont = uiFont,
+                                onViewPhoto = { previewPhoto = donation },
+                                onEdit = {
+                                    editingDonation = donation
+                                    showAddDonationDialog = true
+                                },
+                                onDelete = { deletingRecord = donation }
+                            )
                         }
                     }
                 }
@@ -1108,7 +1254,7 @@ fun DadaMemorialScreen(
                     val res = DadaMemorialCardExporter.shareMemorialImage(
                         context = context,
                         name = dadaName,
-                        subtitle = dadaSubtitle,
+                        subtitle = omShantiLine,
                         dateAndVillage = dateAndVillagePillText,
                         biography = dadaBiography,
                         photoUri = dadaPhotoUri,
@@ -1128,7 +1274,7 @@ fun DadaMemorialScreen(
                     val res = DadaMemorialCardExporter.saveToGallery(
                         context = context,
                         name = dadaName,
-                        subtitle = dadaSubtitle,
+                        subtitle = omShantiLine,
                         dateAndVillage = dateAndVillagePillText,
                         biography = dadaBiography,
                         photoUri = dadaPhotoUri,
@@ -1209,32 +1355,92 @@ fun DadaMemorialScreen(
         )
     }
 
-    previewPhoto?.let { photo ->
-        AlertDialog(
-            onDismissRequest = { previewPhoto = null },
-            title = { Text(photo.displayTitle(language), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AsyncImage(
-                        model = photo.photoUri,
-                        contentDescription = photo.displayTitle(language),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                    if (photo.subtitle.isNotBlank()) {
-                        Text(photo.subtitle, fontSize = 13.sp, color = mutedInk)
-                    }
-                }
+    if (showAddDonationDialog) {
+        AddEditDadaDonationDialog(
+            isGu = isGu,
+            initial = editingDonation,
+            defaultDonorName = currentUserName.trim(),
+            defaultLocation = dadaVillage,
+            onDismiss = {
+                showAddDonationDialog = false
+                editingDonation = null
             },
-            confirmButton = {
-                TextButton(onClick = { previewPhoto = null }) {
-                    Text(if (isGu) "બંધ કરો" else "Close")
+            onSave = { record ->
+                onSaveRecord(record) {
+                    showAddDonationDialog = false
+                    editingDonation = null
                 }
             }
         )
+    }
+
+    previewPhoto?.let { photo ->
+        Dialog(
+            onDismissRequest = { previewPhoto = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF0E1512)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = photo.displayTitle(language),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val sub = photo.details.ifBlank { photo.subtitle }
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        IconButton(onClick = { previewPhoto = null }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = if (isGu) "બંધ કરો" else "Close",
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = photo.photoUri,
+                            contentDescription = photo.displayTitle(language),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                }
+            }
+        }
     }
 
     deletingRecord?.let { target ->
@@ -1263,7 +1469,7 @@ fun DadaMemorialScreen(
 }
 
 @Composable
-private fun DadaPortraitWithFloralHalo(
+private fun DadaPortraitWithSpiritualHalo(
     photoUri: String,
     contentDescription: String,
     isDark: Boolean,
@@ -1271,22 +1477,22 @@ private fun DadaPortraitWithFloralHalo(
 ) {
     val avatarBackdrop = if (isDark) Color(0xFF26352E) else Color(0xFFEAF2EE)
     Box(
-        modifier = Modifier.size(126.dp),
+        modifier = Modifier.size(150.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Soft subtle golden/floral halo ring behind portrait
+        // Soft, warm, ethereal spiritual halo glow smoothly radiating outward from behind frame
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
             val outerRadius = size.minDimension / 2f
 
-            // Subtle radial golden halo glow
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        MemorialGold.copy(alpha = 0.24f),
-                        MemorialGoldSoft.copy(alpha = 0.14f),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0.42f to Color(0xFFFFF4D1).copy(alpha = if (isDark) 0.42f else 0.72f),
+                        0.64f to MemorialGoldSoft.copy(alpha = if (isDark) 0.28f else 0.44f),
+                        0.82f to MemorialGold.copy(alpha = if (isDark) 0.14f else 0.18f),
+                        1.0f to Color.Transparent
                     ),
                     center = Offset(cx, cy),
                     radius = outerRadius
@@ -1294,30 +1500,12 @@ private fun DadaPortraitWithFloralHalo(
                 radius = outerRadius,
                 center = Offset(cx, cy)
             )
-
-            // 12 delicate golden floral petals softly arrayed around the halo
-            val petalRingRadius = outerRadius * 0.87f
-            val petalW = outerRadius * 0.12f
-            val petalH = outerRadius * 0.20f
-            for (i in 0 until 12) {
-                val deg = i * 30f
-                val rad = deg * (PI / 180.0)
-                val px = cx + (petalRingRadius * cos(rad)).toFloat()
-                val py = cy + (petalRingRadius * sin(rad)).toFloat()
-                rotate(degrees = deg + 90f, pivot = Offset(px, py)) {
-                    drawOval(
-                        color = MemorialGold.copy(alpha = if (i % 2 == 0) 0.42f else 0.26f),
-                        topLeft = Offset(px - petalW / 2f, py - petalH / 2f),
-                        size = Size(petalW, petalH)
-                    )
-                }
-            }
         }
 
         // Crisp circular portrait with thin golden border
         Box(
             modifier = Modifier
-                .size(100.dp)
+                .size(102.dp)
                 .clip(CircleShape)
                 .background(avatarBackdrop)
                 .border(2.dp, MemorialGold, CircleShape),
@@ -1413,45 +1601,66 @@ private fun DadaMemorialTabBar(
     val tabs = listOf(
         if (isGu) "સ્મૃતિ & પ્રાર્થના" else "Memories",
         if (isGu) "ફોટો ગેલેરી" else "Gallery",
-        if (isGu) "જીવન સફર" else "Life Journey"
+        if (isGu) "જીવન સફર" else "Life Journey",
+        if (isGu) "દાદાની યાદમાં દાન" else "Memorial Donations"
     )
+    val rows = listOf(listOf(0, 1), listOf(2, 3))
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
         border = BorderStroke(1.dp, borderColor)
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            tabs.forEachIndexed { index, title ->
-                val selected = activeTab == index
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelectTab(index) }
-                        .padding(top = 12.dp)
-                        .testTag("dada_memorial_tab_$index"),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = title,
-                        style = TextStyle(
-                            fontFamily = uiFont,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) accentSage else mutedInk
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.72f)
-                            .height(2.5.dp)
-                            .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                            .background(if (selected) accentSage else Color.Transparent)
-                    )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            rows.forEachIndexed { rowIdx, indices ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    indices.forEachIndexed { colIdx, tabIndex ->
+                        val selected = activeTab == tabIndex
+                        val title = tabs[tabIndex]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .background(
+                                    if (selected) accentSage.copy(alpha = 0.08f) else Color.Transparent
+                                )
+                                .clickable { onSelectTab(tabIndex) }
+                                .testTag("dada_memorial_tab_$tabIndex"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = title,
+                                style = TextStyle(
+                                    fontFamily = uiFont,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) accentSage else mutedInk
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth(0.75f)
+                                    .height(2.5.dp)
+                                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                    .background(if (selected) accentSage else Color.Transparent)
+                            )
+                        }
+                        if (colIdx == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(48.dp)
+                                    .background(borderColor.copy(alpha = 0.55f))
+                            )
+                        }
+                    }
+                }
+                if (rowIdx == 0) {
+                    HorizontalDivider(thickness = 1.dp, color = borderColor.copy(alpha = 0.55f))
                 }
             }
         }
@@ -1637,4 +1846,237 @@ private fun DadaTimelineMilestoneCard(
             }
         }
     }
+}
+
+@Composable
+private fun DadaDonationCard(
+    donation: CommunityRecord,
+    language: AppLanguage,
+    isGu: Boolean,
+    isDark: Boolean,
+    canManage: Boolean,
+    cardBg: Color,
+    borderColor: Color,
+    accentSage: Color,
+    mutedSageBg: Color,
+    titleInk: Color,
+    mutedInk: Color,
+    uiFont: androidx.compose.ui.text.font.FontFamily,
+    onViewPhoto: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val donorName = donation.displayTitle(language)
+    val purposeText = donation.details.ifBlank { donation.subtitle }
+    val amountText = donation.amountOrSeats.trim()
+    val dateAndPlace = listOf(donation.eventDate, donation.location)
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dada_donation_card_${donation.id}"),
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = if (isDark) 1.dp else 1.5.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Header row: Single-line donor name + gold amount badge + Edit/Delete controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = mutedSageBg,
+                    border = BorderStroke(1.dp, MemorialGold.copy(alpha = 0.6f)),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.VolunteerActivism,
+                            contentDescription = null,
+                            tint = accentSage,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = donorName,
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentSage
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (amountText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MemorialGold.copy(alpha = if (isDark) 0.22f else 0.16f),
+                        border = BorderStroke(1.dp, MemorialGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = amountText,
+                            style = TextStyle(
+                                fontFamily = uiFont,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) MemorialGold else MemorialGoldDarkText
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                if (canManage) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("donation_edit_${donation.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = if (isGu) "સુધારો" else "Edit",
+                            tint = accentSage,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("donation_delete_${donation.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = if (isGu) "દૂર કરો" else "Delete",
+                            tint = Color(0xFFDC2626).copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Bold Labels / Normal Values Detail Box + Optional Photo Thumbnail
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = mutedSageBg.copy(alpha = if (isDark) 0.5f else 0.65f),
+                border = BorderStroke(1.dp, accentSage.copy(alpha = 0.15f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        DonationBoldLabelRow(
+                            label = if (isGu) "દાતાનું નામ:" else "Donor:",
+                            value = donorName,
+                            titleInk = titleInk,
+                            uiFont = uiFont
+                        )
+                        if (purposeText.isNotBlank()) {
+                            DonationBoldLabelRow(
+                                label = if (isGu) "દાનની વિગત / હેતુ:" else "Purpose:",
+                                value = purposeText,
+                                titleInk = titleInk,
+                                uiFont = uiFont
+                            )
+                        }
+                        if (amountText.isNotBlank()) {
+                            DonationBoldLabelRow(
+                                label = if (isGu) "રકમ / વસ્તુ:" else "Amount / Item:",
+                                value = amountText,
+                                titleInk = titleInk,
+                                uiFont = uiFont
+                            )
+                        }
+                        if (dateAndPlace.isNotBlank()) {
+                            DonationBoldLabelRow(
+                                label = if (isGu) "તારીખ & સ્થળ:" else "Date & Place:",
+                                value = dateAndPlace,
+                                titleInk = titleInk,
+                                uiFont = uiFont
+                            )
+                        }
+                    }
+
+                    if (donation.photoUri.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(82.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, MemorialGold.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                .clickable { onViewPhoto() }
+                                .testTag("donation_photo_thumb_${donation.id}")
+                        ) {
+                            AsyncImage(
+                                model = donation.photoUri,
+                                contentDescription = if (isGu) "દાન ફોટો પૂર્ણ સ્ક્રીનમાં જુઓ" else "View donation photo full screen",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.52f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(4.dp)
+                                    .size(24.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ZoomIn,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DonationBoldLabelRow(
+    label: String,
+    value: String,
+    titleInk: Color,
+    uiFont: androidx.compose.ui.text.font.FontFamily
+) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = titleInk)) {
+                append(label)
+                append(" ")
+            }
+            withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = titleInk.copy(alpha = 0.9f))) {
+                append(value)
+            }
+        },
+        style = TextStyle(
+            fontFamily = uiFont,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+    )
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FamilyRestroom
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -112,6 +113,18 @@ val LineageGlowEmerald = Color(0xFF1E4635)
 private val LineageBgLight = Color(0xFFE8F0EC)
 private val LineageBgDark = Color(0xFF173126)
 
+private val SpouseHeartRose = Color(0xFFE11D48)
+private val SpouseHeartRoseDark = Color(0xFFFB7185)
+private val SpouseHeartBgLight = Color(0xFFFFF1F2)
+private val SpouseHeartBorderLight = Color(0xFFFECDD3)
+private val SpouseHeartBgDark = Color(0xFF3B1822)
+private val SpouseHeartBorderDark = Color(0xFF881337)
+
+private val SpouseHeartGold = Color(0xFFC5A059)
+private val SpouseHeartGoldDark = Color(0xFFD9B872)
+private val SpouseHeartGoldBgLight = Color(0xFFFFFBEB)
+private val SpouseHeartGoldBgDark = Color(0xFF2B2314)
+
 /**
  * Converts ASCII digits to Gujarati numerals when Gujarati mode is active.
  */
@@ -172,13 +185,24 @@ fun CoupleTreeCard(
                 modifier = if (fillFullWidth) Modifier.weight(1f) else Modifier
             )
 
-            // Crisp thin black horizontal spouse connector matching card border stroke width
+            // Centered horizontal spouse connector line with decorative Heart badge
             Box(
                 modifier = Modifier
-                    .width(if (compactTreeNode) TREE_COUPLE_CONNECTOR_WIDTH else 16.dp)
-                    .height(TREE_NODE_BORDER_WIDTH)
-                    .background(lineColor)
-            )
+                    .width(if (compactTreeNode) TREE_COUPLE_CONNECTOR_WIDTH else 24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(TREE_NODE_BORDER_WIDTH)
+                        .background(lineColor)
+                )
+                SpouseHeartBadge(
+                    isHighlighted = isCoupleHighlighted,
+                    badgeSize = 22.dp,
+                    unitId = unit.id
+                )
+            }
 
             MemberNodeTile(
                 member = unit.spouse,
@@ -198,6 +222,55 @@ fun CoupleTreeCard(
             onClick = { onMemberClick(unit.primary) },
             modifier = modifier.then(if (fillFullWidth) Modifier.fillMaxWidth() else Modifier)
         )
+    }
+}
+
+/**
+ * Decorative centered Heart circular badge rendered at the midpoint of every
+ * husband-wife connector bar across Vertical List, Horizontal Branch, Top-Down, and Full-Screen trees.
+ */
+@Composable
+fun SpouseHeartBadge(
+    isHighlighted: Boolean,
+    modifier: Modifier = Modifier,
+    badgeSize: Dp = 22.dp,
+    unitId: String? = null
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val bgColor = when {
+        isHighlighted -> if (isDark) SpouseHeartGoldBgDark else SpouseHeartGoldBgLight
+        isDark -> SpouseHeartBgDark
+        else -> SpouseHeartBgLight
+    }
+    val borderColor = when {
+        isHighlighted -> SpouseHeartGold
+        isDark -> SpouseHeartBorderDark
+        else -> SpouseHeartBorderLight
+    }
+    val heartTint = when {
+        isHighlighted -> if (isDark) SpouseHeartGoldDark else SpouseHeartGold
+        isDark -> SpouseHeartRoseDark
+        else -> SpouseHeartRose
+    }
+
+    val tag = if (unitId != null) "spouse_heart_badge_$unitId" else "spouse_heart_badge"
+    Surface(
+        shape = CircleShape,
+        color = bgColor,
+        border = BorderStroke(if (isHighlighted) 1.25.dp else 1.dp, borderColor),
+        shadowElevation = 1.dp,
+        modifier = modifier
+            .size(badgeSize)
+            .testTag(tag)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Filled.Favorite,
+                contentDescription = null,
+                tint = heartTint,
+                modifier = Modifier.size(badgeSize * 0.56f)
+            )
+        }
     }
 }
 

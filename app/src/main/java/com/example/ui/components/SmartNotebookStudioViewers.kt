@@ -114,7 +114,8 @@ fun SmartNotebookStudioViewerDialog(
     output: StudioOutput,
     language: AppLanguage,
     onDismiss: () -> Unit,
-    onShareText: (title: String, body: String) -> Unit
+    onShareText: (title: String, body: String) -> Unit,
+    onUpdateProgress: (completedCount: Int, totalCount: Int) -> Unit = { _, _ -> }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val dark = isSystemInDarkTheme()
@@ -226,14 +227,23 @@ fun SmartNotebookStudioViewerDialog(
                             runCatching { SmartNotebookHelper.parseFlashcardsPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.FlashcardsPayload(output.title, emptyList()) }
                         }
-                        FlashcardsViewer(payload = payload, isGu = isGu)
+                        FlashcardsViewer(
+                            payload = payload,
+                            isGu = isGu,
+                            initialMasteredCount = output.completedCount,
+                            onProgressUpdate = onUpdateProgress
+                        )
                     }
                     StudioToolType.QUIZ -> {
                         val payload = remember(output.payloadJson) {
                             runCatching { SmartNotebookHelper.parseQuizPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.QuizPayload(output.title, emptyList()) }
                         }
-                        QuizViewer(payload = payload, isGu = isGu)
+                        QuizViewer(
+                            payload = payload,
+                            isGu = isGu,
+                            onProgressUpdate = onUpdateProgress
+                        )
                     }
                     StudioToolType.INFOGRAPHIC -> {
                         val payload = remember(output.payloadJson) {

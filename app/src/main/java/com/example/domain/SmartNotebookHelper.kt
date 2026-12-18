@@ -49,16 +49,62 @@ object SmartNotebookHelper {
             NotebookFilterTab.MY_NOTEBOOKS -> notebooks.filter { !it.isShared }
             NotebookFilterTab.SHARED -> notebooks.filter { it.isShared }
             NotebookFilterTab.DOWNLOADED -> notebooks.filter { it.isDownloaded }
+            NotebookFilterTab.PINNED -> notebooks.filter { it.isPinned }
+            NotebookFilterTab.STUDY -> notebooks.filter { isNotebookStudy(it) }
         }
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return byTab.sortedByDescending { it.updatedAtMillis }
-        return byTab.filter { nb ->
-            nb.title.lowercase().contains(q) ||
-                nb.autoSummary.lowercase().contains(q) ||
-                nb.sources.any { s ->
-                    s.title.lowercase().contains(q) || s.contentText.lowercase().contains(q)
-                }
-        }.sortedByDescending { it.updatedAtMillis }
+        val searched = if (q.isEmpty()) {
+            byTab
+        } else {
+            byTab.filter { nb ->
+                nb.title.lowercase().contains(q) ||
+                    nb.autoSummary.lowercase().contains(q) ||
+                    nb.sources.any { s ->
+                        s.title.lowercase().contains(q) || s.contentText.lowercase().contains(q)
+                    }
+            }
+        }
+        return searched.sortedWith(
+            compareByDescending<SmartNotebook> { it.isPinned }
+                .thenByDescending { it.updatedAtMillis }
+        )
+    }
+
+    fun isNotebookStudy(notebook: SmartNotebook): Boolean =
+        notebook.isStudy || notebook.studioOutputs.any {
+            it.toolType == StudioToolType.QUIZ ||
+                it.toolType == StudioToolType.FLASHCARDS ||
+                it.toolType == StudioToolType.REPORTS ||
+                it.toolType == StudioToolType.MIND_MAP ||
+                it.toolType == StudioToolType.SLIDE_DECK
+        }
+
+    fun isStudyOrientedTitleOrEmoji(title: String, emoji: String): Boolean {
+        if (emoji in setOf("📚", "🧠", "🔬", "⚖️", "📜")) return true
+        val lower = title.lowercase()
+        return listOf("exam", "study", "quiz", "notes", "syllabus", "અભ્યાસ", "પરીક્ષા", "નોટ્સ", "કાયદા", "ક્વિઝ")
+            .any { it in lower }
+    }
+
+    fun computeInitialProgressTotal(toolType: StudioToolType, payloadJson: String): Int =
+        runCatching {
+            when (toolType) {
+                StudioToolType.QUIZ -> parseQuizPayload(payloadJson).questions.size
+                StudioToolType.FLASHCARDS -> parseFlashcardsPayload(payloadJson).cards.size
+                else -> 0
+            }
+        }.getOrDefault(0)
+
+    fun formatStudioProgressPill(output: com.example.data.StudioOutput, isGu: Boolean): String? {
+        if (output.toolType != StudioToolType.QUIZ && output.toolType != StudioToolType.FLASHCARDS) return null
+        val total = if (output.totalCount > 0) {
+            output.totalCount
+        } else {
+            computeInitialProgressTotal(output.toolType, output.payloadJson)
+        }
+        if (total <= 0) return null
+        val done = output.completedCount.coerceIn(0, total)
+        return if (isGu) "$done/$total પૂર્ણ" else "$done/$total Done"
     }
 
     fun formatNotebookMetaLine(sourceCount: Int, timestampMillis: Long, isGu: Boolean): String {

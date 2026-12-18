@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.components.VamshvrukshIcons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
@@ -182,7 +183,7 @@ fun HomeScreen(
     onNavigateToEvents: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onOpenAppCreator: () -> Unit = {},
-    onOpenMusicStudio: () -> Unit = {},
+    onOpenFundraising: () -> Unit = {},
     onOpenSmartNotebook: () -> Unit = {},
     unreadNoticesCount: Int = 0,
     pinnedNotice: CommunityRecord? = null,
@@ -260,20 +261,11 @@ fun HomeScreen(
                 onResetWish()
             },
             icon = {
-                Surface(
-                    color = Color(0xFF1B873F),
-                    shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Navin AI",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
+                NavinAiBanyanEmblem(
+                    size = 44.dp,
+                    showGoldenLeafAccents = false,
+                    contentDescriptionText = "Navin AI"
+                )
             },
             title = {
                 Text(
@@ -892,7 +884,7 @@ fun HomeScreen(
                 onOpenHeritage = { onOpenEcosystemHub(EcosystemHubType.HERITAGE_BAL_GOKUL) },
                 onOpenAnalytics = { onOpenHub(HubSection.ANALYTICS) },
                 onNavigateToProfile = onNavigateToProfile,
-                onOpenMusicStudio = onOpenMusicStudio,
+                onOpenFundraising = onOpenFundraising,
                 onOpenDadaMemorial = { onOpenEcosystemHub(EcosystemHubType.DADA_MEMORIAL) },
                 onOpenGokulGopal = { onOpenEcosystemHub(EcosystemHubType.GOKUL_GOPAL) },
                 onOpenSmartNotebook = onOpenSmartNotebook,

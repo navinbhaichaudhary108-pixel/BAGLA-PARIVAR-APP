@@ -128,4 +128,74 @@ class SmartNotebookRobolectricTest {
         assertTrue("gemini-2.5-flash-image" !in selected)
         assertTrue("embedding-001" !in selected)
     }
+
+    @Test
+    fun pinnedStudyFiltersRevisionCycleAndProgressPillRoundTrip() {
+        val quizPayload = """{"quizTitle":"ક્વિઝ","questions":[
+            {"question":"Q1","options":["A","B"],"correctIndex":0,"explanation":"E1"},
+            {"question":"Q2","options":["A","B"],"correctIndex":1,"explanation":"E2"},
+            {"question":"Q3","options":["A","B"],"correctIndex":0,"explanation":"E3"}
+        ]}""".trimIndent()
+        val quizOutput = com.example.data.StudioOutput(
+            id = "out_quiz_1",
+            toolType = com.example.data.StudioToolType.QUIZ,
+            title = "વનરક્ષક ક્વિઝ",
+            sourceCount = 1,
+            payloadJson = quizPayload,
+            completedCount = 2,
+            totalCount = 3
+        )
+        assertEquals("2/3 પૂર્ણ", SmartNotebookHelper.formatStudioProgressPill(quizOutput, isGu = true))
+        assertEquals("2/3 Done", SmartNotebookHelper.formatStudioProgressPill(quizOutput, isGu = false))
+
+        var status = com.example.data.NotebookRevisionStatus.NEW
+        status = status.next()
+        assertEquals(com.example.data.NotebookRevisionStatus.NEEDS_REVISION, status)
+        status = status.next()
+        assertEquals(com.example.data.NotebookRevisionStatus.MASTERED, status)
+        status = status.next()
+        assertEquals(com.example.data.NotebookRevisionStatus.NEW, status)
+
+        val pinnedStudyNb = SmartNotebook(
+            id = "nb_pinned_study",
+            title = "ગીર પરીક્ષા નોટ્સ",
+            isPinned = true,
+            isStudy = true,
+            revisionStatus = com.example.data.NotebookRevisionStatus.NEEDS_REVISION,
+            studioOutputs = listOf(quizOutput),
+            updatedAtMillis = 1_000L
+        )
+        val recentUnpinnedNb = SmartNotebook(
+            id = "nb_recent",
+            title = "દૈનિક નોટ્સ",
+            isPinned = false,
+            isStudy = false,
+            updatedAtMillis = 5_000L
+        )
+
+        val allSorted = SmartNotebookHelper.filterNotebooks(
+            listOf(recentUnpinnedNb, pinnedStudyNb),
+            com.example.data.NotebookFilterTab.ALL,
+            ""
+        )
+        assertEquals("nb_pinned_study", allSorted.first().id)
+        assertEquals(
+            listOf("nb_pinned_study"),
+            SmartNotebookHelper.filterNotebooks(allSorted, com.example.data.NotebookFilterTab.PINNED, "").map { it.id }
+        )
+        assertEquals(
+            listOf("nb_pinned_study"),
+            SmartNotebookHelper.filterNotebooks(allSorted, com.example.data.NotebookFilterTab.STUDY, "").map { it.id }
+        )
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SmartNotebookStore(context)
+        store.saveNotebooks(listOf(pinnedStudyNb))
+        val reloaded = store.loadNotebooks().first()
+        assertTrue(reloaded.isPinned)
+        assertTrue(reloaded.isStudy)
+        assertEquals(com.example.data.NotebookRevisionStatus.NEEDS_REVISION, reloaded.revisionStatus)
+        assertEquals(2, reloaded.studioOutputs.first().completedCount)
+        assertEquals(3, reloaded.studioOutputs.first().totalCount)
+    }
 }

@@ -1207,8 +1207,17 @@ class BaglaViewModel(
     }
 
     fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
-        if (rejectReadOnlyIfNeeded()) return
-        val opLabel = if (record.moduleType == "BAL_GOKUL") "Save Bal Gopal" else "Save Bulletin"
+        val isMemorialEntry = record.category.startsWith("DADA_MEMORIAL_", ignoreCase = true)
+        if (isMemorialEntry) {
+            if (currentUserRole.value == UserRole.READ_ONLY_MEMBER && rejectReadOnlyIfNeeded()) return
+        } else if (rejectReadOnlyIfNeeded()) {
+            return
+        }
+        val opLabel = when {
+            record.category == "DADA_MEMORIAL_DONATION" -> "Save Memorial Donation"
+            record.moduleType == "BAL_GOKUL" -> "Save Bal Gopal"
+            else -> "Save Bulletin"
+        }
         val scope = currentScope()
         val targetPath = "${scope.rootPath()}/bulletins/${record.id.ifBlank { "<auto-doc-id>" }}"
         viewModelScope.launch {
@@ -1227,16 +1236,22 @@ class BaglaViewModel(
                             )
                         }
                         _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
-                            if (record.moduleType == "BAL_GOKUL") {
-                                "બાળ ગોપાલ પ્રતિભા સુરક્ષિત રીતે સેવ થઈ! 🌟"
-                            } else {
-                                "માહિતી સુરક્ષિત રીતે સેવ થઈ."
+                            when {
+                                record.category == "DADA_MEMORIAL_DONATION" ->
+                                    "દાદાની યાદમાં દાનની વિગત સુરક્ષિત રીતે સેવ થઈ! 🙏"
+                                record.moduleType == "BAL_GOKUL" ->
+                                    "બાળ ગોપાલ પ્રતિભા સુરક્ષિત રીતે સેવ થઈ! 🌟"
+                                else ->
+                                    "માહિતી સુરક્ષિત રીતે સેવ થઈ."
                             }
                         } else {
-                            if (record.moduleType == "BAL_GOKUL") {
-                                "Bal Gopal talent saved successfully!"
-                            } else {
-                                "Record saved successfully."
+                            when {
+                                record.category == "DADA_MEMORIAL_DONATION" ->
+                                    "Memorial donation saved successfully! 🙏"
+                                record.moduleType == "BAL_GOKUL" ->
+                                    "Bal Gopal talent saved successfully!"
+                                else ->
+                                    "Record saved successfully."
                             }
                         }
                         onSuccess()
@@ -1251,7 +1266,12 @@ class BaglaViewModel(
     }
 
     fun deleteCommunityRecord(recordId: String) {
-        if (rejectReadOnlyIfNeeded()) return
+        val currentRecords = (communityRecordsState.value as? UiState.Success)?.data.orEmpty()
+        val targetRec = currentRecords.firstOrNull { it.id == recordId }
+        val isOwnMemorialEntry = targetRec?.category?.startsWith("DADA_MEMORIAL_", ignoreCase = true) == true &&
+            targetRec.createdBy == currentUserId &&
+            currentUserRole.value != UserRole.READ_ONLY_MEMBER
+        if (!isOwnMemorialEntry && rejectReadOnlyIfNeeded()) return
         val scope = currentScope()
         val targetPath = "${scope.rootPath()}/bulletins/$recordId"
         viewModelScope.launch {

@@ -22,17 +22,19 @@ enum class StudioToolType(
     val guTitle: String,
     val enTitle: String,
     val guSubtitle: String,
-    val enSubtitle: String
+    val enSubtitle: String,
+    val guCategory: String,
+    val enCategory: String
 ) {
-    AUDIO("🎧", "Audio", "Audio", "૨-હોસ્ટ ગુજરાતી ઓડિયો સારાંશ", "2-Host Audio Overview"),
-    VIDEO("🎬", "Video", "Video", "દ્રશ્ય-આધારિત વિડિઓ એક્સપ્લેનર", "Illustrated Video Explainer"),
-    MIND_MAP("🧠", "Mind Map", "Mind Map", "ઇન્ટરેક્ટિવ માઇન્ડ મેપ & PNG", "Interactive Tree & PNG"),
-    SLIDE_DECK("📊", "Slide Deck", "Slide Deck", "૬-૧૦ સ્લાઇડ પ્રેઝન્ટેશન & PDF", "6–10 Slide Deck & PDF"),
-    FLASHCARDS("🗂️", "Flashcards", "Flashcards", "ટૅપ-ટુ-ફ્લિપ Q&A કાર્ડ્સ", "Tap-to-Flip Study Cards"),
-    QUIZ("❓", "Quiz", "Quiz", "પરીક્ષાલક્ષી MCQ અને સ્કોરકાર્ડ", "Exam MCQs & Scorecard"),
-    INFOGRAPHIC("📈", "Infographic", "Infographic", "વિઝ્યુઅલ આંકડા & PNG શેર", "Visual Stats & PNG Share"),
-    REPORTS("📝", "Reports", "Reports", "વિગતવાર નોટ્સ, PYQ & PDF", "Detailed Notes & PDF"),
-    COMICS("💬", "Comics", "Comics", "૪-૬ પેનલ ગુજરાતી કોમિક સ્ટોરી", "4–6 Panel Story Strip");
+    AUDIO("🎧", "Audio", "Audio", "૨-હોસ્ટ ગુજરાતી ઓડિયો સારાંશ", "2-Host Audio Overview", "ઓડિયો", "Audio"),
+    VIDEO("🎬", "Video", "Video", "દ્રશ્ય-આધારિત વિડિઓ એક્સપ્લેનર", "Illustrated Video Explainer", "વિઝ્યુઅલ", "Visual"),
+    MIND_MAP("🧠", "Mind Map", "Mind Map", "ઇન્ટરેક્ટિવ માઇન્ડ મેપ & PNG", "Interactive Tree & PNG", "વિઝ્યુઅલ", "Visual"),
+    SLIDE_DECK("📊", "Slide Deck", "Slide Deck", "૬-૧૦ સ્લાઇડ પ્રેઝન્ટેશન & PDF", "6–10 Slide Deck & PDF", "વિઝ્યુઅલ", "Visual"),
+    FLASHCARDS("🗂️", "Flashcards", "Flashcards", "ટૅપ-ટુ-ફ્લિપ Q&A કાર્ડ્સ", "Tap-to-Flip Study Cards", "અભ્યાસ & કાર્ડ્સ", "Study & Cards"),
+    QUIZ("❓", "Quiz", "Quiz", "પરીક્ષાલક્ષી MCQ અને સ્કોરકાર્ડ", "Exam MCQs & Scorecard", "અભ્યાસ & ક્વિઝ", "Study & Quiz"),
+    INFOGRAPHIC("📈", "Infographic", "Infographic", "વિઝ્યુઅલ આંકડા & PNG શેર", "Visual Stats & PNG Share", "વિઝ્યુઅલ", "Visual"),
+    REPORTS("📝", "Reports", "Reports", "વિગતવાર નોટ્સ, PYQ & PDF", "Detailed Notes & PDF", "નોટ્સ & રિપોર્ટ", "Notes & Report"),
+    COMICS("💬", "Comics", "Comics", "૪-૬ પેનલ ગુજરાતી કોમિક સ્ટોરી", "4–6 Panel Story Strip", "વિઝ્યુઅલ", "Visual");
 
     companion object {
         fun fromRaw(raw: String?): StudioToolType =
@@ -44,7 +46,26 @@ enum class NotebookFilterTab(val guLabel: String, val enLabel: String) {
     ALL("બધી", "All"),
     MY_NOTEBOOKS("મારી નોટબુક", "My Notebooks"),
     SHARED("શેર કરેલી", "Shared"),
-    DOWNLOADED("ડાઉનલોડ કરેલ", "Downloaded")
+    DOWNLOADED("ડાઉનલોડ કરેલ", "Downloaded"),
+    PINNED("પિન કરેલી", "Pinned"),
+    STUDY("અભ્યાસ", "Study")
+}
+
+enum class NotebookRevisionStatus(val guLabel: String, val enLabel: String) {
+    NEW("નવું", "New"),
+    NEEDS_REVISION("રિવિઝન બાકી", "Needs Revision"),
+    MASTERED("પાકું થઈ ગયું", "Mastered");
+
+    fun next(): NotebookRevisionStatus = when (this) {
+        NEW -> NEEDS_REVISION
+        NEEDS_REVISION -> MASTERED
+        MASTERED -> NEW
+    }
+
+    companion object {
+        fun fromRaw(raw: String?): NotebookRevisionStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NEW
+    }
 }
 
 data class NotebookSource(
@@ -124,7 +145,9 @@ data class StudioOutput(
     val title: String,
     val sourceCount: Int,
     val payloadJson: String,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val completedCount: Int = 0,
+    val totalCount: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -133,6 +156,8 @@ data class StudioOutput(
         put("sourceCount", sourceCount)
         put("payloadJson", payloadJson)
         put("createdAtMillis", createdAtMillis)
+        put("completedCount", completedCount)
+        put("totalCount", totalCount)
     }
 
     companion object {
@@ -142,7 +167,9 @@ data class StudioOutput(
             title = o.optString("title"),
             sourceCount = o.optInt("sourceCount", 0),
             payloadJson = o.optString("payloadJson"),
-            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
+            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
+            completedCount = o.optInt("completedCount", 0),
+            totalCount = o.optInt("totalCount", 0)
         )
     }
 }
@@ -158,6 +185,9 @@ data class SmartNotebook(
     val suggestedQuestions: List<String> = emptyList(),
     val isShared: Boolean = false,
     val isDownloaded: Boolean = false,
+    val isPinned: Boolean = false,
+    val isStudy: Boolean = false,
+    val revisionStatus: NotebookRevisionStatus = NotebookRevisionStatus.NEW,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
@@ -172,6 +202,9 @@ data class SmartNotebook(
         put("suggestedQuestions", JSONArray().apply { suggestedQuestions.forEach { put(it) } })
         put("isShared", isShared)
         put("isDownloaded", isDownloaded)
+        put("isPinned", isPinned)
+        put("isStudy", isStudy)
+        put("revisionStatus", revisionStatus.name)
         put("createdAtMillis", createdAtMillis)
         put("updatedAtMillis", updatedAtMillis)
     }
@@ -222,6 +255,9 @@ data class SmartNotebook(
                 suggestedQuestions = questionsList,
                 isShared = o.optBoolean("isShared", false),
                 isDownloaded = o.optBoolean("isDownloaded", false),
+                isPinned = o.optBoolean("isPinned", false),
+                isStudy = o.optBoolean("isStudy", false),
+                revisionStatus = NotebookRevisionStatus.fromRaw(o.optString("revisionStatus")),
                 createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
                 updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
             )

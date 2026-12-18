@@ -39,6 +39,11 @@ enum class PrideDepartmentType(
     }
 }
 
+data class PrideDetailEntry(
+    val label: String,
+    val value: String
+)
+
 data class PrideStructuredInfo(
     val departmentType: PrideDepartmentType = PrideDepartmentType.GOVERNMENT,
     val displayDepartment: String = PRIDE_DEPT_GOVT,
@@ -78,6 +83,37 @@ data class PrideStructuredInfo(
                 append(degreeOrDesignation)
             }
         }
+    }
+
+    fun buildDutyDetailEntries(isGu: Boolean = true): List<PrideDetailEntry> {
+        val entries = mutableListOf<PrideDetailEntry>()
+        when (departmentType) {
+            PrideDepartmentType.FOREST -> {
+                if (beat.isNotBlank()) entries += PrideDetailEntry(if (isGu) "બીટ:" else "Beat:", beat)
+                if (round.isNotBlank()) entries += PrideDetailEntry(if (isGu) "રાઉન્ડ:" else "Round:", round)
+                if (range.isNotBlank()) entries += PrideDetailEntry(if (isGu) "રેન્જ:" else "Range:", range)
+                if (division.isNotBlank()) entries += PrideDetailEntry(if (isGu) "ડિવિઝન:" else "Division:", division)
+            }
+            PrideDepartmentType.MEDICAL -> {
+                if (specialization.isNotBlank()) entries += PrideDetailEntry(if (isGu) "વિશેષતા:" else "Specialty:", specialization)
+                if (hospitalName.isNotBlank()) entries += PrideDetailEntry(if (isGu) "હોસ્પિટલ:" else "Hospital:", hospitalName)
+            }
+            PrideDepartmentType.POLICE -> {
+                if (policeStation.isNotBlank()) entries += PrideDetailEntry(if (isGu) "સ્ટેશન:" else "Station:", policeStation)
+                if (circle.isNotBlank()) entries += PrideDetailEntry(if (isGu) "સર્કલ:" else "Circle:", circle)
+                if (district.isNotBlank()) entries += PrideDetailEntry(if (isGu) "જિલ્લો:" else "District:", district)
+            }
+            PrideDepartmentType.GOVERNMENT -> {
+                if (officeName.isNotBlank()) entries += PrideDetailEntry(if (isGu) "કચેરી:" else "Office:", officeName)
+                if (taluka.isNotBlank()) entries += PrideDetailEntry(if (isGu) "તાલુકો:" else "Taluka:", taluka)
+                if (district.isNotBlank()) entries += PrideDetailEntry(if (isGu) "જિલ્લો:" else "District:", district)
+            }
+            PrideDepartmentType.LAW_CA, PrideDepartmentType.ENGINEERING_IT, PrideDepartmentType.OTHER -> {
+                if (institutionName.isNotBlank()) entries += PrideDetailEntry(if (isGu) "સંસ્થા:" else "Firm / Org:", institutionName)
+                if (workAreaCity.isNotBlank()) entries += PrideDetailEntry(if (isGu) "કાર્યક્ષેત્ર:" else "Work City:", workAreaCity)
+            }
+        }
+        return entries
     }
 
     fun buildPostingSummaryLine(isGu: Boolean = true): String {

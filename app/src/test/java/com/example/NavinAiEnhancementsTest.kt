@@ -1,8 +1,13 @@
 package com.example
 
 import com.example.ai.GeminiDirectClient
-import com.example.domain.ParivarMusicMood
-import com.example.domain.ParivarMusicStudioEngine
+import com.example.data.ContributionVerificationStatus
+import com.example.data.FundCampaign
+import com.example.data.FundCampaignStatus
+import com.example.data.FundContribution
+import com.example.data.FundDashboardFilter
+import com.example.data.FundExpense
+import com.example.domain.FundraisingHelper
 import com.example.viewmodel.SarthiAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class NavinAiEnhancementsTest {
 
     @Test
@@ -83,43 +88,55 @@ class NavinAiEnhancementsTest {
     }
 
     @Test
-    fun musicStudioEngine_synthesizesValidNonSilentWavForAllMoods() {
-        ParivarMusicMood.entries.forEach { mood ->
-            val plan = ParivarMusicStudioEngine.buildHeritagePlan(mood, "શુભ પ્રસંગ")
-            val pcm = ParivarMusicStudioEngine.synthesizePcmSamples(
-                plan = plan,
-                mood = mood,
-                durationSeconds = 6,
-                sampleRate = ParivarMusicStudioEngine.SAMPLE_RATE
-            )
-            assertEquals(6 * ParivarMusicStudioEngine.SAMPLE_RATE, pcm.size)
-            assertTrue("PCM audio must not be silent for $mood", pcm.any { kotlin.math.abs(it.toInt()) > 2000 })
+    fun fundraisingHelper_computesSummaryAuditAndUpiCorrectly() {
+        val c1 = FundCampaign(
+            id = "fc_1",
+            title = "મંદિર નિર્માણ ફાળો",
+            targetAmount = 100_000L,
+            collectedAmount = 25_000L,
+            spentAmount = 5_000L,
+            donorCount = 4,
+            upiId = "bagla@okaxis",
+            status = FundCampaignStatus.ACTIVE.name
+        )
+        val c2 = FundCampaign(
+            id = "fc_2",
+            title = "ગૌશાળા સહાય",
+            targetAmount = 50_000L,
+            collectedAmount = 50_000L,
+            spentAmount = 48_000L,
+            donorCount = 12,
+            status = FundCampaignStatus.COMPLETED.name
+        )
+        val summary = FundraisingHelper.computeDashboardSummary(listOf(c1, c2))
+        assertEquals(75_000L, summary.totalCollected)
+        assertEquals(1, summary.activeCampaignsCount)
+        assertEquals(16, summary.totalDonorsCount)
 
-            val wav = ParivarMusicStudioEngine.encodePcm16MonoWav(pcm, ParivarMusicStudioEngine.SAMPLE_RATE)
-            assertEquals(44 + pcm.size * 2, wav.size)
-            assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
-            assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
-            assertEquals("fmt ", String(wav, 12, 4, Charsets.US_ASCII))
-            assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
+        assertEquals(1, FundraisingHelper.filterCampaigns(listOf(c1, c2), FundDashboardFilter.ACTIVE, emptySet()).size)
+        assertEquals(1, FundraisingHelper.filterCampaigns(listOf(c1, c2), FundDashboardFilter.COMPLETED, emptySet()).size)
+        assertEquals(1, FundraisingHelper.filterCampaigns(listOf(c1, c2), FundDashboardFilter.MY_CONTRIBUTIONS, setOf("fc_1")).size)
 
-            val bars = ParivarMusicStudioEngine.computeWaveformBars(pcm, barCount = 36)
-            assertEquals(36, bars.size)
-            assertTrue(bars.all { it in 0.18f..1.0f })
-        }
-    }
+        assertEquals(25, FundraisingHelper.computeProgressPercent(25_000L, 100_000L))
+        assertEquals(0.25f, FundraisingHelper.computeProgressFraction(25_000L, 100_000L), 0.001f)
 
-    @Test
-    fun musicStudioEngine_parsesValidGeminiCompositionJson() {
-        val raw = """
-            ```json
-            {"titleGu":"શુભ લગ્ન શરણાઈ","titleEn":"Wedding Shehnai","bpm":100,"timbre":"shehnai","notes":[[0,1.0],[2,0.5],[4,1.0],[7,1.5],[9,1.0],[12,1.0],[9,1.0],[7,1.0],[4,1.0],[0,2.0]]}
-            ```
-        """.trimIndent()
-        val plan = ParivarMusicStudioEngine.parseAiCompositionJson(raw, ParivarMusicMood.LAGNA_SHARNAI)
-        assertNotNull(plan)
-        assertEquals("શુભ લગ્ન શરણાઈ", plan!!.titleGu)
-        assertEquals(100, plan.bpm)
-        assertEquals("shehnai", plan.timbre)
-        assertEquals(10, plan.notes.size)
+        val contribs = listOf(
+            FundContribution(id = "d1", amount = 1_100L, verificationStatus = ContributionVerificationStatus.VERIFIED.name),
+            FundContribution(id = "d2", amount = 501L, verificationStatus = ContributionVerificationStatus.PENDING.name, anonymous = true)
+        )
+        val expenses = listOf(
+            FundExpense(id = "e1", title = "સામગ્રી", amount = 400L)
+        )
+        val audit = FundraisingHelper.computeCampaignAuditTotals(contribs, expenses)
+        assertEquals(1_601L, audit.totalCollected)
+        assertEquals(1, audit.verifiedCount)
+        assertEquals(1, audit.pendingCount)
+        assertEquals(400L, audit.totalSpent)
+        assertEquals(1_201L, audit.remainingBalance)
+        assertEquals("ગુપ્ત દાતા", contribs[1].displayDonorName(isGu = true))
+
+        val upiUri = FundraisingHelper.buildUpiPaymentUri("bagla@okaxis", "Bagla Parivar", 501L, "Seva")
+        assertTrue(upiUri.startsWith("upi://pay?pa=bagla@okaxis"))
+        assertTrue(upiUri.contains("am=501"))
     }
 }

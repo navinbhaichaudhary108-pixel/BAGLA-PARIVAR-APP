@@ -142,7 +142,7 @@ import com.example.ui.screens.HubSection
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.MemberRegistrationDialog
 import com.example.ui.screens.AppCreatorScreen
-import com.example.ui.screens.ParivarMusicStudioScreen
+import com.example.ui.screens.FundraisingRootScreen
 import com.example.ui.screens.PrivateModuleType
 import com.example.ui.screens.PrivateModulesScreen
 import com.example.ui.screens.SarthiAiScreen
@@ -153,6 +153,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.AiAgentViewModel
 import com.example.viewmodel.BaglaViewModel
+import com.example.viewmodel.FundraisingViewModel
 import com.example.viewmodel.LocalBaglaViewModel
 import com.example.viewmodel.SarthiAiViewModel
 import com.google.firebase.Firebase
@@ -1011,7 +1012,7 @@ private fun BaglaAppScaffold(
     var showDirectoryOverlay by remember { mutableStateOf(false) }
     var showRelationshipFinderOverlay by remember { mutableStateOf(false) }
     var showAppCreatorOverlay by remember { mutableStateOf(false) }
-    var showMusicStudioOverlay by remember { mutableStateOf(false) }
+    var showFundraisingOverlay by remember { mutableStateOf(false) }
     var showSmartNotebookOverlay by remember { mutableStateOf(false) }
     var showSettingsApkOverlay by remember { mutableStateOf(false) }
     var showAddMemberFromHome by remember { mutableStateOf(false) }
@@ -1135,7 +1136,7 @@ private fun BaglaAppScaffold(
             showDirectoryOverlay = false
             showRelationshipFinderOverlay = false
             showAppCreatorOverlay = false
-            showMusicStudioOverlay = false
+            showFundraisingOverlay = false
             showSmartNotebookOverlay = false
             showSettingsApkOverlay = false
             activeHubSection = null
@@ -1156,7 +1157,7 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay = false
         showRelationshipFinderOverlay = false
         showAppCreatorOverlay = false
-        showMusicStudioOverlay = false
+        showFundraisingOverlay = false
         showSmartNotebookOverlay = false
         showSettingsApkOverlay = false
         activeHubSection = null
@@ -1202,7 +1203,7 @@ private fun BaglaAppScaffold(
         showDirectoryOverlay ||
         showRelationshipFinderOverlay ||
         showAppCreatorOverlay ||
-        showMusicStudioOverlay ||
+        showFundraisingOverlay ||
         showSmartNotebookOverlay ||
         showSettingsApkOverlay ||
         activeHubSection != null ||
@@ -1317,12 +1318,34 @@ private fun BaglaAppScaffold(
                 )
             }
 
-            // 2e. AI Heritage & Celebration Music Studio Overlay ("🎵 પરિવાર મ્યુઝિક અને ધૂન સ્ટુડિયો")
-            showMusicStudioOverlay -> {
-                ParivarMusicStudioScreen(
+            // 2e. Bagla Parivar Fundraising & Donations Overlay ("ફાળો / દાન")
+            showFundraisingOverlay -> {
+                val effectiveAdmin = isAdmin || isLocalMode
+                val fundraisingViewModel: FundraisingViewModel = viewModel(
+                    key = "fundraising_${userId}_${isLocalMode}_${effectiveAdmin}",
+                    factory = viewModelFactory {
+                        initializer {
+                            FundraisingViewModel(
+                                appContext = context.applicationContext,
+                                uid = userId,
+                                isLocalMode = isLocalMode,
+                                isAdmin = effectiveAdmin
+                            )
+                        }
+                    }
+                )
+                val currentMemberVillage = remember(members, userId, userEmail) {
+                    members.firstOrNull {
+                        it.createdBy == userId || (!userEmail.isNullOrBlank() && it.email.equals(userEmail, ignoreCase = true))
+                    }?.village.orEmpty()
+                }
+                FundraisingRootScreen(
+                    viewModel = fundraisingViewModel,
                     language = language,
-                    apiKey = aiViewModel.resolveActiveApiKey(),
-                    onBack = { showMusicStudioOverlay = false }
+                    isAdmin = effectiveAdmin,
+                    currentUserName = userName,
+                    currentUserVillage = currentMemberVillage,
+                    onBack = { showFundraisingOverlay = false }
                 )
             }
 
@@ -1349,8 +1372,9 @@ private fun BaglaAppScaffold(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     NavinAiBanyanEmblem(
-                                        size = 26.dp,
+                                        size = 28.dp,
                                         showGoldenLeafAccents = false,
+                                        isDark = darkTheme,
                                         contentDescriptionText = "Navin AI"
                                     )
                                     Text("Navin AI")
@@ -1396,10 +1420,6 @@ private fun BaglaAppScaffold(
                             onOpenSettings = {
                                 showSarthiAiOverlay = false
                                 selectedTab = MainTab.PROFILE
-                            },
-                            onOpenMusicStudio = {
-                                showSarthiAiOverlay = false
-                                showMusicStudioOverlay = true
                             },
                             onSaveMember = onSaveMember,
                             onBulkUpdateMembers = onBulkUpdateMembers,
@@ -1718,13 +1738,14 @@ private fun BaglaAppScaffold(
                         val isSelected = selectedTab == tab
                         val activeLabelColor = themePrimary
                         val inactiveLabelColor = inactiveNavColor
-                        val navinAiGreen = if (darkTheme) Color(0xFF4ADE80) else Color(0xFF1E7E3E)
+                        val navinAiGreen = if (darkTheme) com.example.ui.theme.RoyalSageGreenDarkAccent else com.example.ui.theme.RoyalSageGreen
+                        val navinAiIndicatorBg = if (darkTheme) com.example.ui.components.NavinAiSoftSageContainerDark else com.example.ui.components.NavinAiSoftSageContainerLight
                         val navLabelFont = if (tab == MainTab.SARTHI_AI) com.example.ui.theme.InterFontFamily else botanicalUiFontFamily(isGu)
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = navinAiGreen,
-                                selectedTextColor = activeLabelColor,
-                                indicatorColor = themePrimary.copy(alpha = 0.14f),
+                                selectedTextColor = navinAiGreen,
+                                indicatorColor = navinAiIndicatorBg,
                                 unselectedIconColor = navinAiGreen,
                                 unselectedTextColor = inactiveLabelColor
                             )
@@ -1821,7 +1842,7 @@ private fun BaglaAppScaffold(
                     onNavigateToEvents = { showEventsOverlay = true },
                     onNavigateToProfile = { showSettingsApkOverlay = true },
                     onOpenAppCreator = { showAppCreatorOverlay = true },
-                    onOpenMusicStudio = { showMusicStudioOverlay = true },
+                    onOpenFundraising = { showFundraisingOverlay = true },
                     onOpenSmartNotebook = { showSmartNotebookOverlay = true },
                     unreadNoticesCount = feedEvaluation.unreadCount,
                     pinnedNotice = feedEvaluation.topPinnedNotice,
@@ -1876,7 +1897,6 @@ private fun BaglaAppScaffold(
                     },
                     onOpenSettings = { selectedTab = MainTab.PROFILE },
                     onInputFocusChanged = { active -> isSarthiChatInputActive = active },
-                    onOpenMusicStudio = { showMusicStudioOverlay = true },
                     onSaveMember = onSaveMember,
                     onBulkUpdateMembers = onBulkUpdateMembers,
                     onSaveEvent = onSaveEvent,

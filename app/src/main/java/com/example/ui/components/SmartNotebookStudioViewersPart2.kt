@@ -73,7 +73,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun FlashcardsViewer(
     payload: FlashcardsPayload,
-    isGu: Boolean
+    isGu: Boolean,
+    initialMasteredCount: Int = 0,
+    onProgressUpdate: (completedCount: Int, totalCount: Int) -> Unit = { _, _ -> }
 ) {
     val cards = payload.cards
     if (cards.isEmpty()) {
@@ -85,7 +87,12 @@ internal fun FlashcardsViewer(
     var index by remember { mutableIntStateOf(0) }
     var flipped by remember { mutableStateOf(false) }
     var showHint by remember { mutableStateOf(false) }
-    val knownSet = remember { mutableStateMapOf<Int, Boolean>() }
+    val knownSet = remember(cards.size) {
+        mutableStateMapOf<Int, Boolean>().apply {
+            val preload = initialMasteredCount.coerceIn(0, cards.size)
+            for (i in 0 until preload) put(i, true)
+        }
+    }
 
     val card = cards[index]
     val knownCount = knownSet.values.count { it }
@@ -213,7 +220,10 @@ internal fun FlashcardsViewer(
             }
             Button(
                 onClick = {
-                    knownSet[index] = !(knownSet[index] ?: false)
+                    val nextKnown = !(knownSet[index] ?: false)
+                    knownSet[index] = nextKnown
+                    val updatedMastered = knownSet.values.count { it }
+                    onProgressUpdate(updatedMastered, cards.size)
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (knownSet[index] == true) StudioGold else RoyalSageGreen,
@@ -254,7 +264,8 @@ internal fun FlashcardsViewer(
 @Composable
 internal fun QuizViewer(
     payload: QuizPayload,
-    isGu: Boolean
+    isGu: Boolean,
+    onProgressUpdate: (completedCount: Int, totalCount: Int) -> Unit = { _, _ -> }
 ) {
     val questions = payload.questions
     if (questions.isEmpty()) {
@@ -318,6 +329,7 @@ internal fun QuizViewer(
                             selectedAnswers.clear()
                             qIdx = 0
                             showScorecard = false
+                            onProgressUpdate(0, questions.size)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen),
                         shape = RoundedCornerShape(12.dp),
@@ -393,7 +405,10 @@ internal fun QuizViewer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = !answered) { selectedAnswers[qIdx] = optIdx },
+                    .clickable(enabled = !answered) {
+                        selectedAnswers[qIdx] = optIdx
+                        onProgressUpdate(selectedAnswers.size, questions.size)
+                    },
                 shape = RoundedCornerShape(12.dp),
                 color = bg,
                 border = BorderStroke(1.2.dp, border)
@@ -660,11 +675,9 @@ internal fun ReportViewer(
                     fontSize = 18.sp,
                     color = RoyalSageGreen
                 )
-                Text(
-                    text = payload.reportMarkdown,
-                    fontSize = 14.sp,
-                    color = DeepInk,
-                    lineHeight = 22.sp
+                NavinAiEditorialDocument(
+                    markdown = payload.reportMarkdown,
+                    isDark = false
                 )
             }
         }

@@ -1,15 +1,17 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -18,14 +20,19 @@ import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -36,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextSnippet
@@ -43,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -55,20 +65,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
 import com.example.data.CommunityRecord
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.NavinAiMediaHelpers
 import com.example.ui.theme.RoyalSageGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URL
 
 internal object DadaMemorialCardExporter {
 
@@ -130,29 +144,32 @@ internal object DadaMemorialCardExporter {
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            if (isGu) "🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ" else "🙏 Sacred Tribute • Om Shanti",
+            if (isGu) "🙏 ભાવભીની શ્રદ્ધાંજલિ" else "🙏 Heartfelt Tribute",
             width / 2f,
             pillTop + 45f,
             pillTextPaint
         )
 
-        // Subtle golden floral halo around circular portrait
+        // Soft, warm, ethereal spiritual halo glow smoothly radiating outward from behind portrait
         val cx = width / 2f
         val cy = 408f
+        val haloRadius = 212f
         val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(38, 197, 160, 89)
+            shader = RadialGradient(
+                cx,
+                cy,
+                haloRadius,
+                intArrayOf(
+                    android.graphics.Color.argb(110, 255, 240, 198),
+                    android.graphics.Color.argb(68, 224, 191, 118),
+                    android.graphics.Color.argb(26, 197, 160, 89),
+                    android.graphics.Color.TRANSPARENT
+                ),
+                floatArrayOf(0.45f, 0.66f, 0.84f, 1.0f),
+                Shader.TileMode.CLAMP
+            )
         }
-        canvas.drawCircle(cx, cy, 174f, haloPaint)
-
-        val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(90, 197, 160, 89)
-        }
-        for (i in 0 until 12) {
-            val angle = Math.toRadians(i * 30.0)
-            val px = cx + (158f * Math.cos(angle)).toFloat()
-            val py = cy + (158f * Math.sin(angle)).toFloat()
-            canvas.drawCircle(px, py, 12f, petalPaint)
-        }
+        canvas.drawCircle(cx, cy, haloRadius, haloPaint)
 
         // Circular portrait with thin gold border
         val radius = 140f
@@ -199,14 +216,14 @@ internal object DadaMemorialCardExporter {
         }
         canvas.drawText(name, cx, 646f, namePaint)
 
-        // Subtitle
+        // Centered "॥ ૐ શાંતિ ॥" in golden-brown typography
         val subtitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.parseColor("#55625B")
-            textSize = 33f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            color = android.graphics.Color.parseColor("#A67C2E")
+            textSize = 36f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText(subtitle, cx, 704f, subtitlePaint)
+        canvas.drawText(subtitle.ifBlank { if (isGu) "॥ ૐ શાંતિ ॥" else "॥ Om Shanti ॥" }, cx, 706f, subtitlePaint)
 
         // Combined Date & Village Pill
         val datePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -852,6 +869,301 @@ internal fun AddDadaLifeMilestoneDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
             ) {
                 Text(if (isGu) "સેવ કરો" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isGu) "રદ કરો" else "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+internal fun AddEditDadaDonationDialog(
+    isGu: Boolean,
+    initial: CommunityRecord? = null,
+    defaultDonorName: String = "",
+    defaultLocation: String = "",
+    onDismiss: () -> Unit,
+    onSave: (CommunityRecord) -> Unit
+) {
+    val context = LocalContext.current
+    var donorName by remember(initial?.id) {
+        mutableStateOf(
+            initial?.let { it.gujaratiTitle.ifBlank { it.title } }
+                ?: defaultDonorName
+        )
+    }
+    var purpose by remember(initial?.id) {
+        mutableStateOf(
+            initial?.let { it.details.ifBlank { it.subtitle } }.orEmpty()
+        )
+    }
+    var amountOrItem by remember(initial?.id) {
+        mutableStateOf(initial?.amountOrSeats.orEmpty())
+    }
+    var dateText by remember(initial?.id) {
+        mutableStateOf(
+            initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() }
+                ?: ContactAndExportHelpers.todayIsoDate()
+        )
+    }
+    var locationText by remember(initial?.id) {
+        mutableStateOf(initial?.location?.ifBlank { defaultLocation } ?: defaultLocation)
+    }
+    var photoUri by remember(initial?.id) { mutableStateOf(initial?.photoUri.orEmpty()) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            photoUri = uri.toString()
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val captured = pendingCameraUri
+        if (success && captured != null) {
+            photoUri = captured.toString()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val uri = NavinAiMediaHelpers.createCameraTempUri(context)
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        } else {
+            Toast.makeText(
+                context,
+                if (isGu) "ફોટો પાડવા કેમેરા પરવાનગી જરૂરી છે." else "Camera permission is required.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val isFormValid = donorName.isNotBlank() && purpose.isNotBlank() && amountOrItem.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (initial == null) {
+                    if (isGu) "દાદાની યાદમાં દાન ઉમેરો" else "Add Memorial Donation"
+                } else {
+                    if (isGu) "દાનની વિગત સુધારો" else "Edit Memorial Donation"
+                },
+                fontWeight = FontWeight.Bold,
+                color = RoyalSageGreen
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                OutlinedTextField(
+                    value = donorName,
+                    onValueChange = { donorName = it },
+                    label = { Text(if (isGu) "દાતાનું નામ *" else "Donor Name *") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("donation_donor_input")
+                )
+                OutlinedTextField(
+                    value = purpose,
+                    onValueChange = { purpose = it },
+                    label = { Text(if (isGu) "દાનની વિગત / હેતુ *" else "Purpose / Description *") },
+                    placeholder = {
+                        Text(
+                            if (isGu) "ગૌશાળા, અન્નક્ષેત્ર, મંદિર, શાળા, વગેરે"
+                            else "e.g. Gaushala, Annakshetra, Temple, School",
+                            fontSize = 12.sp
+                        )
+                    },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("donation_purpose_input")
+                )
+                OutlinedTextField(
+                    value = amountOrItem,
+                    onValueChange = { amountOrItem = it },
+                    label = { Text(if (isGu) "રકમ અથવા વસ્તુ *" else "Amount or Item Donated *") },
+                    placeholder = {
+                        Text(
+                            if (isGu) "દા.ત. ₹૫,૧૦૧ અથવા અનાજ/કપડાં સેવા"
+                            else "e.g. ₹5,101 or Grain Distribution",
+                            fontSize = 12.sp
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("donation_amount_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = dateText,
+                        onValueChange = { dateText = it },
+                        label = { Text(if (isGu) "તારીખ" else "Date") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("donation_date_input")
+                    )
+                    OutlinedTextField(
+                        value = locationText,
+                        onValueChange = { locationText = it },
+                        label = { Text(if (isGu) "સ્થળ" else "Location") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("donation_location_input")
+                    )
+                }
+
+                Text(
+                    text = if (isGu) "ફોટો અપલોડ (રસીદ અથવા સેવા પ્રસંગ)" else "Photo Upload (Receipt or Event)",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RoyalSageGreen,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            galleryPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, RoyalSageGreen),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalSageGreen),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("donation_gallery_btn")
+                    ) {
+                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (isGu) "ગેલેરી" else "Gallery",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFC5A059)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RoyalSageGreen),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("donation_camera_btn")
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (isGu) "કેમેરા" else "Camera",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (photoUri.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Color(0xFFC5A059).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                    ) {
+                        AsyncImage(
+                            model = photoUri,
+                            contentDescription = if (isGu) "પસંદ કરેલ દાન ફોટો" else "Selected Donation Photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(99.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = { photoUri = "" },
+                                modifier = Modifier.testTag("donation_remove_photo_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = if (isGu) "ફોટો દૂર કરો" else "Remove photo",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val safeDonor = donorName.trim().take(160)
+                    val safePurpose = purpose.trim().take(1900)
+                    val safeAmount = amountOrItem.trim().take(80)
+                    if (safeDonor.isNotEmpty() && safePurpose.isNotEmpty() && safeAmount.isNotEmpty()) {
+                        val base = initial ?: CommunityRecord(
+                            moduleType = "HERITAGE_STORY",
+                            category = DADA_MEMORIAL_DONATION_CATEGORY
+                        )
+                        onSave(
+                            base.copy(
+                                moduleType = "HERITAGE_STORY",
+                                category = DADA_MEMORIAL_DONATION_CATEGORY,
+                                title = safeDonor,
+                                gujaratiTitle = safeDonor,
+                                subtitle = safePurpose.take(180),
+                                details = safePurpose,
+                                amountOrSeats = safeAmount,
+                                eventDate = dateText.trim().take(30),
+                                location = locationText.trim().take(160),
+                                photoUri = photoUri,
+                                status = "ACTIVE",
+                                verified = true,
+                                consentGiven = true
+                            )
+                        )
+                    }
+                },
+                enabled = isFormValid,
+                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White),
+                modifier = Modifier.testTag("donation_save_btn")
+            ) {
+                Text(if (isGu) "સેવ કરો" else "Save", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

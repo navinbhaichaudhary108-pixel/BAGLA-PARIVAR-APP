@@ -2247,3 +2247,175 @@ test("Bal Gopal & bulletins under /families/{familyId}/bulletins allow any signe
   await assertFails(bobDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
   await assertSucceeds(aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
 });
+
+test("Fundraising (/fund_campaigns, /contributions, /expenses): strict auth, admin vs contributor bounds & totals recalculation", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = pastTime(5000);
+
+  // 1. Unauthenticated denied
+  await assertFails(unauthDb.collection("fund_campaigns").get());
+  await assertFails(
+    unauthDb.collection("fund_campaigns").doc("fc_1").set({
+      title: "Anon Campaign",
+      targetAmount: 10000,
+      status: "ACTIVE",
+      createdBy: "anon",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 2. Non-admin cannot create or delete campaign
+  await assertFails(
+    aliceDb.collection("fund_campaigns").doc("fc_1").set({
+      title: "Unauthorized Campaign",
+      targetAmount: 50000,
+      collectedAmount: 0,
+      spentAmount: 0,
+      donorCount: 0,
+      status: "ACTIVE",
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3. Admin creates campaign
+  await assertSucceeds(
+    adminDb.collection("fund_campaigns").doc("fc_1").set({
+      title: "શ્રી રામદેવજી મંદિર નિર્માણ ફાળો",
+      category: "મંદિર નિર્માણ",
+      purpose: "મંદિરના નવીનીકરણ અને પ્રાંગણ માટે",
+      targetAmount: 500000,
+      collectedAmount: 0,
+      spentAmount: 0,
+      donorCount: 0,
+      endDate: "2026-12-31",
+      upiId: "baglaparivar@okaxis",
+      qrCodeUri: "",
+      status: "ACTIVE",
+      createdBy: ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in family members can read campaigns
+  await assertSucceeds(aliceDb.collection("fund_campaigns").get());
+
+  // 4. Non-admin cannot directly forge VERIFIED contribution or create for another uid
+  await assertFails(
+    aliceDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_forged").set({
+      campaignId: "fc_1",
+      campaignTitle: "મંદિર નિર્માણ",
+      donorName: "Alice Bagla",
+      amount: 1100,
+      verificationStatus: "VERIFIED",
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 5. Signed-in user submits valid PENDING contribution
+  await assertSucceeds(
+    aliceDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").set({
+      campaignId: "fc_1",
+      campaignTitle: "મંદિર નિર્માણ",
+      donorName: "Alice Bagla",
+      villageOrCity: "Ranesari",
+      amount: 1100,
+      mobileNumber: "+91 9876543210",
+      note: "દાદાની સ્મૃતિમાં",
+      receiptImageUri: "",
+      anonymous: false,
+      verificationStatus: "PENDING",
+      receiptNumber: "BP-FC1-0001",
+      contributionDate: "2026-12-18",
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in contributor can update ONLY collectedAmount/donorCount/status/updatedAt
+  await assertSucceeds(
+    aliceDb.collection("fund_campaigns").doc("fc_1").update({
+      collectedAmount: 1100,
+      donorCount: 1,
+      status: "ACTIVE",
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  // Signed-in non-admin CANNOT tamper with campaign targetAmount or spentAmount or upiId
+  await assertFails(
+    bobDb.collection("fund_campaigns").doc("fc_1").update({
+      upiId: "attacker@upi",
+      updatedAt: pastTime(500),
+    })
+  );
+
+  // Bob cannot verify Alice's contribution or delete it
+  await assertFails(
+    bobDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").update({
+      verificationStatus: "VERIFIED",
+      updatedAt: pastTime(500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").delete()
+  );
+
+  // Admin can verify contribution
+  await assertSucceeds(
+    adminDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").update({
+      verificationStatus: "VERIFIED",
+      updatedAt: pastTime(400),
+    })
+  );
+
+  // 6. Expenses: non-admin cannot create/delete, admin can create/update/delete, signed-in can read
+  await assertFails(
+    aliceDb.collection("fund_campaigns").doc("fc_1").collection("expenses").doc("fe_1").set({
+      campaignId: "fc_1",
+      title: "Fake Expense",
+      amount: 500,
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("fund_campaigns").doc("fc_1").collection("expenses").doc("fe_1").set({
+      campaignId: "fc_1",
+      title: "સિમેન્ટ અને ઈંટ ખરીદી",
+      description: "મંદિર ઓટલા માટે",
+      amount: 5000,
+      expenseDate: "2026-12-18",
+      billPhotoUri: "",
+      recordedByName: "Navinbhai",
+      createdBy: ADMIN_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("fund_campaigns").doc("fc_1").collection("expenses").get()
+  );
+  await assertSucceeds(
+    adminDb.collection("fund_campaigns").doc("fc_1").collection("expenses").doc("fe_1").delete()
+  );
+  await assertSucceeds(
+    adminDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").delete()
+  );
+  await assertFails(aliceDb.collection("fund_campaigns").doc("fc_1").delete());
+  await assertSucceeds(adminDb.collection("fund_campaigns").doc("fc_1").delete());
+});
+

@@ -442,6 +442,69 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["geminiApiKey", "updatedAt"]
+    },
+    "FundCampaign": {
+      "title": "FundCampaign",
+      "description": "Family fundraising and donation campaign under /fund_campaigns/{campaignId}.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "purpose": { "type": "string" },
+        "targetAmount": { "type": "integer" },
+        "collectedAmount": { "type": "integer" },
+        "spentAmount": { "type": "integer" },
+        "donorCount": { "type": "integer" },
+        "endDate": { "type": "string" },
+        "upiId": { "type": "string" },
+        "qrCodeUri": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "targetAmount", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FundContribution": {
+      "title": "FundContribution",
+      "description": "Individual family member contribution inside a fundraising campaign.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string" },
+        "campaignTitle": { "type": "string" },
+        "donorName": { "type": "string" },
+        "villageOrCity": { "type": "string" },
+        "amount": { "type": "integer" },
+        "mobileNumber": { "type": "string" },
+        "note": { "type": "string" },
+        "receiptImageUri": { "type": "string" },
+        "anonymous": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["VERIFIED", "PENDING"] },
+        "receiptNumber": { "type": "string" },
+        "contributionDate": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "donorName", "amount", "verificationStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FundExpense": {
+      "title": "FundExpense",
+      "description": "Transparent campaign expense and audit bill record under a fundraising campaign.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "integer" },
+        "expenseDate": { "type": "string" },
+        "billPhotoUri": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "title", "amount", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -576,6 +639,18 @@
     "/app_config/ai_settings": {
       "schema": { "$ref": "#/entities/AiSettings" },
       "description": "Shared Gemini AI API key and verified model setting managed by Admins."
+    },
+    "/fund_campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/FundCampaign" },
+      "description": "Global Bagla Parivar fundraising campaigns."
+    },
+    "/fund_campaigns/{campaignId}/contributions/{contributionId}": {
+      "schema": { "$ref": "#/entities/FundContribution" },
+      "description": "Transparent donor contributions for a fundraising campaign."
+    },
+    "/fund_campaigns/{campaignId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/FundExpense" },
+      "description": "Transparent expense and bill audit entries for a fundraising campaign."
     }
   }
 }

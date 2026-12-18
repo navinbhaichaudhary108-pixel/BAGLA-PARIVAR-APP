@@ -1,0 +1,134 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppLanguage
+import com.example.data.FundraisingLocalStore
+import com.example.ui.screens.FundraisingRootScreen
+import com.example.ui.theme.BaglaParivarTheme
+import com.example.viewmodel.FundraisingViewModel
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class FundraisingRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var appContext: Context
+
+    @Before
+    fun clearStore() {
+        appContext = ApplicationProvider.getApplicationContext()
+        appContext.getSharedPreferences("bagla_fundraising_store", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
+    @Test
+    fun fundraising_createCampaign_contribute_verifyReceipt_and_addExpense() {
+        val vm = FundraisingViewModel(
+            appContext = appContext,
+            uid = "admin_test",
+            isLocalMode = true,
+            isAdmin = true,
+            repository = null,
+            localStore = FundraisingLocalStore(appContext)
+        )
+
+        composeTestRule.setContent {
+            BaglaParivarTheme {
+                FundraisingRootScreen(
+                    viewModel = vm,
+                    language = AppLanguage.GUJARATI,
+                    isAdmin = true,
+                    currentUserName = "નવીનભાઈ ચૌધરી",
+                    currentUserVillage = "રાણેસરી",
+                    onBack = {}
+                )
+            }
+        }
+
+        // 1. Dashboard renders summary banner & empty state initially
+        composeTestRule.onNodeWithTag("fundraising_summary_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fundraising_empty_state").assertIsDisplayed()
+
+        // 2. Create campaign as Admin
+        composeTestRule.onNodeWithTag("add_campaign_fab").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("campaign_title_input").performTextInput("મંદિર જીર્ણોદ્ધાર ફાળો")
+        composeTestRule.onNodeWithTag("campaign_target_input").performScrollTo().performTextInput("50000")
+        composeTestRule.onNodeWithTag("campaign_upi_input").performScrollTo().performTextInput("bagla@okaxis")
+        composeTestRule.onNodeWithTag("campaign_save_btn").performClick()
+
+        composeTestRule.waitForIdle()
+        val createdCampaignId = vm.uiState.value.campaigns.first().id
+
+        // 3. Contribute via 2-step bottom sheet
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("contribute_btn_$createdCampaignId"))
+        composeTestRule.onNodeWithTag("contribute_btn_$createdCampaignId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quick_amount_1100").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("contrib_next_step_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("contrib_donor_name_input").performScrollTo().performTextReplacement("રમેશભાઈ પટેલ")
+        composeTestRule.onNodeWithTag("contrib_note_input").performScrollTo().performTextInput("દાદાની સ્મૃતિમાં")
+        composeTestRule.onNodeWithTag("contrib_submit_btn").performScrollTo().performClick()
+
+        composeTestRule.waitForIdle()
+
+        // 4. Branded Digital Receipt Card appears after contribution submission
+        composeTestRule.onNodeWithText("ડિજિટલ દાન રસીદ / આભાર કાર્ડ").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("whatsapp_share_receipt_btn").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("receipt_close_btn").performClick()
+
+        composeTestRule.waitForIdle()
+
+        // 5. Donors List tab shows donor & amount, then switch to Expenses & Audit tab
+        val contribId = vm.uiState.value.contributionsByCampaign[createdCampaignId]!!.first().id
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("donor_card_$contribId"))
+        composeTestRule.onNodeWithTag("donor_card_$contribId").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("રમેશભાઈ પટેલ").onFirst().assertIsDisplayed()
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("tab_expenses_audit"))
+        composeTestRule.onNodeWithTag("tab_expenses_audit").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("add_expense_btn"))
+        composeTestRule.onNodeWithTag("audit_totals_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("add_expense_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("expense_title_input").performTextInput("રંગરોગાન ખર્ચ")
+        composeTestRule.onNodeWithTag("expense_amount_input").performScrollTo().performTextInput("300")
+        composeTestRule.onNodeWithTag("expense_save_btn").performClick()
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("expense_card_${vm.uiState.value.expensesByCampaign[createdCampaignId]!!.first().id}"))
+        composeTestRule.onNodeWithText("રંગરોગાન ખર્ચ").assertIsDisplayed()
+    }
+}

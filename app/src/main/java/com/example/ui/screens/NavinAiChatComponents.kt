@@ -187,8 +187,9 @@ internal fun EditorialAiDocumentBlock(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             NavinAiBanyanEmblem(
-                size = 22.dp,
+                size = 24.dp,
                 showGoldenLeafAccents = false,
+                isDark = isDark,
                 contentDescriptionText = "Navin AI"
             )
             Text(
@@ -533,6 +534,7 @@ internal fun NavinAiHistoryDialog(
                 NavinAiBanyanEmblem(
                     size = 28.dp,
                     showGoldenLeafAccents = false,
+                    isDark = isDark,
                     contentDescriptionText = null
                 )
                 Text(

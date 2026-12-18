@@ -193,22 +193,12 @@ fun SarthiRoyalWelcomeAndDailyCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Surface(
-                        color = BrightGold,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = "Navin AI",
-                                tint = DeepMaroon,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
+                    NavinAiBanyanEmblem(
+                        size = 44.dp,
+                        showGoldenLeafAccents = false,
+                        isDark = false,
+                        contentDescriptionText = "Navin AI"
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGu) "જય શ્રી કૃષ્ણ! હું નવીન AI છું" else "Jay Shree Krishna! I am Navin AI",

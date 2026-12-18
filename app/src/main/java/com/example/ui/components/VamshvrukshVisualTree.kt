@@ -698,6 +698,27 @@ fun ClassicTopDownVisualTreeCanvas(
                             modifier = Modifier.offset(x = placed.xDp.dp, y = placed.yDp.dp)
                         )
                     }
+
+                    // Layer 3: Decorative Heart badge centered at midpoint of every spouse marriage bar
+                    val spouseBadgeSizeDp = 22f
+                    val spouseBadgeHalfDp = spouseBadgeSizeDp / 2f
+                    layoutPlan.connectorSegments
+                        .asSequence()
+                        .filter { it.isSpouseLine }
+                        .distinctBy { "${it.startXDp}_${it.startYDp}_${it.endXDp}" }
+                        .forEachIndexed { index, seg ->
+                            val midXDp = (seg.startXDp + seg.endXDp) / 2f
+                            val midYDp = (seg.startYDp + seg.endYDp) / 2f
+                            SpouseHeartBadge(
+                                isHighlighted = seg.isHighlighted,
+                                badgeSize = spouseBadgeSizeDp.dp,
+                                unitId = "topdown_$index",
+                                modifier = Modifier.offset(
+                                    x = (midXDp - spouseBadgeHalfDp).dp,
+                                    y = (midYDp - spouseBadgeHalfDp).dp
+                                )
+                            )
+                        }
                 }
             }
         ) { measurables, constraints ->

@@ -26,10 +26,10 @@ import androidx.compose.material.icons.filled.Emergency
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ui.components.NavinAiBanyanEmblem
 import com.example.ui.theme.BrightGold
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.HomeActionGreen
@@ -105,20 +106,12 @@ internal fun HomePrimaryActionsRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.20f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Navin AI",
-                            tint = Color.White,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
+                NavinAiBanyanEmblem(
+                    size = 40.dp,
+                    showGoldenLeafAccents = false,
+                    isDark = false,
+                    contentDescriptionText = "Navin AI"
+                )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -397,7 +390,7 @@ internal fun HomeDigitalServicesGrid(
     onOpenHeritage: () -> Unit,
     onOpenAnalytics: () -> Unit,
     onNavigateToProfile: () -> Unit,
-    onOpenMusicStudio: () -> Unit = {},
+    onOpenFundraising: () -> Unit = {},
     onOpenDadaMemorial: () -> Unit = {},
     onOpenGokulGopal: () -> Unit = {},
     onOpenSmartNotebook: () -> Unit = {},
@@ -517,7 +510,7 @@ internal fun HomeDigitalServicesGrid(
                 onClick = onOpenSmartNotebook
             )
         }
-        // Row 4: 10. શુભ પ્રસંગ મ્યુઝિક, 11. દાદાની સ્મૃતિ, 12. ગોકુળ ગોપાલ
+        // Row 4: 10. ફાળો / દાન, 11. દાદાની સ્મૃતિ, 12. બાળ ગોપાલ
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -526,11 +519,11 @@ internal fun HomeDigitalServicesGrid(
             EcosystemActionTile(
                 modifier = Modifier
                     .weight(1f)
-                    .testTag("eco_music_studio"),
-                icon = Icons.Filled.MusicNote,
-                label = if (isGu) "શુભ પ્રસંગ મ્યુઝિક" else "Festive Music",
+                    .testTag("eco_fundraising"),
+                icon = Icons.Filled.VolunteerActivism,
+                label = if (isGu) "ફાળો / દાન" else "Fundraising",
                 darkTheme = darkTheme,
-                onClick = onOpenMusicStudio
+                onClick = onOpenFundraising
             )
             EcosystemActionTile(
                 modifier = Modifier

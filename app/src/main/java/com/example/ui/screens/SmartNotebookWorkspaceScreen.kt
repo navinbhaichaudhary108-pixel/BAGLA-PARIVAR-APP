@@ -46,13 +46,16 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -89,6 +92,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,18 +106,29 @@ import com.example.data.SmartNotebook
 import com.example.data.StudioOutput
 import com.example.data.StudioToolType
 import com.example.domain.ContactAndExportHelpers
+import com.example.domain.DigitalInvitationGenerator
 import com.example.domain.NavinAiMediaHelpers
 import com.example.domain.NavinAiPdfExporter
+import com.example.domain.SmartNotebookExportHelper
 import com.example.domain.SmartNotebookHelper
+import com.example.ui.components.EditorialMarkdownBlock
+import com.example.ui.components.NavinAiBanyanEmblem
+import com.example.ui.components.NavinAiEditorialDocument
+import com.example.ui.components.buildEditorialInlineText
+import com.example.ui.components.parseEditorialMarkdown
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.HomeCardDarkSurface
 import com.example.ui.theme.HomeCreamBackground
 import com.example.ui.theme.HomeMutedGray
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NavinAiGujaratiSerifFamily
+import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
 import com.example.viewmodel.SmartNotebookViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val WorkspaceGold = Color(0xFFC5A059)
 private val WorkspaceBorderLight = Color(0xFFE2E8E4)
@@ -293,6 +308,38 @@ fun SmartNotebookWorkspaceScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
+                                        if (notebook.isPinned) {
+                                            if (isGu) "પિન દૂર કરો" else "Unpin Notebook"
+                                        } else {
+                                            if (isGu) "નોટબુક પિન કરો" else "Pin Notebook"
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null, tint = WorkspaceGold) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    viewModel.togglePin(notebook.id, isGu)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (notebook.isStudy) {
+                                            if (isGu) "અભ્યાસ (Study) ટેગ દૂર કરો" else "Remove Study Tag"
+                                        } else {
+                                            if (isGu) "અભ્યાસ (Study) તરીકે માર્ક કરો" else "Mark as Study"
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.FactCheck, contentDescription = null, tint = accent) },
+                                onClick = {
+                                    overflowExpanded = false
+                                    viewModel.toggleStudyTag(notebook.id, isGu)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
                                         if (notebook.isDownloaded) {
                                             if (isGu) "ઑફલાઇન સેવ દૂર કરો" else "Remove Offline Copy"
                                         } else {
@@ -420,15 +467,14 @@ fun SmartNotebookWorkspaceScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = WorkspaceGold,
-                                modifier = Modifier.size(17.dp)
+                            NavinAiBanyanEmblem(
+                                size = 24.dp,
+                                contentDescriptionText = null,
+                                isDark = dark
                             )
                             Text(
                                 text = busyLabel.ifBlank {
-                                    if (isGu) "✨ AI તૈયાર કરી રહ્યું છે..." else "✨ AI is generating..."
+                                    if (isGu) "Navin AI તૈયાર કરી રહ્યું છે..." else "Navin AI is generating..."
                                 },
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -450,6 +496,7 @@ fun SmartNotebookWorkspaceScreen(
                 0 -> SourcesTabContent(
                     notebook = notebook,
                     isGu = isGu,
+                    busy = busy,
                     cardBg = cardBg,
                     borderCol = borderCol,
                     accent = accent,
@@ -482,6 +529,7 @@ fun SmartNotebookWorkspaceScreen(
                     onPasteText = { showPasteDialog = true },
                     onToggleSelect = { srcId -> viewModel.toggleSourceSelected(notebook.id, srcId) },
                     onSummarizeSource = { srcId -> viewModel.summarizeSingleSource(notebook.id, srcId, language) },
+                    onChecklistSummarySource = { srcId -> viewModel.generateSourceChecklistSummary(notebook.id, srcId, language) },
                     onDeleteSource = { srcId -> viewModel.deleteSource(notebook.id, srcId) }
                 )
 
@@ -590,6 +638,7 @@ fun SmartNotebookWorkspaceScreen(
 private fun SourcesTabContent(
     notebook: SmartNotebook,
     isGu: Boolean,
+    busy: Boolean,
     cardBg: Color,
     borderCol: Color,
     accent: Color,
@@ -603,6 +652,7 @@ private fun SourcesTabContent(
     onPasteText: () -> Unit,
     onToggleSelect: (String) -> Unit,
     onSummarizeSource: (String) -> Unit,
+    onChecklistSummarySource: (String) -> Unit,
     onDeleteSource: (String) -> Unit
 ) {
     LazyColumn(
@@ -739,6 +789,7 @@ private fun SourcesTabContent(
                 SourceItemCard(
                     source = src,
                     isGu = isGu,
+                    busy = busy,
                     cardBg = cardBg,
                     borderCol = borderCol,
                     accent = accent,
@@ -746,6 +797,7 @@ private fun SourcesTabContent(
                     mutedCol = mutedCol,
                     onToggleSelect = { onToggleSelect(src.id) },
                     onSummarize = { onSummarizeSource(src.id) },
+                    onChecklistSummary = { onChecklistSummarySource(src.id) },
                     onDelete = { onDeleteSource(src.id) }
                 )
             }
@@ -795,6 +847,7 @@ private fun SourceActionChip(
 private fun SourceItemCard(
     source: NotebookSource,
     isGu: Boolean,
+    busy: Boolean,
     cardBg: Color,
     borderCol: Color,
     accent: Color,
@@ -802,8 +855,13 @@ private fun SourceItemCard(
     mutedCol: Color,
     onToggleSelect: () -> Unit,
     onSummarize: () -> Unit,
+    onChecklistSummary: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val dark = isSystemInDarkTheme()
+    val previewMarkdown = remember(source.summary, source.contentText) {
+        source.summary.ifBlank { source.contentText.trim().take(240) }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -823,16 +881,18 @@ private fun SourceItemCard(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = titleCol,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${if (isGu) source.type.guLabel else source.type.enLabel} • ${source.contentText.length} chars",
                         fontSize = 11.5.sp,
-                        color = mutedCol
+                        color = mutedCol,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onSummarize) {
+                IconButton(onClick = onSummarize, enabled = !busy) {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,
                         contentDescription = if (isGu) "AI સારાંશ" else "AI Summary",
@@ -847,17 +907,195 @@ private fun SourceItemCard(
                     )
                 }
             }
-            if (source.summary.isNotBlank()) {
+            if (previewMarkdown.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = source.summary,
-                    fontSize = 12.5.sp,
-                    color = mutedCol,
-                    lineHeight = 18.sp,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
+                SmartNotebookCompactRichText(
+                    markdown = previewMarkdown,
+                    baseColor = mutedCol,
+                    boldColor = titleCol,
+                    accentColor = accent,
+                    isDark = dark,
                     modifier = Modifier.padding(start = 10.dp, end = 6.dp)
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !busy, onClick = onChecklistSummary)
+                        .testTag("source_checklist_btn_${source.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (dark) Color(0xFF1F2D26) else WorkspaceSoftSage,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FactCheck,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (isGu) "ચેકલિસ્ટ / સારાંશ બનાવો" else "Checklist / Summary",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartNotebookCompactRichText(
+    markdown: String,
+    baseColor: Color,
+    boldColor: Color,
+    accentColor: Color,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val blocks = remember(markdown) { parseEditorialMarkdown(markdown).take(6) }
+    val codeBg = if (isDark) Color(0xFF233029) else Color(0xFFEFECE4)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        blocks.forEach { block ->
+            when (block) {
+                is EditorialMarkdownBlock.Heading -> {
+                    Text(
+                        text = buildEditorialInlineText(
+                            raw = block.text,
+                            baseColor = boldColor,
+                            boldColor = boldColor,
+                            accentColor = accentColor,
+                            codeBgColor = codeBg,
+                            latinFontFamily = InterFontFamily,
+                            preserveHeadingFont = false,
+                            highlightNames = emptySet(),
+                            defaultWeight = FontWeight.Bold
+                        ),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = boldColor,
+                        lineHeight = 19.sp
+                    )
+                }
+                is EditorialMarkdownBlock.BulletItem -> {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = if (block.depth > 0) "○ " else "• ",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                        Text(
+                            text = buildEditorialInlineText(
+                                raw = block.text,
+                                baseColor = baseColor,
+                                boldColor = boldColor,
+                                accentColor = accentColor,
+                                codeBgColor = codeBg,
+                                latinFontFamily = InterFontFamily,
+                                preserveHeadingFont = false,
+                                highlightNames = emptySet()
+                            ),
+                            style = TextStyle(
+                                fontFamily = NotoSansGujaratiFamily,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            ),
+                            color = baseColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                is EditorialMarkdownBlock.NumberedItem -> {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = "${block.marker} ",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                        Text(
+                            text = buildEditorialInlineText(
+                                raw = block.text,
+                                baseColor = baseColor,
+                                boldColor = boldColor,
+                                accentColor = accentColor,
+                                codeBgColor = codeBg,
+                                latinFontFamily = InterFontFamily,
+                                preserveHeadingFont = false,
+                                highlightNames = emptySet()
+                            ),
+                            style = TextStyle(
+                                fontFamily = NotoSansGujaratiFamily,
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp
+                            ),
+                            color = baseColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                is EditorialMarkdownBlock.Quote -> {
+                    Text(
+                        text = buildEditorialInlineText(
+                            raw = block.text,
+                            baseColor = baseColor,
+                            boldColor = boldColor,
+                            accentColor = accentColor,
+                            codeBgColor = codeBg,
+                            latinFontFamily = InterFontFamily,
+                            preserveHeadingFont = false,
+                            highlightNames = emptySet()
+                        ),
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = baseColor
+                    )
+                }
+                is EditorialMarkdownBlock.Paragraph -> {
+                    Text(
+                        text = buildEditorialInlineText(
+                            raw = block.text,
+                            baseColor = baseColor,
+                            boldColor = boldColor,
+                            accentColor = accentColor,
+                            codeBgColor = codeBg,
+                            latinFontFamily = InterFontFamily,
+                            preserveHeadingFont = false,
+                            highlightNames = emptySet()
+                        ),
+                        style = TextStyle(
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp
+                        ),
+                        color = baseColor,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                is EditorialMarkdownBlock.Table, EditorialMarkdownBlock.Divider -> Unit
             }
         }
     }
@@ -950,6 +1188,7 @@ private fun ChatTabContent(
                         }
 
                         Spacer(Modifier.height(10.dp))
+                        val dark = isSystemInDarkTheme()
                         if (notebook.sources.isEmpty()) {
                             Text(
                                 text = if (isGu) {
@@ -970,14 +1209,13 @@ private fun ChatTabContent(
                                 Text(if (isGu) "+ સ્ત્રોત ઉમેરો" else "+ Add Sources")
                             }
                         } else {
-                            Text(
-                                text = notebook.autoSummary.ifBlank {
-                                    if (isGu) "તમારા સ્ત્રોતો તૈયાર છે. નીચે કોઈપણ પ્રશ્ન પૂછો અથવા સારાંશ રિફ્રેશ કરો."
-                                    else "Your sources are ready. Ask any question below or refresh the overview."
-                                },
-                                fontSize = 13.sp,
-                                color = titleCol,
-                                lineHeight = 19.sp
+                            val overviewMd = notebook.autoSummary.ifBlank {
+                                if (isGu) "તમારા સ્ત્રોતો તૈયાર છે. નીચે કોઈપણ પ્રશ્ન પૂછો અથવા સારાંશ રિફ્રેશ કરો."
+                                else "Your sources are ready. Ask any question below or refresh the overview."
+                            }
+                            NavinAiEditorialDocument(
+                                markdown = overviewMd,
+                                isDark = dark
                             )
 
                             val suggestions = notebook.suggestedQuestions.ifEmpty {
@@ -1004,16 +1242,27 @@ private fun ChatTabContent(
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable(enabled = !busy) { onSendQuestion(q) },
                                         shape = RoundedCornerShape(10.dp),
-                                        color = WorkspaceSoftSage,
+                                        color = if (dark) Color(0xFF1F2D26) else WorkspaceSoftSage,
                                         border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))
                                     ) {
-                                        Text(
-                                            text = "✨ $q",
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = RoyalSageGreen,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            NavinAiBanyanEmblem(
+                                                size = 20.dp,
+                                                contentDescriptionText = null,
+                                                isDark = dark
+                                            )
+                                            Text(
+                                                text = q,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = accent,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1149,12 +1398,13 @@ private fun ChatMessageBubble(
     accent: Color,
     titleCol: Color
 ) {
+    val dark = isSystemInDarkTheme()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 340.dp),
+            modifier = Modifier.widthIn(max = 350.dp),
             shape = RoundedCornerShape(
                 topStart = 14.dp,
                 topEnd = 14.dp,
@@ -1165,12 +1415,38 @@ private fun ChatMessageBubble(
             border = if (message.fromUser) null else BorderStroke(1.dp, borderCol)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = message.text,
-                    fontSize = 13.5.sp,
-                    color = if (message.fromUser) Color.White else titleCol,
-                    lineHeight = 20.sp
-                )
+                if (message.fromUser) {
+                    Text(
+                        text = message.text,
+                        fontSize = 13.5.sp,
+                        color = Color.White,
+                        lineHeight = 20.sp
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NavinAiBanyanEmblem(
+                            size = 24.dp,
+                            contentDescriptionText = "Navin AI",
+                            isDark = dark
+                        )
+                        Text(
+                            text = "Navin AI",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    NavinAiEditorialDocument(
+                        markdown = message.text,
+                        isDark = dark
+                    )
+                }
                 if (!message.fromUser && message.citedSourceTitles.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     Row(
@@ -1180,14 +1456,16 @@ private fun ChatMessageBubble(
                         message.citedSourceTitles.forEach { cite ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = WorkspaceSoftSage,
+                                color = if (dark) Color(0xFF1F2D26) else WorkspaceSoftSage,
                                 border = BorderStroke(0.8.dp, accent.copy(alpha = 0.35f))
                             ) {
                                 Text(
                                     text = "📚 $cite",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = RoyalSageGreen,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -1214,6 +1492,10 @@ private fun StudioTabContent(
     onShareOutput: (StudioOutput) -> Unit,
     onDeleteOutput: (StudioOutput) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dark = isSystemInDarkTheme()
+    val language = if (isGu) AppLanguage.GUJARATI else AppLanguage.ENGLISH
     val tools = StudioToolType.entries
     val rows = remember { tools.chunked(2) }
 
@@ -1346,6 +1628,10 @@ private fun StudioTabContent(
                 val meta = remember(output.sourceCount, output.createdAtMillis, isGu) {
                     SmartNotebookHelper.formatNotebookMetaLine(output.sourceCount, output.createdAtMillis, isGu)
                 }
+                val categoryLabel = if (isGu) output.toolType.guCategory else output.toolType.enCategory
+                val progressPill = remember(output.completedCount, output.totalCount, output.payloadJson, isGu) {
+                    SmartNotebookHelper.formatStudioProgressPill(output, isGu)
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1357,14 +1643,14 @@ private fun StudioTabContent(
                     border = BorderStroke(1.dp, borderCol)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(WorkspaceSoftSage),
+                                .background(if (dark) Color(0xFF213028) else WorkspaceSoftSage),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(text = output.toolType.emoji, fontSize = 19.sp)
@@ -1387,12 +1673,128 @@ private fun StudioTabContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (dark) Color(0xFF1F2D26) else WorkspaceSoftSage,
+                                    border = BorderStroke(0.7.dp, accent.copy(alpha = 0.28f))
+                                ) {
+                                    Text(
+                                        text = categoryLabel,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (progressPill != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (dark) Color(0xFF332A14) else Color(0xFFFCF4DF),
+                                        border = BorderStroke(0.8.dp, WorkspaceGold.copy(alpha = 0.65f))
+                                    ) {
+                                        Text(
+                                            text = progressPill,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (dark) Color(0xFFF3D590) else Color(0xFF8A6512),
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    when (output.toolType) {
+                                        StudioToolType.MIND_MAP -> {
+                                            val p = SmartNotebookHelper.parseMindMapPayload(output.payloadJson)
+                                            val bmp = withContext(Dispatchers.Default) { SmartNotebookExportHelper.renderMindMapPng(p) }
+                                            val res = withContext(Dispatchers.IO) {
+                                                DigitalInvitationGenerator.saveBitmapToGallery(context, bmp, "Bagla_MindMap")
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) (if (isGu) "માઇન્ડ મેપ ગેલેરીમાં સેવ થયો ✓" else "Saved PNG ✓")
+                                                else (if (isGu) "સેવ નિષ્ફળ ગયું." else "Save failed"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        StudioToolType.INFOGRAPHIC -> {
+                                            val p = SmartNotebookHelper.parseInfographicPayload(output.payloadJson)
+                                            val bmp = withContext(Dispatchers.Default) { SmartNotebookExportHelper.renderInfographicPng(p) }
+                                            val res = withContext(Dispatchers.IO) {
+                                                DigitalInvitationGenerator.saveBitmapToGallery(context, bmp, "Bagla_Infographic")
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) (if (isGu) "ઇન્ફોગ્રાફિક PNG સેવ થયું ✓" else "Saved PNG ✓")
+                                                else (if (isGu) "સેવ નિષ્ફળ ગયું." else "Save failed"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        StudioToolType.COMICS -> {
+                                            val p = SmartNotebookHelper.parseComicsPayload(output.payloadJson)
+                                            val bmp = withContext(Dispatchers.Default) { SmartNotebookExportHelper.renderComicsPng(p) }
+                                            val res = withContext(Dispatchers.IO) {
+                                                DigitalInvitationGenerator.saveBitmapToGallery(context, bmp, "Bagla_ComicStrip")
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (res.isSuccess) (if (isGu) "કોમિક PNG ગેલેરીમાં સેવ થઈ ✓" else "Saved PNG ✓")
+                                                else (if (isGu) "સેવ નિષ્ફળ ગયું." else "Save failed"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        StudioToolType.SLIDE_DECK -> {
+                                            val p = SmartNotebookHelper.parseSlideDeckPayload(output.payloadJson)
+                                            val res = SmartNotebookExportHelper.exportSlideDeckPdf(context, p, language, shareImmediately = true)
+                                            if (res.isFailure) {
+                                                Toast.makeText(context, if (isGu) "PDF એક્સપોર્ટ નિષ્ફળ ગયું." else "PDF export failed", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        else -> {
+                                            val md = if (output.toolType == StudioToolType.REPORTS) {
+                                                SmartNotebookHelper.parseReportPayload(output.payloadJson).reportMarkdown
+                                            } else {
+                                                SmartNotebookHelper.buildStudioShareSummary(output.toolType, output.title, output.payloadJson, isGu)
+                                            }
+                                            val res = NavinAiPdfExporter.exportAiResponseToPdf(
+                                                context = context,
+                                                documentTitle = output.title,
+                                                markdownText = md,
+                                                language = language,
+                                                shareImmediately = true
+                                            )
+                                            if (res.isFailure) {
+                                                Toast.makeText(context, if (isGu) "PDF એક્સપોર્ટ નિષ્ફળ ગયું." else "PDF export failed", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("studio_download_${output.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = if (isGu) "ડાઉનલોડ / એક્સપોર્ટ" else "Download / Export",
+                                tint = accent,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         IconButton(onClick = { onShareOutput(output) }) {
-                            Icon(Icons.Filled.Share, contentDescription = if (isGu) "શેર કરો" else "Share", tint = accent)
+                            Icon(Icons.Filled.Share, contentDescription = if (isGu) "શેર કરો" else "Share", tint = accent, modifier = Modifier.size(19.dp))
                         }
                         IconButton(onClick = { onDeleteOutput(output) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = if (isGu) "કાઢી નાખો" else "Delete", tint = mutedCol)
+                            Icon(Icons.Filled.Delete, contentDescription = if (isGu) "કાઢી નાખો" else "Delete", tint = mutedCol, modifier = Modifier.size(19.dp))
                         }
                     }
                 }

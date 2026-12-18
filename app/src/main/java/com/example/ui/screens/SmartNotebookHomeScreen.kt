@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppLanguage
 import com.example.data.NotebookFilterTab
+import com.example.data.NotebookRevisionStatus
 import com.example.data.NotebookSourceType
 import com.example.data.SmartNotebook
 import com.example.data.StudioToolType
@@ -202,6 +204,8 @@ fun SmartNotebookRootScreen(
                         )
                     }
                 },
+                onTogglePin = { nb -> viewModel.togglePin(nb.id, isGu) },
+                onCycleRevisionStatus = { nb -> viewModel.cycleRevisionStatus(nb.id, isGu) },
                 onOpenApiKeySettings = { showManualApiKeyDialog = true }
             )
         } else {
@@ -225,6 +229,11 @@ fun SmartNotebookRootScreen(
                 onShareText = { title, body ->
                     ContactAndExportHelpers.shareText(context, title, body)
                     activeNotebook?.let { viewModel.markShared(it.id) }
+                },
+                onUpdateProgress = { completed, total ->
+                    activeNotebook?.let { nb ->
+                        viewModel.updateStudioOutputProgress(nb.id, output.id, completed, total)
+                    }
                 }
             )
         }
@@ -265,6 +274,8 @@ private fun SmartNotebookHomeContent(
     onQuickPhotoScan: (android.net.Uri) -> Unit,
     onQuickVoiceNote: (String) -> Unit,
     onQuickPlayOrGenerateAudio: (SmartNotebook) -> Unit,
+    onTogglePin: (SmartNotebook) -> Unit,
+    onCycleRevisionStatus: (SmartNotebook) -> Unit,
     onOpenApiKeySettings: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
@@ -565,7 +576,7 @@ private fun SmartNotebookHomeContent(
                 )
             }
 
-            // 4 Filter Pills (36dp visual inside 48dp touch target)
+            // 6 Filter Pills (36dp visual inside 48dp touch target)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -629,6 +640,8 @@ private fun SmartNotebookHomeContent(
                             titleCol = titleCol,
                             mutedCol = mutedCol,
                             onClick = { onOpenNotebook(nb) },
+                            onTogglePin = { onTogglePin(nb) },
+                            onCycleRevisionStatus = { onCycleRevisionStatus(nb) },
                             onQuickPlayClick = { onQuickPlayOrGenerateAudio(nb) }
                         )
                     }
@@ -659,11 +672,35 @@ private fun SmartNotebookListCard(
     titleCol: Color,
     mutedCol: Color,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onCycleRevisionStatus: () -> Unit,
     onQuickPlayClick: () -> Unit
 ) {
     val hasAudio = notebook.studioOutputs.any { it.toolType == StudioToolType.AUDIO }
+    val isStudy = remember(notebook) { SmartNotebookHelper.isNotebookStudy(notebook) }
     val metaLine = remember(notebook.sources.size, notebook.updatedAtMillis, isGu) {
         SmartNotebookHelper.formatNotebookMetaLine(notebook.sources.size, notebook.updatedAtMillis, isGu)
+    }
+    val dark = isSystemInDarkTheme()
+    val revBg: Color
+    val revBorder: Color
+    val revText: Color
+    when (notebook.revisionStatus) {
+        NotebookRevisionStatus.NEW -> {
+            revBg = if (dark) Color(0xFF1F2D26) else NotebookSoftSageBg
+            revBorder = accent.copy(alpha = 0.35f)
+            revText = accent
+        }
+        NotebookRevisionStatus.NEEDS_REVISION -> {
+            revBg = if (dark) Color(0xFF332A14) else Color(0xFFFCF4DF)
+            revBorder = NotebookAntiqueGold.copy(alpha = 0.65f)
+            revText = if (dark) Color(0xFFF3D590) else Color(0xFF8A6512)
+        }
+        NotebookRevisionStatus.MASTERED -> {
+            revBg = if (dark) Color(0xFF173623) else Color(0xFFDCFCE7)
+            revBorder = if (dark) Color(0xFF4ADE80).copy(alpha = 0.45f) else Color(0xFF15803D).copy(alpha = 0.45f)
+            revText = if (dark) Color(0xFF86EFAC) else Color(0xFF15803D)
+        }
     }
 
     Surface(
@@ -674,20 +711,23 @@ private fun SmartNotebookListCard(
             .testTag("smart_notebook_card_${notebook.id}"),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
-        border = BorderStroke(1.dp, borderCol),
+        border = BorderStroke(
+            width = if (notebook.isPinned) 1.3.dp else 1.dp,
+            color = if (notebook.isPinned) NotebookAntiqueGold.copy(alpha = 0.65f) else borderCol
+        ),
         shadowElevation = 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(start = 12.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(NotebookSoftSageBg),
+                    .background(if (dark) Color(0xFF213028) else NotebookSoftSageBg),
                 contentAlignment = Alignment.Center
             ) {
                 Text(text = notebook.emoji, fontSize = 22.sp)
@@ -733,20 +773,84 @@ private fun SmartNotebookListCard(
                         )
                     }
                 }
-                if (notebook.studioOutputs.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = notebook.studioOutputs.take(3).joinToString("  ") {
-                            val title = if (isGu) it.toolType.guTitle else it.toolType.enTitle
-                            "${it.toolType.emoji} $title"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Spacer(Modifier.height(5.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onCycleRevisionStatus)
+                            .testTag("smart_notebook_revision_${notebook.id}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = revBg,
+                        border = BorderStroke(0.8.dp, revBorder)
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isGu) notebook.revisionStatus.guLabel else notebook.revisionStatus.enLabel,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = revText,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (isStudy) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (dark) Color(0xFF1F2D26) else NotebookSoftSageBg,
+                            border = BorderStroke(0.8.dp, accent.copy(alpha = 0.25f))
+                        ) {
+                            Text(
+                                text = if (isGu) "📚 અભ્યાસ" else "📚 Study",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (notebook.studioOutputs.isNotEmpty()) {
+                        Text(
+                            text = notebook.studioOutputs.take(3).joinToString("  ") {
+                                val title = if (isGu) it.toolType.guTitle else it.toolType.enTitle
+                                "${it.toolType.emoji} $title"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+            }
+
+            IconButton(
+                onClick = onTogglePin,
+                modifier = Modifier.testTag("smart_notebook_pin_${notebook.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PushPin,
+                    contentDescription = if (notebook.isPinned) {
+                        if (isGu) "અનપિન કરો" else "Unpin notebook"
+                    } else {
+                        if (isGu) "પિન કરો" else "Pin notebook"
+                    },
+                    tint = if (notebook.isPinned) NotebookAntiqueGold else mutedCol.copy(alpha = 0.45f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
             IconButton(

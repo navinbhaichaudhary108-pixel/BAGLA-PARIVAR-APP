@@ -871,6 +871,27 @@ service cloud.firestore {
                            (resource != null && unchangedCreatedAt())
                          );
       }
+
+      // STRICT OWNER-ONLY BAGLA SMART NOTEBOOK (/users/{userId}/smart_notebooks/{notebookId})
+      match /smart_notebooks/{notebookId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(notebookId) &&
+                         incoming().keys().hasOnly([
+                           'id', 'title', 'emoji', 'notebookJson', 'isPinned', 'isStudy',
+                           'revisionStatus', 'sourceCount', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().id is string && incoming().id == notebookId &&
+                         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 200 &&
+                         incoming().notebookJson is string && incoming().notebookJson.size() >= 2 && incoming().notebookJson.size() <= 900000 &&
+                         (!('isPinned' in incoming()) || incoming().isPinned is bool) &&
+                         (!('isStudy' in incoming()) || incoming().isStudy is bool) &&
+                         (!('revisionStatus' in incoming()) || incoming().revisionStatus in ['NEW', 'NEEDS_REVISION', 'MASTERED']) &&
+                         (!('sourceCount' in incoming()) || (incoming().sourceCount is int && incoming().sourceCount >= 0)) &&
+                         (!('updatedAtMillis' in incoming()) || (incoming().updatedAtMillis is int && incoming().updatedAtMillis >= 0)) &&
+                         hasValidTimestamps(incoming()) &&
+                         ((resource == null && incoming().keys().hasAll(['id', 'title', 'notebookJson', 'createdAt', 'updatedAt'])) ||
+                          (resource != null && unchangedCreatedAt()));
+      }
     }
 
     // --- 4. GLOBAL APK RELEASES, BUILDS & ADMINS ---
@@ -962,6 +983,151 @@ service cloud.firestore {
     match /id_generation_history/{entryId} {
       allow get, list: if isAdmin() || isFamilyAdmin('bagla_parivar_global');
       allow create, update, delete: if false;
+    }
+
+    // --- 6. BAGLA PARIVAR FUNDRAISING & DONATIONS (ફાળો / દાન) ---
+    match /fund_campaigns/{campaignId} {
+      allow read: if isSignedIn();
+      allow create: if isValidId(campaignId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                       incoming().keys().hasOnly([
+                         'title', 'category', 'purpose', 'targetAmount', 'collectedAmount',
+                         'spentAmount', 'donorCount', 'endDate', 'upiId', 'qrCodeUri',
+                         'status', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasAll([
+                         'title', 'targetAmount', 'status', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 180 &&
+                       (!('category' in incoming()) || (incoming().category is string && incoming().category.size() <= 100)) &&
+                       (!('purpose' in incoming()) || (incoming().purpose is string && incoming().purpose.size() <= 1000)) &&
+                       incoming().targetAmount is int && incoming().targetAmount >= 0 && incoming().targetAmount <= 1000000000 &&
+                       (!('collectedAmount' in incoming()) || (incoming().collectedAmount is int && incoming().collectedAmount >= 0 && incoming().collectedAmount <= 1000000000)) &&
+                       (!('spentAmount' in incoming()) || (incoming().spentAmount is int && incoming().spentAmount >= 0 && incoming().spentAmount <= 1000000000)) &&
+                       (!('donorCount' in incoming()) || (incoming().donorCount is int && incoming().donorCount >= 0 && incoming().donorCount <= 100000)) &&
+                       (!('endDate' in incoming()) || (incoming().endDate is string && incoming().endDate.size() <= 40)) &&
+                       (!('upiId' in incoming()) || (incoming().upiId is string && incoming().upiId.size() <= 120)) &&
+                       (!('qrCodeUri' in incoming()) || (incoming().qrCodeUri is string && incoming().qrCodeUri.size() <= 250000)) &&
+                       incoming().status in ['ACTIVE', 'COMPLETED'] &&
+                       incoming().createdBy == request.auth.uid &&
+                       hasValidTimestamps(incoming());
+      allow update: if isValidId(campaignId) && isSignedIn() &&
+                       unchangedCreatedAt() &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         (
+                           (isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                           incoming().keys().hasOnly([
+                             'title', 'category', 'purpose', 'targetAmount', 'collectedAmount',
+                             'spentAmount', 'donorCount', 'endDate', 'upiId', 'qrCodeUri',
+                             'status', 'createdBy', 'createdAt', 'updatedAt'
+                           ]) &&
+                           incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 180 &&
+                           (!('category' in incoming()) || (incoming().category is string && incoming().category.size() <= 100)) &&
+                           (!('purpose' in incoming()) || (incoming().purpose is string && incoming().purpose.size() <= 1000)) &&
+                           incoming().targetAmount is int && incoming().targetAmount >= 0 && incoming().targetAmount <= 1000000000 &&
+                           incoming().collectedAmount is int && incoming().collectedAmount >= 0 && incoming().collectedAmount <= 1000000000 &&
+                           (!('spentAmount' in incoming()) || (incoming().spentAmount is int && incoming().spentAmount >= 0 && incoming().spentAmount <= 1000000000)) &&
+                           incoming().donorCount is int && incoming().donorCount >= 0 && incoming().donorCount <= 100000 &&
+                           (!('endDate' in incoming()) || (incoming().endDate is string && incoming().endDate.size() <= 40)) &&
+                           (!('upiId' in incoming()) || (incoming().upiId is string && incoming().upiId.size() <= 120)) &&
+                           (!('qrCodeUri' in incoming()) || (incoming().qrCodeUri is string && incoming().qrCodeUri.size() <= 250000)) &&
+                           incoming().status in ['ACTIVE', 'COMPLETED']
+                         ) || (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'collectedAmount', 'donorCount', 'status', 'updatedAt'
+                           ]) &&
+                           incoming().collectedAmount is int && incoming().collectedAmount >= 0 && incoming().collectedAmount <= 1000000000 &&
+                           incoming().donorCount is int && incoming().donorCount >= 0 && incoming().donorCount <= 100000 &&
+                           incoming().status in ['ACTIVE', 'COMPLETED']
+                         )
+                       );
+      allow delete: if isValidId(campaignId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global'));
+
+      match /contributions/{contributionId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isValidId(contributionId) &&
+                         incoming().keys().hasOnly([
+                           'campaignId', 'campaignTitle', 'donorName', 'villageOrCity',
+                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'anonymous',
+                           'verificationStatus', 'receiptNumber', 'contributionDate',
+                           'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasAll([
+                           'campaignId', 'donorName', 'amount', 'verificationStatus',
+                           'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().campaignId == campaignId &&
+                         (!('campaignTitle' in incoming()) || (incoming().campaignTitle is string && incoming().campaignTitle.size() <= 180)) &&
+                         incoming().donorName is string && incoming().donorName.size() >= 1 && incoming().donorName.size() <= 140 &&
+                         (!('villageOrCity' in incoming()) || (incoming().villageOrCity is string && incoming().villageOrCity.size() <= 100)) &&
+                         incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 100000000 &&
+                         (!('mobileNumber' in incoming()) || (incoming().mobileNumber is string && incoming().mobileNumber.size() <= 30)) &&
+                         (!('note' in incoming()) || (incoming().note is string && incoming().note.size() <= 400)) &&
+                         (!('receiptImageUri' in incoming()) || (incoming().receiptImageUri is string && incoming().receiptImageUri.size() <= 250000)) &&
+                         (!('anonymous' in incoming()) || incoming().anonymous is bool) &&
+                         incoming().verificationStatus in ['VERIFIED', 'PENDING'] &&
+                         (incoming().verificationStatus == 'PENDING' || isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                         (!('receiptNumber' in incoming()) || (incoming().receiptNumber is string && incoming().receiptNumber.size() <= 60)) &&
+                         (!('contributionDate' in incoming()) || (incoming().contributionDate is string && incoming().contributionDate.size() <= 40)) &&
+                         incoming().createdBy == request.auth.uid &&
+                         hasValidTimestamps(incoming());
+        allow update: if isValidId(contributionId) && isSignedIn() &&
+                         unchangedCreatedAt() &&
+                         incoming().createdBy == existing().createdBy &&
+                         incoming().campaignId == existing().campaignId &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasOnly([
+                           'campaignId', 'campaignTitle', 'donorName', 'villageOrCity',
+                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'anonymous',
+                           'verificationStatus', 'receiptNumber', 'contributionDate',
+                           'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().donorName is string && incoming().donorName.size() >= 1 && incoming().donorName.size() <= 140 &&
+                         incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 100000000 &&
+                         incoming().verificationStatus in ['VERIFIED', 'PENDING'] &&
+                         (
+                           isAdmin() || isFamilyAdmin('bagla_parivar_global') ||
+                           (isRecordCreator() && incoming().verificationStatus == existing().verificationStatus)
+                         );
+        allow delete: if isValidId(contributionId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global') || isRecordCreator());
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isSignedIn();
+        allow create: if isValidId(expenseId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                         incoming().keys().hasOnly([
+                           'campaignId', 'title', 'description', 'amount', 'expenseDate',
+                           'billPhotoUri', 'recordedByName', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasAll([
+                           'campaignId', 'title', 'amount', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().campaignId == campaignId &&
+                         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 180 &&
+                         (!('description' in incoming()) || (incoming().description is string && incoming().description.size() <= 600)) &&
+                         incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 100000000 &&
+                         (!('expenseDate' in incoming()) || (incoming().expenseDate is string && incoming().expenseDate.size() <= 40)) &&
+                         (!('billPhotoUri' in incoming()) || (incoming().billPhotoUri is string && incoming().billPhotoUri.size() <= 250000)) &&
+                         (!('recordedByName' in incoming()) || (incoming().recordedByName is string && incoming().recordedByName.size() <= 120)) &&
+                         incoming().createdBy == request.auth.uid &&
+                         hasValidTimestamps(incoming());
+        allow update: if isValidId(expenseId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global')) &&
+                         unchangedCreatedAt() &&
+                         incoming().createdBy == existing().createdBy &&
+                         incoming().campaignId == existing().campaignId &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasOnly([
+                           'campaignId', 'title', 'description', 'amount', 'expenseDate',
+                           'billPhotoUri', 'recordedByName', 'createdBy', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 180 &&
+                         (!('description' in incoming()) || (incoming().description is string && incoming().description.size() <= 600)) &&
+                         incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 100000000 &&
+                         (!('expenseDate' in incoming()) || (incoming().expenseDate is string && incoming().expenseDate.size() <= 40)) &&
+                         (!('billPhotoUri' in incoming()) || (incoming().billPhotoUri is string && incoming().billPhotoUri.size() <= 250000)) &&
+                         (!('recordedByName' in incoming()) || (incoming().recordedByName is string && incoming().recordedByName.size() <= 120));
+        allow delete: if isValidId(expenseId) && (isAdmin() || isFamilyAdmin('bagla_parivar_global'));
+      }
     }
   }
 }

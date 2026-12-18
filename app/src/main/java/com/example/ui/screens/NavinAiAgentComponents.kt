@@ -251,14 +251,22 @@ internal fun NavinAiWorkspaceModeToggle(
                     .height(38.dp)
                     .testTag("navin_mode_agent")
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    NavinAiBanyanEmblem(
+                        size = 20.dp,
+                        showGoldenLeafAccents = false,
+                        isDark = false,
+                        contentDescriptionText = null
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (isGu) "⚡ સ્માર્ટ એજન્ટ" else "⚡ Smart Agent",
+                        text = if (isGu) "સ્માર્ટ એજન્ટ" else "Smart Agent",
                         style = TextStyle(
                             fontFamily = uiFont,
                             fontSize = 12.5.sp,
@@ -391,13 +399,12 @@ internal fun NavinAiAgentWorkspaceStream(
                             NavinAiBanyanEmblem(
                                 size = 42.dp,
                                 showGoldenLeafAccents = true,
-                                containerColor = RoyalSageGreen,
                                 isDark = isDark,
                                 contentDescriptionText = "Navin AI Agent"
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = if (isGu) "⚡ Navin AI • સ્માર્ટ પરિવાર એજન્ટ" else "⚡ Navin AI • Smart Family Agent",
+                                    text = if (isGu) "Navin AI • સ્માર્ટ પરિવાર એજન્ટ" else "Navin AI • Smart Family Agent",
                                     fontFamily = uiFont,
                                     fontSize = 15.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -481,6 +488,28 @@ internal fun NavinAiAgentWorkspaceStream(
                 horizontalAlignment = if (msg.isUser) Alignment.End else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (!msg.isUser) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        NavinAiBanyanEmblem(
+                            size = 22.dp,
+                            showGoldenLeafAccents = false,
+                            isDark = isDark,
+                            contentDescriptionText = "Navin AI"
+                        )
+                        Text(
+                            text = "Navin AI",
+                            style = TextStyle(
+                                fontFamily = InterFontFamily,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = accentInk
+                        )
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(
                         topStart = 16.dp,
@@ -542,6 +571,12 @@ internal fun NavinAiAgentWorkspaceStream(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
+                        NavinAiBanyanEmblem(
+                            size = 22.dp,
+                            showGoldenLeafAccents = false,
+                            isDark = isDark,
+                            contentDescriptionText = null
+                        )
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,

@@ -166,14 +166,45 @@ class SmartNotebookAiEngine(
     suspend fun summarizeSource(source: NotebookSource, language: AppLanguage): String {
         val isGu = language == AppLanguage.GUJARATI
         val prompt = """
-            Summarize the following source in ${if (isGu) "clear, bullet-friendly Gujarati (3-4 crisp lines)" else "3-4 crisp lines in English"}:
+            Summarize the following source in ${if (isGu) "clear Gujarati (3-4 crisp bullet points using **Label:** Value format)" else "3-4 crisp English bullet points using **Label:** Value format"}:
             Title: ${source.title}
             Content:
             ${source.contentText.take(8_000)}
         """.trimIndent()
         return geminiClient.generateGeminiResponse(
             apiKey = requireApiKey(),
-            systemInstruction = "You are a concise study assistant.",
+            systemInstruction = "You are a concise study and daily-life assistant.",
+            prompt = prompt,
+            expectsJson = false,
+            timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore
+        )
+    }
+
+    suspend fun generateSourceChecklistAndSummary(source: NotebookSource, language: AppLanguage): String {
+        val isGu = language == AppLanguage.GUJARATI
+        val prompt = if (isGu) {
+            """
+            આપેલ સ્ત્રોત માટે દૈનિક જીવન અને વિદ્યાર્થીઓ માટે ખૂબ જ ઉપયોગી "ટૂંકો સારાંશ અને એક્શન ચેકલિસ્ટ" ગુજરાતીમાં બનાવો.
+            ફોર્મેટિંગ નિયમ: દરેક મુદ્દામાં **લેબલ:** સામાન્ય સમજૂતી લખો (દા.ત., - **મુખ્ય મુદ્દો:** ... અને ☑ **ચેકલિસ્ટ 1:** ...).
+
+            શીર્ષક: ${source.title}
+            વિગત:
+            ${source.contentText.take(9_000)}
+            """.trimIndent()
+        } else {
+            """
+            Create a practical "Concise Summary & Actionable Checklist" for students and daily life from the source below.
+            Formatting rule: Use **Label:** normal explanation format on bullet lines (e.g., - **Key Insight:** ... and ☑ **Action 1:** ...).
+
+            Title: ${source.title}
+            Content:
+            ${source.contentText.take(9_000)}
+            """.trimIndent()
+        }
+        return geminiClient.generateGeminiResponse(
+            apiKey = requireApiKey(),
+            systemInstruction = "You are Bagla Smart Notebook assistant. Output clean bullet points and actionable checklist items with **Bold Label:** normal text.",
             prompt = prompt,
             expectsJson = false,
             timeoutPerAttemptMs = 45_000L,

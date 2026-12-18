@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,10 +65,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -622,7 +626,7 @@ private fun FamilyPrideMemberCard(
     val isGu = language == AppLanguage.GUJARATI
     val uiFont = if (isGu) NotoSansGujaratiFamily else InterFontFamily
     val info = remember(record) { FamilyPrideMetadata.parse(record) }
-    val postingSummary = remember(info, isGu) { info.buildPostingSummaryLine(isGu) }
+    val dutyEntries = remember(info, isGu) { info.buildDutyDetailEntries(isGu) }
 
     val cardTop = if (isDark) Color(0xFF222825) else Color.White
     val cardBottom = if (isDark) Color(0xFF1A201D) else VipCardWarmBottom
@@ -651,54 +655,99 @@ private fun FamilyPrideMemberCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(cardTop, cardBottom)))
-                .padding(14.dp),
+                .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Row: 58dp Gold-Ring Avatar + Bold 18sp Name + Verified + Dept & Degree Pill + Admin Actions
+            // Top Row: 54dp Gold-Ring Avatar + Single-Line Name/Verified/Actions + Full-Width Single-Line Designation Pill
+            val memberDisplayName = record.displayTitle(language)
+            val deptBadgeText = info.buildDepartmentBadgeText().trim()
+            var nameFontSizeSp by remember(memberDisplayName, isAdmin) { mutableFloatStateOf(16.5f) }
+            var badgeFontSizeSp by remember(deptBadgeText) { mutableFloatStateOf(11.5f) }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
                 PrideMemberAvatar(
-                    name = record.displayTitle(language),
+                    name = memberDisplayName,
                     photoUri = resolvedPhotoUri,
-                    sizeDp = 58
+                    sizeDp = 56,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = record.displayTitle(language),
-                            style = TextStyle(
-                                fontFamily = if (isGu) NavinAiGujaratiSerifFamily else uiFont,
-                                fontSize = 18.sp,
-                                lineHeight = 23.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = titleInk
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (record.verified) {
-                            Icon(
-                                imageVector = Icons.Filled.Verified,
-                                contentDescription = if (isGu) "વેરિફાઇડ સભ્ય" else "Verified Member",
-                                tint = if (isDark) RoyalSageGreenDarkAccent else Color(0xFF1B8A4B),
-                                modifier = Modifier.size(18.dp)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = memberDisplayName,
+                                style = TextStyle(
+                                    fontFamily = if (isGu) NavinAiGujaratiSerifFamily else uiFont,
+                                    fontSize = nameFontSizeSp.sp,
+                                    lineHeight = (nameFontSizeSp + 4f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = titleInk
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (result.didOverflowWidth && nameFontSizeSp > 10.5f) {
+                                        nameFontSizeSp = (nameFontSizeSp - 0.5f).coerceAtLeast(10.5f)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+                            if (record.verified) {
+                                Icon(
+                                    imageVector = Icons.Filled.Verified,
+                                    contentDescription = if (isGu) "વેરિફાઇડ સભ્ય" else "Verified Member",
+                                    tint = if (isDark) RoyalSageGreenDarkAccent else Color(0xFF1B8A4B),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // Admin-Only Edit & Delete Icons (48dp accessible touch target)
+                        if (isAdmin) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onEdit,
+                                    modifier = Modifier.testTag("pride_edit_${record.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = if (isGu) "સુધારો" else "Edit",
+                                        tint = accentSage,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onDelete,
+                                    modifier = Modifier.testTag("pride_delete_${record.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = if (isGu) "દૂર કરો" else "Delete",
+                                        tint = Color(0xFFDC2626).copy(alpha = 0.85f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    val deptBadgeText = info.buildDepartmentBadgeText().trim()
                     if (deptBadgeText.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(9.dp),
@@ -709,41 +758,19 @@ private fun FamilyPrideMemberCard(
                                 text = deptBadgeText,
                                 style = TextStyle(
                                     fontFamily = uiFont,
-                                    fontSize = 11.5.sp,
+                                    fontSize = badgeFontSizeSp.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = accentSage
                                 ),
-                                maxLines = 2,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Admin-Only Edit & Delete Icons (48dp accessible touch target)
-                if (isAdmin) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onEdit,
-                            modifier = Modifier.testTag("pride_edit_${record.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = if (isGu) "સુધારો" else "Edit",
-                                tint = accentSage,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("pride_delete_${record.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = if (isGu) "દૂર કરો" else "Delete",
-                                tint = Color(0xFFDC2626).copy(alpha = 0.85f),
-                                modifier = Modifier.size(19.dp)
+                                onTextLayout = { result ->
+                                    if (result.didOverflowWidth && badgeFontSizeSp > 9.5f) {
+                                        badgeFontSizeSp = (badgeFontSizeSp - 0.5f).coerceAtLeast(9.5f)
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.5.dp)
                             )
                         }
                     }
@@ -827,25 +854,78 @@ private fun FamilyPrideMemberCard(
                 }
             }
 
-            // Subtle Sage-Tinted Summary Pill for Beat / Round / Range / Division or Workplace
-            if (postingSummary.isNotBlank()) {
+            // 2-Column Equal-Width Duty Details Grid (Right column starts strictly at 50% center matching upper divider)
+            if (dutyEntries.isNotEmpty()) {
+                val entryRows = remember(dutyEntries) { dutyEntries.chunked(2) }
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pride_duty_details_box_${record.id}"),
                     shape = RoundedCornerShape(10.dp),
                     color = deptPillBg.copy(alpha = 0.78f)
                 ) {
-                    Text(
-                        text = postingSummary,
-                        style = TextStyle(
-                            fontFamily = uiFont,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accentSage
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        entryRows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                val leftItem = rowItems[0]
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                            append(leftItem.label)
+                                            append(" ")
+                                        }
+                                        withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
+                                            append(leftItem.value)
+                                        }
+                                    },
+                                    style = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = accentSage
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
+                                if (rowItems.size > 1) {
+                                    val rightItem = rowItems[1]
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                                                append(rightItem.label)
+                                                append(" ")
+                                            }
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Normal)) {
+                                                append(rightItem.value)
+                                            }
+                                        },
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            color = accentSage
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

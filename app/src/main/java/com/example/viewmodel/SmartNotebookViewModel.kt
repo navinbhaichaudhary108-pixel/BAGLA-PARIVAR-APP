@@ -13,6 +13,8 @@ import com.example.ai.SmartNotebookAiEngine
 import com.example.data.AppLanguage
 import com.example.data.LocalEcosystemStore
 import com.example.data.NotebookChatMessage
+import com.example.data.NotebookFilterTab
+import com.example.data.NotebookRevisionStatus
 import com.example.data.NotebookSource
 import com.example.data.NotebookSourceType
 import com.example.data.SmartNotebook
@@ -21,6 +23,7 @@ import com.example.data.StudioOutput
 import com.example.data.StudioToolType
 import com.example.domain.NavinAiMediaHelpers
 import com.example.domain.SmartNotebookHelper
+import com.example.sync.SmartNotebookCloudRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +53,8 @@ data class SmartNotebookUiState(
 
 class SmartNotebookViewModel(
     private val notebookStore: SmartNotebookStore,
-    private val aiEngine: SmartNotebookAiEngine
+    private val aiEngine: SmartNotebookAiEngine,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SmartNotebookUiState(notebooks = notebookStore.loadNotebooks()))
@@ -62,6 +66,29 @@ class SmartNotebookViewModel(
     fun syncCloudAiSettings(context: Context) {
         viewModelScope.launch {
             com.example.sync.AiSettingsRepository.syncFromCloudIntoLocal(context, aiEngine.ecosystemStore)
+        }
+        syncNotebooksWithCloud(context)
+    }
+
+    fun syncNotebooksWithCloud(context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: return
+        viewModelScope.launch {
+            val cloudRes = SmartNotebookCloudRepository.fetchCloudNotebooks(ctx)
+            val cloudList = cloudRes.getOrNull() ?: return@launch
+            val localList = _uiState.value.notebooks
+            val merged = SmartNotebookCloudRepository.mergeLocalAndCloud(localList, cloudList)
+            if (merged != localList) {
+                notebookStore.saveNotebooks(merged)
+                _uiState.update { it.copy(notebooks = merged) }
+            }
+            // Push any local-only or newer local notebooks up to Firestore
+            val cloudById = cloudList.associateBy { it.id }
+            localList.forEach { localNb ->
+                val remote = cloudById[localNb.id]
+                if (remote == null || localNb.updatedAtMillis > remote.updatedAtMillis) {
+                    SmartNotebookCloudRepository.upsertNotebook(ctx, localNb)
+                }
+            }
         }
     }
 
@@ -115,17 +142,24 @@ class SmartNotebookViewModel(
     fun createNotebook(
         title: String,
         emoji: String = "📓",
-        openImmediately: Boolean = true
+        openImmediately: Boolean = true,
+        isStudy: Boolean? = null
     ): SmartNotebook {
         val now = System.currentTimeMillis()
+        val resolvedTitle = title.trim().ifBlank { "નવી સ્માર્ટ નોટબુક" }
+        val resolvedEmoji = emoji.ifBlank { "📓" }
         val nb = SmartNotebook(
             id = "nb_${UUID.randomUUID().toString().take(8)}",
-            title = title.trim().ifBlank { "નવી સ્માર્ટ નોટબુક" },
-            emoji = emoji.ifBlank { "📓" },
+            title = resolvedTitle,
+            emoji = resolvedEmoji,
+            isStudy = isStudy ?: SmartNotebookHelper.isStudyOrientedTitleOrEmoji(resolvedTitle, resolvedEmoji),
             createdAtMillis = now,
             updatedAtMillis = now
         )
-        mutateNotebooks(openId = if (openImmediately) nb.id else _uiState.value.activeNotebookId) { list ->
+        mutateNotebooks(
+            openId = if (openImmediately) nb.id else _uiState.value.activeNotebookId,
+            syncNotebookIds = setOf(nb.id)
+        ) { list ->
             listOf(nb) + list
         }
         return nb
@@ -135,6 +169,57 @@ class SmartNotebookViewModel(
         val cleaned = newTitle.trim()
         if (cleaned.isEmpty()) return
         updateSingleNotebook(notebookId) { it.copy(title = cleaned, updatedAtMillis = System.currentTimeMillis()) }
+    }
+
+    fun togglePin(notebookId: String, isGu: Boolean) {
+        var nowPinned = false
+        updateSingleNotebook(notebookId) {
+            nowPinned = !it.isPinned
+            it.copy(isPinned = nowPinned, updatedAtMillis = System.currentTimeMillis())
+        }
+        _uiState.update {
+            it.copy(
+                statusNotice = if (nowPinned) {
+                    if (isGu) "નોટબુક પિન કરી ✓" else "Notebook pinned ✓"
+                } else {
+                    if (isGu) "પિન દૂર કર્યું" else "Notebook unpinned"
+                }
+            )
+        }
+    }
+
+    fun toggleStudyTag(notebookId: String, isGu: Boolean) {
+        var nowStudy = false
+        updateSingleNotebook(notebookId) {
+            nowStudy = !it.isStudy
+            it.copy(isStudy = nowStudy, updatedAtMillis = System.currentTimeMillis())
+        }
+        _uiState.update {
+            it.copy(
+                statusNotice = if (nowStudy) {
+                    if (isGu) "અભ્યાસ (Study) શ્રેણીમાં ઉમેરાયું ✓" else "Marked as Study ✓"
+                } else {
+                    if (isGu) "અભ્યાસ ટેગ દૂર કર્યો" else "Removed Study tag"
+                }
+            )
+        }
+    }
+
+    fun cycleRevisionStatus(notebookId: String, isGu: Boolean) {
+        var nextStatus = NotebookRevisionStatus.NEW
+        updateSingleNotebook(notebookId) {
+            nextStatus = it.revisionStatus.next()
+            it.copy(revisionStatus = nextStatus, updatedAtMillis = System.currentTimeMillis())
+        }
+        _uiState.update {
+            it.copy(
+                statusNotice = if (isGu) {
+                    "રિવિઝન સ્થિતિ: ${nextStatus.guLabel}"
+                } else {
+                    "Revision status: ${nextStatus.enLabel}"
+                }
+            )
+        }
     }
 
     fun toggleDownloaded(notebookId: String, isGu: Boolean) {
@@ -159,7 +244,10 @@ class SmartNotebookViewModel(
     }
 
     fun deleteNotebook(notebookId: String) {
-        mutateNotebooks(openId = if (_uiState.value.activeNotebookId == notebookId) null else _uiState.value.activeNotebookId) { list ->
+        mutateNotebooks(
+            openId = if (_uiState.value.activeNotebookId == notebookId) null else _uiState.value.activeNotebookId,
+            deletedNotebookId = notebookId
+        ) { list ->
             list.filterNot { it.id == notebookId }
         }
     }
@@ -309,11 +397,60 @@ class SmartNotebookViewModel(
                         updatedAtMillis = System.currentTimeMillis()
                     )
                 }
-                _uiState.update { it.copy(busy = false, busyLabel = "") }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        statusNotice = if (isGu) "સ્ત્રોત સારાંશ અપડેટ થયો ✓" else "Source summary updated ✓"
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(NB_TAG, "Source summary failed", e)
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateSourceChecklistSummary(notebookId: String, sourceId: String, language: AppLanguage) {
+        val isGu = language == AppLanguage.GUJARATI
+        val nb = _uiState.value.notebooks.firstOrNull { it.id == notebookId } ?: return
+        val src = nb.sources.firstOrNull { it.id == sourceId } ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    busyLabel = if (isGu) "✨ AI ચેકલિસ્ટ / સારાંશ બનાવી રહ્યું છે..." else "✨ AI is building checklist & summary...",
+                    errorMessage = null
+                )
+            }
+            try {
+                val checklistSummary = aiEngine.generateSourceChecklistAndSummary(src, language)
+                updateSingleNotebook(notebookId) { current ->
+                    current.copy(
+                        sources = current.sources.map { s -> if (s.id == sourceId) s.copy(summary = checklistSummary) else s },
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        statusNotice = if (isGu) "ચેકલિસ્ટ અને સારાંશ તૈયાર ✓" else "Checklist & summary ready ✓"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(NB_TAG, "Source checklist summary failed", e)
                 _uiState.update {
                     it.copy(
                         busy = false,
@@ -483,17 +620,28 @@ class SmartNotebookViewModel(
                     sources = activeSources,
                     language = language
                 )
+                val initialTotal = SmartNotebookHelper.computeInitialProgressTotal(toolType, payloadJson)
                 val output = StudioOutput(
                     id = "st_${UUID.randomUUID().toString().take(8)}",
                     toolType = toolType,
                     title = resolvedTitle,
                     sourceCount = activeSources.size,
                     payloadJson = payloadJson,
-                    createdAtMillis = System.currentTimeMillis()
+                    createdAtMillis = System.currentTimeMillis(),
+                    completedCount = 0,
+                    totalCount = initialTotal
+                )
+                val marksStudy = toolType in setOf(
+                    StudioToolType.QUIZ,
+                    StudioToolType.FLASHCARDS,
+                    StudioToolType.REPORTS,
+                    StudioToolType.MIND_MAP,
+                    StudioToolType.SLIDE_DECK
                 )
                 updateSingleNotebook(notebookId) { current ->
                     current.copy(
                         studioOutputs = listOf(output) + current.studioOutputs,
+                        isStudy = current.isStudy || marksStudy,
                         updatedAtMillis = System.currentTimeMillis()
                     )
                 }
@@ -519,6 +667,34 @@ class SmartNotebookViewModel(
                         pendingStudioRetryTool = if (keyFailure) toolType else null
                     )
                 }
+            }
+        }
+    }
+
+    fun updateStudioOutputProgress(
+        notebookId: String,
+        outputId: String,
+        completedCount: Int,
+        totalCount: Int
+    ) {
+        val safeTotal = totalCount.coerceAtLeast(0)
+        val safeDone = completedCount.coerceIn(0, safeTotal)
+        var updatedOutput: StudioOutput? = null
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                studioOutputs = nb.studioOutputs.map { out ->
+                    if (out.id == outputId) {
+                        val next = out.copy(completedCount = safeDone, totalCount = safeTotal)
+                        updatedOutput = next
+                        next
+                    } else out
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+        updatedOutput?.let { fresh ->
+            _uiState.update { st ->
+                if (st.activeStudioOutput?.id == outputId) st.copy(activeStudioOutput = fresh) else st
             }
         }
     }
@@ -551,15 +727,43 @@ class SmartNotebookViewModel(
     }
 
     private fun updateSingleNotebook(notebookId: String, transform: (SmartNotebook) -> SmartNotebook) {
-        mutateNotebooks(openId = _uiState.value.activeNotebookId) { list ->
+        mutateNotebooks(
+            openId = _uiState.value.activeNotebookId,
+            syncNotebookIds = setOf(notebookId)
+        ) { list ->
             list.map { if (it.id == notebookId) transform(it) else it }
         }
     }
 
-    private fun mutateNotebooks(openId: String?, transform: (List<SmartNotebook>) -> List<SmartNotebook>) {
-        val updated = transform(_uiState.value.notebooks).sortedByDescending { it.updatedAtMillis }
+    private fun mutateNotebooks(
+        openId: String?,
+        syncNotebookIds: Set<String> = emptySet(),
+        deletedNotebookId: String? = null,
+        transform: (List<SmartNotebook>) -> List<SmartNotebook>
+    ) {
+        val updated = transform(_uiState.value.notebooks).sortedWith(
+            compareByDescending<SmartNotebook> { it.isPinned }
+                .thenByDescending { it.updatedAtMillis }
+        )
         notebookStore.saveNotebooks(updated)
         _uiState.update { it.copy(notebooks = updated, activeNotebookId = openId) }
+
+        val ctx = appContext
+        if (ctx != null) {
+            if (deletedNotebookId != null) {
+                viewModelScope.launch {
+                    SmartNotebookCloudRepository.deleteNotebook(ctx, deletedNotebookId)
+                }
+            }
+            if (syncNotebookIds.isNotEmpty()) {
+                val toSync = updated.filter { it.id in syncNotebookIds }
+                viewModelScope.launch {
+                    toSync.forEach { nb ->
+                        SmartNotebookCloudRepository.upsertNotebook(ctx, nb)
+                    }
+                }
+            }
+        }
     }
 
     private fun isKeyRelatedFailure(e: Exception): Boolean {
@@ -607,7 +811,8 @@ class SmartNotebookViewModel(
                 aiEngine = SmartNotebookAiEngine(
                     ecosystemStore = ecoStore,
                     geminiClient = GeminiDirectClient.shared
-                )
+                ),
+                appContext = appCtx
             )
         }
     }
