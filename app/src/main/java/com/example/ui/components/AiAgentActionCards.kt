@@ -821,8 +821,9 @@ private fun MemberIdCardAgentWidget(
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
+                        val displayMemberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(card.memberCode)
                         Text(
-                            text = "Family ID: ${card.familyCode}  •  Member ID: ${card.memberCode}",
+                            text = "Family ID: ${card.familyCode}  •  Member ID: $displayMemberCode",
                             fontFamily = com.example.ui.theme.InterFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -915,7 +916,7 @@ private fun MemberIdCardAgentWidget(
                             member = m,
                             spouseName = card.spouseName,
                             language = language,
-                            memberCodeOverride = card.memberCode,
+                            memberCodeOverride = com.example.domain.BaglaIdSystem.normalizeMemberId(card.memberCode),
                             familyCodeOverride = card.familyCode
                         ).onFailure {
                             Toast.makeText(context, it.localizedMessage ?: "Export failed", Toast.LENGTH_SHORT).show()
@@ -937,7 +938,7 @@ private fun MemberIdCardAgentWidget(
                             member = m,
                             language = language,
                             spouseName = card.spouseName,
-                            memberCodeOverride = card.memberCode,
+                            memberCodeOverride = com.example.domain.BaglaIdSystem.normalizeMemberId(card.memberCode),
                             familyCodeOverride = card.familyCode
                         ).onFailure {
                             Toast.makeText(context, it.localizedMessage ?: "PDF export failed", Toast.LENGTH_SHORT).show()

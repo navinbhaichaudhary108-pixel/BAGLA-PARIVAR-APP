@@ -122,7 +122,8 @@ object BaglaIdSystem {
     val INDIA_TIMEZONE: TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
 
     val FAMILY_ID_REGEX = Regex("^BF-\\d{4,}$")
-    val NEW_MEMBER_ID_REGEX = Regex("^BPM-\\d{2}-[A-Z]{3}-\\d{4,}$")
+    val NEW_MEMBER_ID_REGEX = Regex("^BPM-\\d{4}-[A-Z]{3}-\\d{4,}$")
+    val LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX = Regex("^BPM-\\d{2}-[A-Z]{3}-\\d{4,}$")
     val LEGACY_BF_MEMBER_ID_REGEX = Regex("^BF-\\d{4}-[A-Z]{2}-\\d{4,}$")
     val LEGACY_MEMBER_ID_REGEX = Regex("^B-\\d{4}-[A-Z]{2}-\\d{3,}$")
     val INITIALS_REGEX = Regex("^[A-Z]{3}$")
@@ -204,6 +205,11 @@ object BaglaIdSystem {
         return cleaned.isNotEmpty() && NEW_MEMBER_ID_REGEX.matches(cleaned)
     }
 
+    fun isLegacyTwoDigitBpmMemberId(code: String?): Boolean {
+        val cleaned = code?.trim().orEmpty()
+        return cleaned.isNotEmpty() && LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX.matches(cleaned)
+    }
+
     fun isLegacyBfMemberId(code: String?): Boolean {
         val cleaned = code?.trim().orEmpty()
         return cleaned.isNotEmpty() && LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)
@@ -212,10 +218,33 @@ object BaglaIdSystem {
     fun isLegacyMemberId(code: String?): Boolean {
         val cleaned = code?.trim().orEmpty()
         return cleaned.isNotEmpty() &&
-            (LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned) || LEGACY_MEMBER_ID_REGEX.matches(cleaned))
+            (LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX.matches(cleaned) ||
+                LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned) ||
+                LEGACY_MEMBER_ID_REGEX.matches(cleaned))
     }
 
     fun isValidMemberId(code: String?): Boolean = isNewMemberId(code) || isLegacyMemberId(code)
+
+    /**
+     * Dynamically upgrades any existing 2-digit year Member ID (`BPM-26-GLP-0006`)
+     * to the canonical 4-digit year format (`BPM-2026-GLP-0006`) while preserving
+     * existing `BPM-YYYY-...`, `BF-YYYY-...`, and `B-DDMM-...` codes untouched.
+     */
+    fun normalizeMemberId(code: String?): String {
+        val cleaned = code?.trim().orEmpty()
+        if (cleaned.isEmpty()) return ""
+        val upper = cleaned.uppercase(Locale.US)
+        if (LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX.matches(upper)) {
+            val parts = upper.split('-')
+            val yy = parts.getOrNull(1)?.toIntOrNull()
+            val initials = parts.getOrNull(2).orEmpty()
+            val serialPart = parts.getOrNull(3).orEmpty()
+            if (yy != null && initials.isNotEmpty() && serialPart.isNotEmpty()) {
+                return String.format(Locale.US, "BPM-%04d-%s-%s", 2000 + yy, initials, serialPart)
+            }
+        }
+        return cleaned
+    }
 
     fun formatFamilyId(serial: Int): String {
         val safe = serial.coerceAtLeast(1)
@@ -223,17 +252,16 @@ object BaglaIdSystem {
     }
 
     /**
-     * Formats a permanent Member ID in final `BPM-YY-ABC-0001` format.
+     * Formats a permanent Member ID in final `BPM-YYYY-ABC-0001` format (4-digit year, e.g. `BPM-2026-GLP-0006`).
      */
     fun formatMemberId(year: Int, initials: String, serial: Int): String {
         val safeYear = year.coerceIn(2000, 9999)
-        val yy = safeYear % 100
         val cleanInitials = initials.trim().uppercase(Locale.US)
         require(INITIALS_REGEX.matches(cleanInitials)) {
             "Member initials must be exactly 3 uppercase English letters (A-Z)"
         }
         val safeSerial = serial.coerceAtLeast(1)
-        return String.format(Locale.US, "BPM-%02d-%s-%04d", yy, cleanInitials, safeSerial)
+        return String.format(Locale.US, "BPM-%04d-%s-%04d", safeYear, cleanInitials, safeSerial)
     }
 
     fun extractFamilySerial(code: String?): Int? {
@@ -242,12 +270,16 @@ object BaglaIdSystem {
     }
 
     /**
-     * Extracts 4-digit calendar year from both final `BPM-26-NKP-0001` (-> `2026`)
-     * and preserved legacy `BF-2026-NK-0001` (-> `2026`). Returns null for `B-DDMM-XX-NNN`.
+     * Extracts 4-digit calendar year from `BPM-2026-NKP-0001` (-> `2026`),
+     * legacy `BPM-26-NKP-0001` (-> `2026`), and preserved legacy `BF-2026-NK-0001` (-> `2026`).
+     * Returns null for `B-DDMM-XX-NNN`.
      */
     fun extractMemberYear(code: String?): Int? {
         val cleaned = code?.trim().orEmpty()
         if (NEW_MEMBER_ID_REGEX.matches(cleaned)) {
+            return cleaned.split('-').getOrNull(1)?.toIntOrNull()
+        }
+        if (LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX.matches(cleaned)) {
             val yy = cleaned.split('-').getOrNull(1)?.toIntOrNull() ?: return null
             return 2000 + yy
         }
@@ -259,7 +291,10 @@ object BaglaIdSystem {
 
     fun extractMemberInitials(code: String?): String {
         val cleaned = code?.trim().orEmpty()
-        return if (NEW_MEMBER_ID_REGEX.matches(cleaned) || LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)) {
+        return if (NEW_MEMBER_ID_REGEX.matches(cleaned) ||
+            LEGACY_TWO_DIGIT_BPM_MEMBER_ID_REGEX.matches(cleaned) ||
+            LEGACY_BF_MEMBER_ID_REGEX.matches(cleaned)
+        ) {
             cleaned.split('-').getOrNull(2).orEmpty()
         } else {
             ""
@@ -517,13 +552,17 @@ object BaglaIdSystem {
         val duplicateFamilies = familyCodes.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.sorted()
         val invalidFamilies = familyCodes.filterNot { isValidFamilyId(it) }.distinct().sorted()
 
-        val memberCodes = members.mapNotNull { it.memberCode.trim().takeIf { c -> c.isNotEmpty() } }
+        val memberCodes = members.mapNotNull { normalizeMemberId(it.memberCode).takeIf { c -> c.isNotEmpty() } }
         val duplicateMembers = memberCodes.groupingBy { it }.eachCount().filter { it.value > 1 }.keys.sorted()
         val invalidMembers = memberCodes.filterNot { isValidMemberId(it) }.distinct().sorted()
 
+        val normalizedHistory = history.map { h ->
+            if (h.type == IdRecordType.MEMBER) h.copy(allocatedId = normalizeMemberId(h.allocatedId)) else h
+        }
+
         val yearMap = mutableMapOf<Int, MutableList<Pair<Int, String>>>()
         members.forEach { m ->
-            val code = m.memberCode.trim()
+            val code = normalizeMemberId(m.memberCode)
             val yr = extractMemberYear(code)
             val serial = extractMemberSerial(code) ?: 0
             if (yr != null) {
@@ -531,7 +570,7 @@ object BaglaIdSystem {
             }
         }
         // Also ensure years appearing in history are represented
-        history.filter { it.type == IdRecordType.MEMBER && it.year != null }.forEach { h ->
+        normalizedHistory.filter { it.type == IdRecordType.MEMBER && it.year != null }.forEach { h ->
             val yr = h.year!!
             if (yr !in yearMap) {
                 yearMap[yr] = mutableListOf()
@@ -542,7 +581,7 @@ object BaglaIdSystem {
             .sortedByDescending { it.key }
             .map { (yr, list) ->
                 val maxEntry = list.maxByOrNull { it.first }
-                val histLast = history.firstOrNull { it.type == IdRecordType.MEMBER && it.year == yr }?.allocatedId.orEmpty()
+                val histLast = normalizedHistory.firstOrNull { it.type == IdRecordType.MEMBER && it.year == yr }?.allocatedId.orEmpty()
                 val histSerial = extractMemberSerial(histLast) ?: 0
                 val lastSerial = maxOf(maxEntry?.first ?: 0, histSerial)
                 val lastId = when {
@@ -573,7 +612,7 @@ object BaglaIdSystem {
                     { extractMemberSerial(it) ?: 0 }
                 )
             )
-            ?: history.firstOrNull { it.type == IdRecordType.MEMBER }?.allocatedId.orEmpty()
+            ?: normalizedHistory.firstOrNull { it.type == IdRecordType.MEMBER }?.allocatedId.orEmpty()
 
         return BaglaIdValidationReport(
             totalFamiliesRegistered = families.size,
@@ -586,7 +625,7 @@ object BaglaIdSystem {
             duplicateMemberIds = duplicateMembers,
             invalidFamilyIds = invalidFamilies,
             invalidMemberIds = invalidMembers,
-            history = history.sortedByDescending { it.createdAtMillis },
+            history = normalizedHistory.sortedByDescending { it.createdAtMillis },
             yearWiseRecords = yearWiseRecords
         )
     }
@@ -719,7 +758,7 @@ class BaglaIdRegistryEngine {
             }
         }
         members.forEach { m ->
-            val code = m.memberCode.trim()
+            val code = BaglaIdSystem.normalizeMemberId(m.memberCode)
             if (BaglaIdSystem.isValidMemberId(code)) {
                 val yr = BaglaIdSystem.extractMemberYear(code)
                 val serial = BaglaIdSystem.extractMemberSerial(code) ?: 0
@@ -859,18 +898,20 @@ class BaglaIdRegistryEngine {
 
         // Preserve any already-assigned permanent Member ID (never changes on rename, death, transfer!)
         if (BaglaIdSystem.isValidMemberId(member.memberCode)) {
-            val preserved = member.memberCode.trim()
+            val preserved = BaglaIdSystem.normalizeMemberId(member.memberCode)
             if (member.id.isNotBlank()) memberIdByDocId[member.id] = preserved
             if (cleanReqId.isNotEmpty()) idempotencyCache[cleanReqId] = preserved
             return preserved
         }
         if (member.id.isNotBlank()) {
             memberIdByDocId[member.id]?.let { existing ->
-                if (cleanReqId.isNotEmpty()) idempotencyCache[cleanReqId] = existing
-                return existing
+                val normalizedExisting = BaglaIdSystem.normalizeMemberId(existing)
+                if (cleanReqId.isNotEmpty()) idempotencyCache[cleanReqId] = normalizedExisting
+                return normalizedExisting
             }
             allMembers.firstOrNull { it.id == member.id && BaglaIdSystem.isValidMemberId(it.memberCode) }
-                ?.memberCode?.trim()?.let { existing ->
+                ?.memberCode?.let { rawExisting ->
+                    val existing = BaglaIdSystem.normalizeMemberId(rawExisting)
                     memberIdByDocId[member.id] = existing
                     if (cleanReqId.isNotEmpty()) idempotencyCache[cleanReqId] = existing
                     return existing
@@ -891,7 +932,7 @@ class BaglaIdRegistryEngine {
 
         val epoch = resetMemberYearEpochs[registrationYear] ?: 0
         val activeMemberCodes = allMembers
-            .map { it.memberCode.trim().uppercase(Locale.US) }
+            .map { BaglaIdSystem.normalizeMemberId(it.memberCode).uppercase(Locale.US) }
             .filter { it.isNotEmpty() }
             .toSet()
 
@@ -969,7 +1010,7 @@ class BaglaIdRegistryEngine {
      * so it can NEVER be reused.
      */
     fun markMemberDeleted(memberIdCode: String) = synchronized(lock) {
-        val code = memberIdCode.trim()
+        val code = BaglaIdSystem.normalizeMemberId(memberIdCode)
         val entry = memberRegistry[code]
         if (entry != null) {
             memberRegistry[code] = entry.copy(status = IdRegistryStatus.DELETED)
@@ -1005,10 +1046,10 @@ class BaglaIdRegistryEngine {
         updatedMember: FamilyMember
     ): FamilyMember = synchronized(lock) {
         val permanentId = when {
-            BaglaIdSystem.isValidMemberId(existingMember.memberCode) -> existingMember.memberCode.trim()
+            BaglaIdSystem.isValidMemberId(existingMember.memberCode) -> BaglaIdSystem.normalizeMemberId(existingMember.memberCode)
             existingMember.id.isNotBlank() && memberIdByDocId.containsKey(existingMember.id) ->
-                memberIdByDocId.getValue(existingMember.id)
-            else -> updatedMember.memberCode.trim()
+                BaglaIdSystem.normalizeMemberId(memberIdByDocId.getValue(existingMember.id))
+            else -> BaglaIdSystem.normalizeMemberId(updatedMember.memberCode)
         }
         updatedMember.copy(memberCode = permanentId)
     }
@@ -1081,7 +1122,7 @@ class BaglaIdRegistryEngine {
         actorUid: String = "",
         actorName: String = ""
     ) = synchronized(lock) {
-        val code = memberIdCode.trim()
+        val code = BaglaIdSystem.normalizeMemberId(memberIdCode)
         if (!BaglaIdSystem.isValidMemberId(code)) return@synchronized
         val yr = BaglaIdSystem.extractMemberYear(code)
         val serial = BaglaIdSystem.extractMemberSerial(code) ?: 0
@@ -1234,11 +1275,17 @@ class BaglaIdRegistryEngine {
                     existingIds.add(id)
                     val type = runCatching { IdRecordType.valueOf(obj.optString("type", "MEMBER")) }
                         .getOrDefault(IdRecordType.MEMBER)
+                    val rawAllocatedId = obj.optString("allocatedId")
+                    val cleanAllocatedId = if (type == IdRecordType.MEMBER) {
+                        BaglaIdSystem.normalizeMemberId(rawAllocatedId)
+                    } else {
+                        rawAllocatedId
+                    }
                     historyLog.add(
                         IdGenerationHistoryEntry(
                             id = id,
                             type = type,
-                            allocatedId = obj.optString("allocatedId"),
+                            allocatedId = cleanAllocatedId,
                             targetDocId = obj.optString("targetDocId"),
                             displayName = obj.optString("displayName"),
                             year = if (obj.has("year")) obj.optInt("year") else null,

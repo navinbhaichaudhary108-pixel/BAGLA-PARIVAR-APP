@@ -1609,7 +1609,7 @@ test("3-Level FamilyProfile Hierarchy & Unlinked Village Branch Discovery: valid
   );
 });
 
-test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, legacy preservation, immutability, and Spark-safe atomic transaction rules", async () => {
+test("Final ID System (BF-0001 & BPM-YYYY-ABC-0001) on Spark Plan: valid formats, legacy preservation, immutability, and Spark-safe atomic transaction rules", async () => {
   const globalId = "bagla_parivar_global";
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const admin = ctx.firestore();
@@ -1639,16 +1639,17 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
     updatedAt: created,
   };
 
-  // 1. Final BPM-YY-ABC-0001 format succeeds
+  // 1. Final BPM-YYYY-ABC-0001 format succeeds
   await assertSucceeds(
     membersCol.doc("mem_bpm_1").set({
       ...baseMember,
       familyCode: "BF-0001",
-      memberCode: "BPM-26-NKP-0001",
+      memberCode: "BPM-2026-NKP-0001",
     })
   );
 
-  // 2. Preserved legacy BF-YYYY-XX-NNNN and B-DDMM-XX-NNN formats still succeed
+  // 2. Preserved legacy BF-YYYY-XX-NNNN, BPM-YY-ABC-NNNN, and B-DDMM-XX-NNN formats still succeed,
+  // and upgrading BPM-26-GLP-0006 -> BPM-2026-GLP-0006 succeeds while tampering fails
   await assertSucceeds(
     membersCol.doc("mem_legacy_bf").set({
       ...baseMember,
@@ -1663,20 +1664,33 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
       memberCode: "B-1508-NK-001",
     })
   );
+  await assertSucceeds(
+    membersCol.doc("mem_legacy_bpm2").set({
+      ...baseMember,
+      familyCode: "BF-0001",
+      memberCode: "BPM-26-GLP-0006",
+    })
+  );
+  await assertSucceeds(
+    membersCol.doc("mem_legacy_bpm2").update({
+      memberCode: "BPM-2026-GLP-0006",
+      updatedAt: pastTime(2000),
+    })
+  );
 
   // 3. Invalid Member ID format rejected (e.g. only 2 letters in BPM or bad prefix)
   await assertFails(
     membersCol.doc("mem_invalid_code").set({
       ...baseMember,
       familyCode: "BF-0001",
-      memberCode: "BPM-26-NK-0001",
+      memberCode: "BPM-2026-NK-0001",
     })
   );
 
   // 4. Member ID is strictly immutable on update (even for Admin!)
   await assertFails(
     membersCol.doc("mem_bpm_1").update({
-      memberCode: "BPM-26-NKP-0002",
+      memberCode: "BPM-2026-NKP-0002",
       updatedAt: pastTime(2000),
     })
   );
@@ -1733,7 +1747,7 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
       scope: "MEMBERS",
       year: 2026,
       lastSerial: 1,
-      lastGeneratedId: "BPM-26-NKP-0001",
+      lastGeneratedId: "BPM-2026-NKP-0001",
       updatedAt: created,
     })
   );
@@ -1768,8 +1782,8 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
   await assertFails(rootDoc.collection("id_registry_families").doc("BF-0001").delete());
 
   await assertSucceeds(
-    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").set({
-      memberCode: "BPM-26-NKP-0001",
+    rootDoc.collection("id_registry_members").doc("BPM-2026-NKP-0001").set({
+      memberCode: "BPM-2026-NKP-0001",
       year: 2026,
       initials: "NKP",
       serial: 1,
@@ -1782,34 +1796,34 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
     })
   );
   await assertFails(
-    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+    rootDoc.collection("id_registry_members").doc("BPM-2026-NKP-0001").update({
       serial: 99, // Mutating serial blocked!
       status: "DELETED",
       updatedAt: pastTime(1000),
     })
   );
   await assertSucceeds(
-    rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+    rootDoc.collection("id_registry_members").doc("BPM-2026-NKP-0001").update({
       status: "DELETED",
       deletedByUid: ALICE_UID,
       updatedAt: pastTime(1000),
     })
   );
-  await assertFails(rootDoc.collection("id_registry_members").doc("BPM-26-NKP-0001").delete());
+  await assertFails(rootDoc.collection("id_registry_members").doc("BPM-2026-NKP-0001").delete());
 
   // 6c. Serial locks, Idempotency keys, and Generation History: create SUCCEEDS; update & delete FAIL
   await assertSucceeds(
     rootDoc.collection("id_registry_member_serials").doc("2026_0001").set({
       year: 2026,
       serial: 1,
-      memberCode: "BPM-26-NKP-0001",
+      memberCode: "BPM-2026-NKP-0001",
       createdByUid: ALICE_UID,
       createdAt: created,
     })
   );
   await assertFails(
     rootDoc.collection("id_registry_member_serials").doc("2026_0001").update({
-      memberCode: "BPM-26-XYZ-0001",
+      memberCode: "BPM-2026-XYZ-0001",
     })
   );
   await assertFails(rootDoc.collection("id_registry_member_serials").doc("2026_0001").delete());
@@ -1817,7 +1831,7 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
   await assertSucceeds(
     rootDoc.collection("id_idempotency_keys").doc("mem_req_1").set({
       type: "MEMBER",
-      allocatedId: "BPM-26-NKP-0001",
+      allocatedId: "BPM-2026-NKP-0001",
       year: 2026,
       initials: "NKP",
       createdByUid: ALICE_UID,
@@ -1830,7 +1844,7 @@ test("Final ID System (BF-0001 & BPM-YY-ABC-0001) on Spark Plan: valid formats, 
   await assertSucceeds(
     rootDoc.collection("id_generation_history").doc("hist_1").set({
       type: "MEMBER",
-      allocatedId: "BPM-26-NKP-0001",
+      allocatedId: "BPM-2026-NKP-0001",
       year: 2026,
       serial: 1,
       entityDocId: "mem_bpm_1",
@@ -1894,7 +1908,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
       scope: "MEMBERS",
       year: 2026,
       lastSerial: 14,
-      lastGeneratedId: "BPM-26-NKP-0014",
+      lastGeneratedId: "BPM-2026-NKP-0014",
       resetEpoch: 1,
       updatedAt: pastTime(6000),
     })
@@ -1935,8 +1949,8 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
 
   // 5. Seed a DELETED legacy member registry entry at resetEpoch 0 and verify un-delete without reset FAILS
   await assertSucceeds(
-    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").set({
-      memberCode: "BPM-26-NKP-0001",
+    aliceRoot.collection("id_registry_members").doc("BPM-2026-NKP-0001").set({
+      memberCode: "BPM-2026-NKP-0001",
       year: 2026,
       initials: "NKP",
       serial: 1,
@@ -1950,7 +1964,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
     })
   );
   await assertSucceeds(
-    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+    aliceRoot.collection("id_registry_members").doc("BPM-2026-NKP-0001").update({
       status: "DELETED",
       deletedByUid: ALICE_UID,
       updatedAt: pastTime(6500),
@@ -1958,7 +1972,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
   );
   // Attempting to re-activate in the SAME epoch (without an Admin reset) MUST FAIL
   await assertFails(
-    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+    aliceRoot.collection("id_registry_members").doc("BPM-2026-NKP-0001").update({
       status: "ACTIVE",
       memberDocId: "mem_hijack",
       displayName: "Hijack",
@@ -1986,7 +2000,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
       scope: "MEMBERS",
       year: 2026,
       lastSerial: 1,
-      lastGeneratedId: "BPM-26-NKP-0001",
+      lastGeneratedId: "BPM-2026-NKP-0001",
       resetEpoch: 2,
       updatedAt: pastTime(3000),
     })
@@ -1995,7 +2009,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
     aliceRoot.collection("id_registry_member_serials").doc("2026_r2_0001").set({
       year: 2026,
       serial: 1,
-      memberCode: "BPM-26-NKP-0001",
+      memberCode: "BPM-2026-NKP-0001",
       resetEpoch: 2,
       createdByUid: ALICE_UID,
       createdAt: pastTime(3000),
@@ -2007,7 +2021,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
   );
   // Re-allocating a previously DELETED memberCode AFTER Admin reset (with matching resetEpoch: 2) SUCCEEDS
   await assertSucceeds(
-    aliceRoot.collection("id_registry_members").doc("BPM-26-NKP-0001").update({
+    aliceRoot.collection("id_registry_members").doc("BPM-2026-NKP-0001").update({
       status: "ACTIVE",
       memberDocId: "mem_fresh_1",
       displayName: "Fresh Member One",
@@ -2021,7 +2035,7 @@ test("Spark-Free Admin Member ID Counter Reset (Start from 0001): admin-only res
       scope: "MEMBERS",
       year: 2026,
       lastSerial: 2,
-      lastGeneratedId: "BPM-26-RKC-0002",
+      lastGeneratedId: "BPM-2026-RKC-0002",
       resetEpoch: 2,
       updatedAt: pastTime(2000),
     })
@@ -2415,7 +2429,138 @@ test("Fundraising (/fund_campaigns, /contributions, /expenses): strict auth, adm
   await assertSucceeds(
     adminDb.collection("fund_campaigns").doc("fc_1").collection("contributions").doc("fd_1").delete()
   );
+  // 7. Users-collection role admin, mixed-case bootstrapped email, and missing-status members_access admin succeed
+  const userRoleAdminUid = "user_role_admin";
+  const userRoleAdminDb = testEnv.authenticatedContext(userRoleAdminUid).firestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(userRoleAdminUid).set({
+      userId: userRoleAdminUid,
+      displayName: "Role Admin",
+      role: "ADMIN",
+      preferredLanguage: "gu",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+  await assertSucceeds(
+    userRoleAdminDb.collection("fund_campaigns").doc("fc_role_admin").set({
+      title: "શૈક્ષણિક સહાય ફાળો",
+      targetAmount: 100000,
+      collectedAmount: 0,
+      spentAmount: 0,
+      donorCount: 0,
+      status: "ACTIVE",
+      createdBy: userRoleAdminUid,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    userRoleAdminDb.collection("fund_campaigns").doc("fc_role_admin").update({
+      title: "શૈક્ષણિક સહાય ફાળો ૨૦૨૬",
+      targetAmount: 125000,
+      collectedAmount: 0,
+      spentAmount: 0,
+      donorCount: 0,
+      status: "ACTIVE",
+      createdBy: userRoleAdminUid,
+      createdAt: now,
+      updatedAt: pastTime(200),
+    })
+  );
+  await assertSucceeds(userRoleAdminDb.collection("fund_campaigns").doc("fc_role_admin").delete());
+
+  const mixedCaseAdminDb = testEnv.authenticatedContext("mixed_case_admin", {
+    email: "NavinbhaiChaudhary108@gmail.com",
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(
+    mixedCaseAdminDb.collection("fund_campaigns").doc("fc_mixed_case").set({
+      title: "મિશ્ર કેસ એડમિન ટેસ્ટ",
+      targetAmount: 25000,
+      status: "ACTIVE",
+      createdBy: "mixed_case_admin",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(mixedCaseAdminDb.collection("fund_campaigns").doc("fc_mixed_case").delete());
+
   await assertFails(aliceDb.collection("fund_campaigns").doc("fc_1").delete());
   await assertSucceeds(adminDb.collection("fund_campaigns").doc("fc_1").delete());
 });
+
+test("Family members dynamic siblings array: valid multi-sibling persistence and oversized (>40) rejection", async () => {
+  const globalId = "bagla_parivar_global";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastTime(5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("families").doc(globalId).collection("members_access").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      role: "FAMILY_MEMBER",
+      status: "APPROVED",
+      isApproved: true,
+      joinedAt: pastTime(60000),
+      updatedAt: pastTime(60000),
+    });
+  });
+
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_sib_1").set({
+      fullName: "Navinbhai Kanabhai Chaudhary",
+      gujaratiName: "નવીનભાઈ કાનાભાઈ ચૌધરી",
+      branchName: "મુખ્ય શાખા",
+      generation: 3,
+      gender: "MALE",
+      bloodGroup: "B+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      siblings: [
+        { relation: "elder_brother", mode: "tree", memberId: "mem_eb_1", name: "મોહનભાઈ", orderIndex: 0 },
+        { relation: "elder_sister", mode: "manual", memberId: "", name: "જયાબેન", orderIndex: 1 },
+        { relation: "younger_brother", mode: "tree", memberId: "mem_yb_1", name: "રાજુભાઈ", orderIndex: 2 },
+        { relation: "younger_sister", mode: "manual", memberId: "", name: "મીરાબેન", orderIndex: 3 }
+      ],
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_sib_1").update({
+      siblings: [
+        { relation: "elder_brother", mode: "tree", memberId: "mem_eb_1", name: "મોહનભાઈ", orderIndex: 0 },
+        { relation: "elder_brother", mode: "manual", memberId: "", name: "કિશનભાઈ", orderIndex: 1 }
+      ],
+      updatedAt: pastTime(1000),
+    })
+  );
+
+  const tooManySiblings = Array.from({ length: 41 }, (_, i) => ({
+    relation: "younger_brother",
+    mode: "manual",
+    memberId: "",
+    name: `Brother ${i + 1}`,
+    orderIndex: i,
+  }));
+  await assertFails(
+    aliceDb.collection("families").doc(globalId).collection("members").doc("mem_sib_too_many").set({
+      fullName: "Overflow Siblings",
+      branchName: "મુખ્ય શાખા",
+      generation: 3,
+      gender: "MALE",
+      bloodGroup: "O+",
+      memberRole: "FAMILY_MEMBER",
+      approvalStatus: "APPROVED",
+      siblings: tooManySiblings,
+      createdBy: ALICE_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+
 

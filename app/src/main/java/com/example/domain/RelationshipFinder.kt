@@ -337,32 +337,42 @@ object RelationshipFinder {
             addIfPresent(spouse, spGu, spEn, "SPOUSE")
         }
 
-        // 3. Siblings (same father or same mother)
-        normalized
-            .filter { cand ->
-                cand.id != ref.id && (
-                    (ref.fatherId.isNotBlank() && cand.fatherId == ref.fatherId) ||
-                        (ref.motherId.isNotBlank() && cand.motherId == ref.motherId)
-                    )
-            }
-            .sortedBy { it.displayName(language) }
+        // 3. Siblings (same father or same mother, or explicit SiblingEntry links), sorted Elder -> Younger
+        val directSiblings = normalized.filter { cand ->
+            cand.id != ref.id && (
+                (ref.fatherId.isNotBlank() && cand.fatherId == ref.fatherId) ||
+                    (ref.motherId.isNotBlank() && cand.motherId == ref.motherId)
+                )
+        }
+        val refExplicitByTarget = MemberRelationshipNotes.resolveSiblings(ref)
+            .filter { it.memberId.isNotBlank() }
+            .associateBy { it.memberId }
+        val combinedSiblings = (directSiblings + normalized.filter { it.id in refExplicitByTarget && it.id != ref.id })
+            .distinctBy { it.id }
+
+        FamilyTreeGraphBuilder.sortMembersBySeniority(combinedSiblings, normalized)
             .forEach { sib ->
                 val cmp = compareBirthOrder(ref, sib)
+                val explicitEntry = refExplicitByTarget[sib.id]
+                val isOlder = when {
+                    cmp != null && cmp != 0 -> cmp > 0
+                    explicitEntry != null -> explicitEntry.isElderRelation()
+                    else -> null
+                }
                 val (gu, en) = when {
-                    isFemale(sib) && cmp != null && cmp > 0 -> "મોટી બહેન" to "Elder Sister"
-                    isFemale(sib) && cmp != null && cmp < 0 -> "નાની બહેન" to "Younger Sister"
+                    isFemale(sib) && isOlder == true -> "મોટી બહેન" to "Elder Sister"
+                    isFemale(sib) && isOlder == false -> "નાની બહેન" to "Younger Sister"
                     isFemale(sib) -> "બહેન" to "Sister"
-                    cmp != null && cmp > 0 -> "મોટાભાઈ" to "Elder Brother"
-                    cmp != null && cmp < 0 -> "નાનાભાઈ" to "Younger Brother"
+                    isOlder == true -> "મોટાભાઈ" to "Elder Brother"
+                    isOlder == false -> "નાનાભાઈ" to "Younger Brother"
                     else -> "ભાઈ" to "Brother"
                 }
                 addIfPresent(sib, gu, en, "SIBLING")
             }
 
-        // 4. Children
-        normalized
-            .filter { cand -> cand.fatherId == ref.id || cand.motherId == ref.id }
-            .sortedBy { it.displayName(language) }
+        // 4. Children, sorted Elder -> Younger
+        val children = normalized.filter { cand -> cand.fatherId == ref.id || cand.motherId == ref.id }
+        FamilyTreeGraphBuilder.sortMembersBySeniority(children, normalized)
             .forEach { child ->
                 val gu = if (isFemale(child)) "પુત્રી" else "પુત્ર"
                 val en = if (isFemale(child)) "Daughter" else "Son"

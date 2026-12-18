@@ -179,7 +179,14 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update {
+                    it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu))
+                }
+                onComplete(false)
+                return@launch
+            }
+            if (isLocalMode) {
                 val isEdit = campaign.id.isNotBlank()
                 val docId = if (isEdit) campaign.id else "fc_${UUID.randomUUID().toString().take(12)}"
                 val saved = campaign.copy(
@@ -204,8 +211,9 @@ class FundraisingViewModel(
                 onComplete(true)
                 return@launch
             }
+            val activeRepo = repo!!
 
-            val result = repo.saveCampaign(campaign)
+            val result = activeRepo.saveCampaign(campaign)
             result.fold(
                 onSuccess = {
                     _uiState.update {
@@ -238,7 +246,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val updatedList = _uiState.value.campaigns.map {
                     if (it.id == campaign.id) it.copy(status = next.name, updatedAt = Timestamp.now()) else it
                 }
@@ -252,7 +264,7 @@ class FundraisingViewModel(
                 }
                 return@launch
             }
-            repo.updateCampaignStatus(campaign.id, next).fold(
+            repo!!.updateCampaignStatus(campaign.id, next).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -272,7 +284,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val updatedList = _uiState.value.campaigns.filterNot { it.id == campaignId }
                 localStore.saveCampaigns(updatedList)
                 _uiState.update {
@@ -286,7 +302,7 @@ class FundraisingViewModel(
                 onDeleted()
                 return@launch
             }
-            repo.deleteCampaign(campaignId).fold(
+            repo!!.deleteCampaign(campaignId).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -314,7 +330,11 @@ class FundraisingViewModel(
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val actorKey = uid.ifBlank { "local" }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val existingList = _uiState.value.contributionsByCampaign[campaign.id]
                     ?: localStore.loadContributions(campaign.id)
                 val docId = "fd_${UUID.randomUUID().toString().take(12)}"
@@ -360,7 +380,7 @@ class FundraisingViewModel(
                 return@launch
             }
 
-            repo.submitContribution(
+            repo!!.submitContribution(
                 campaignId = campaign.id,
                 campaignTitle = campaign.title,
                 contribution = contribution,
@@ -396,7 +416,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val existing = _uiState.value.contributionsByCampaign[campaignId]
                     ?: localStore.loadContributions(campaignId)
                 val updated = existing.map {
@@ -412,7 +436,7 @@ class FundraisingViewModel(
                 }
                 return@launch
             }
-            repo.verifyContribution(campaignId, contributionId, status).fold(
+            repo!!.verifyContribution(campaignId, contributionId, status).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -432,7 +456,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val existing = _uiState.value.contributionsByCampaign[campaignId]
                     ?: localStore.loadContributions(campaignId)
                 val updated = existing.filterNot { it.id == contributionId }
@@ -452,7 +480,7 @@ class FundraisingViewModel(
                 }
                 return@launch
             }
-            repo.deleteContribution(campaignId, contributionId).fold(
+            repo!!.deleteContribution(campaignId, contributionId).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -472,7 +500,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val existing = _uiState.value.expensesByCampaign[campaignId]
                     ?: localStore.loadExpenses(campaignId)
                 val docId = expense.id.ifBlank { "fe_${UUID.randomUUID().toString().take(12)}" }
@@ -502,7 +534,7 @@ class FundraisingViewModel(
                 onSaved()
                 return@launch
             }
-            repo.saveExpense(campaignId, expense).fold(
+            repo!!.saveExpense(campaignId, expense).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -523,7 +555,11 @@ class FundraisingViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             val repo = repository
-            if (isLocalMode || repo == null || uid.isBlank()) {
+            if (!isLocalMode && (repo == null || uid.isBlank())) {
+                _uiState.update { it.copy(isBusy = false, errorMessage = signInRequiredMessage(isGu)) }
+                return@launch
+            }
+            if (isLocalMode) {
                 val existing = _uiState.value.expensesByCampaign[campaignId]
                     ?: localStore.loadExpenses(campaignId)
                 val updated = existing.filterNot { it.id == expenseId }
@@ -543,7 +579,7 @@ class FundraisingViewModel(
                 }
                 return@launch
             }
-            repo.deleteExpense(campaignId, expenseId).fold(
+            repo!!.deleteExpense(campaignId, expenseId).fold(
                 onSuccess = {
                     _uiState.update {
                         it.copy(
@@ -576,14 +612,27 @@ class FundraisingViewModel(
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    private fun signInRequiredMessage(isGu: Boolean): String = if (isGu) {
+        "લોગિન જરૂરી છે — કૃપા કરીને પહેલા Google ખાતાથી લોગિન કરો અને પછી ફરી પ્રયાસ કરો."
+    } else {
+        "Sign-in required — please log in with your Google account first."
+    }
+
     private fun formatFriendlyError(err: Throwable, isGu: Boolean): String {
+        val rawMsg = err.message.orEmpty()
+        if (rawMsg.contains("not signed in", ignoreCase = true) ||
+            rawMsg.contains("not authenticated", ignoreCase = true) ||
+            rawMsg.contains("UNAUTHENTICATED", ignoreCase = true)
+        ) {
+            return signInRequiredMessage(isGu)
+        }
         if (isPermissionDeniedError(err)) {
             return if (isGu) {
-                "પરવાનગી નથી — કૃપા કરીને ખાતરી કરો કે આપ Admin છો અથવા માન્ય ખાતાથી લોગિન છો."
+                "પરવાનગી નથી — કૃપા કરીને ખાતરી કરો કે આપ માન્ય Admin ખાતાથી લોગિન છો."
             } else {
-                "Permission denied — ensure you are signed in with proper access."
+                "Permission denied — please ensure you are signed in with an authorized Admin account."
             }
         }
-        return err.message ?: if (isGu) "પ્રક્રિયામાં ભૂલ આવી." else "Operation failed."
+        return rawMsg.ifBlank { if (isGu) "પ્રક્રિયામાં ભૂલ આવી." else "Operation failed." }
     }
 }

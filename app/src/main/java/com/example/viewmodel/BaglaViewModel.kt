@@ -623,9 +623,9 @@ class BaglaViewModel(
                 // - New member allocates directly via atomic Firestore transaction (monotonic counter + collision-checked registry + idempotency),
                 //   falling back cleanly to the synchronized local engine if the device is offline.
                 val permanentMemberCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
-                    existingRecord.memberCode.trim()
+                    BaglaIdSystem.normalizeMemberId(existingRecord.memberCode)
                 } else if (BaglaIdSystem.isValidMemberId(baseCandidate.memberCode)) {
-                    baseCandidate.memberCode.trim()
+                    BaglaIdSystem.normalizeMemberId(baseCandidate.memberCode)
                 } else {
                     val requestId = submissionKey
                     val linkedFather = baseCandidate.fatherId

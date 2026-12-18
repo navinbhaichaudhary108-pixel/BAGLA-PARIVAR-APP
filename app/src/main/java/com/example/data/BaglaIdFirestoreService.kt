@@ -189,9 +189,9 @@ class BaglaIdFirestoreService(
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val uid = requireUid()
-            // Preserve existing valid Member ID (BPM-..., legacy BF-..., legacy B-...) untouched
+            // Preserve existing valid Member ID (upgrading BPM-26-... -> BPM-2026-..., legacy BF-..., legacy B-... untouched)
             if (BaglaIdSystem.isValidMemberId(existingMemberCode)) {
-                return@runCatching existingMemberCode.trim()
+                return@runCatching BaglaIdSystem.normalizeMemberId(existingMemberCode)
             }
 
             val resolution = BaglaIdSystem.resolveMemberAndFatherInitials(
@@ -215,7 +215,7 @@ class BaglaIdFirestoreService(
             val displayName = gujaratiName.trim().ifBlank { fullName.trim() }.ifBlank { effectiveInitials }.take(120)
 
             val existingMemberCodes = existingMembers
-                .map { it.memberCode.trim().uppercase(Locale.US) }
+                .map { BaglaIdSystem.normalizeMemberId(it.memberCode).uppercase(Locale.US) }
                 .filter { it.isNotEmpty() }
                 .toSet()
 
@@ -234,7 +234,7 @@ class BaglaIdFirestoreService(
                 // 1. All reads MUST happen before any writes in Firestore transactions
                 if (safeMemberDocId.isNotBlank()) {
                     val targetSnap = tx.get(rootRef.collection("members").document(safeMemberDocId))
-                    val stored = targetSnap.getString("memberCode").orEmpty().trim()
+                    val stored = BaglaIdSystem.normalizeMemberId(targetSnap.getString("memberCode"))
                     if (BaglaIdSystem.isValidMemberId(stored)) {
                         return@runTransaction stored
                     }
@@ -253,7 +253,7 @@ class BaglaIdFirestoreService(
 
                 if (idempotencyRef != null) {
                     val idemSnap = tx.get(idempotencyRef)
-                    val prevAllocated = idemSnap.getString("allocatedId").orEmpty().trim()
+                    val prevAllocated = BaglaIdSystem.normalizeMemberId(idemSnap.getString("allocatedId"))
                     if (idemSnap.exists() &&
                         BaglaIdSystem.isValidMemberId(prevAllocated) &&
                         prevAllocated.uppercase(Locale.US) !in existingMemberCodes
@@ -558,7 +558,7 @@ class BaglaIdFirestoreService(
                     val yr = (doc.getLong("year") ?: id.removePrefix("members_").toLongOrNull() ?: 0L).toInt()
                     val lastSerial = (doc.getLong("lastSerial") ?: 0L).toInt()
                     val resetEp = (doc.getLong("resetEpoch") ?: 0L).toInt().coerceAtLeast(0)
-                    val lastGen = doc.getString("lastGeneratedId").orEmpty().trim()
+                    val lastGen = BaglaIdSystem.normalizeMemberId(doc.getString("lastGeneratedId"))
                     if (yr >= 2000) {
                         yearWiseList.add(
                             YearWiseIdRecord(
@@ -585,12 +585,17 @@ class BaglaIdFirestoreService(
             }
 
             val historyEntries = historySnap.documents.mapNotNull { doc ->
-                val allocatedId = doc.getString("allocatedId").orEmpty().trim()
-                if (allocatedId.isEmpty()) return@mapNotNull null
+                val rawAllocatedId = doc.getString("allocatedId").orEmpty().trim()
+                if (rawAllocatedId.isEmpty()) return@mapNotNull null
                 val type = if (doc.getString("type").equals("FAMILY", ignoreCase = true)) {
                     IdRecordType.FAMILY
                 } else {
                     IdRecordType.MEMBER
+                }
+                val allocatedId = if (type == IdRecordType.MEMBER) {
+                    BaglaIdSystem.normalizeMemberId(rawAllocatedId)
+                } else {
+                    rawAllocatedId
                 }
                 val yr = (doc.getLong("year") ?: 0L).toInt().takeIf { it >= 2000 }
                 val millis = doc.getTimestamp("createdAt")?.toDate()?.time ?: 0L

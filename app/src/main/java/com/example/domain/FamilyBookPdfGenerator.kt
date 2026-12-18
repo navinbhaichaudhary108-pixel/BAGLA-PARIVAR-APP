@@ -188,7 +188,7 @@ object FamilyBookPdfGenerator {
                 )
                 y += 14f
 
-                genMembers.sortedBy { it.displayName(language) }.forEachIndexed { idx, m ->
+                FamilyTreeGraphBuilder.sortMembersBySeniority(genMembers, normalized).forEachIndexed { idx, m ->
                     ensureSpace(44f, dirHeader)
                     val curCanvas = canvas!!
                     globalIndex += 1

@@ -3035,9 +3035,12 @@ class AiAgentService(
             val lower = cleaned.lowercase(Locale.ROOT)
             val latLower = GujaratiTransliterator.transliterateToEnglish(cleaned).lowercase(Locale.ROOT)
 
+            val normalizedCleaned = com.example.domain.BaglaIdSystem.normalizeMemberId(cleaned)
             // 1. Exact ID or exact full/Gujarati name match
             members.firstOrNull { m ->
                 m.memberCode.equals(cleaned, ignoreCase = true) ||
+                    m.memberCode.equals(normalizedCleaned, ignoreCase = true) ||
+                    com.example.domain.BaglaIdSystem.normalizeMemberId(m.memberCode).equals(normalizedCleaned, ignoreCase = true) ||
                     m.fullName.equals(cleaned, ignoreCase = true) ||
                     m.gujaratiName.equals(cleaned, ignoreCase = true)
             }?.let { return it }

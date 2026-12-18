@@ -1,5 +1,8 @@
 package com.example.domain
 
+import com.example.data.FamilyMember
+import com.example.data.SiblingEntry
+
 /**
  * Structured representation of extended family relationship links (manual Spouse name and
  * Elder/Younger Brother & Sister — each supporting either a linked member ID or manual name).
@@ -128,5 +131,51 @@ object MemberRelationshipNotes {
         }
         val block = "$START_TAG${entries.joinToString("|")}$END_TAG"
         return if (cleanPlain.isBlank()) block else "$cleanPlain\n$block"
+    }
+
+    /**
+     * Resolves a member's siblings from the dynamic `siblings` list first,
+     * falling back cleanly to legacy `[REL]` single-slot sibling tags if needed.
+     */
+    fun resolveSiblings(member: FamilyMember): List<SiblingEntry> {
+        if (member.siblings.isNotEmpty()) {
+            return member.siblings
+                .filter { it.hasContent() }
+                .mapIndexed { idx, item ->
+                    val cleanId = item.memberId.trim()
+                    val cleanName = item.name.trim()
+                    val normMode = SiblingEntry.normalizeMode(item.mode, cleanId, cleanName)
+                    item.copy(
+                        relation = SiblingEntry.normalizeRelation(item.relation),
+                        mode = normMode,
+                        memberId = if (normMode == SiblingEntry.MODE_TREE) cleanId else "",
+                        name = cleanName,
+                        orderIndex = if (item.orderIndex >= 0) item.orderIndex else idx
+                    )
+                }
+                .sortedBy { it.orderIndex }
+        }
+        val (_, meta) = parse(member.contributions)
+        return buildList {
+            var idx = 0
+            fun addLegacy(rel: String, id: String, name: String) {
+                if (id.isNotBlank() || name.isNotBlank()) {
+                    val mode = if (id.isNotBlank()) SiblingEntry.MODE_TREE else SiblingEntry.MODE_MANUAL
+                    add(
+                        SiblingEntry(
+                            relation = rel,
+                            mode = mode,
+                            memberId = id.trim(),
+                            name = name.trim(),
+                            orderIndex = idx++
+                        )
+                    )
+                }
+            }
+            addLegacy(SiblingEntry.RELATION_ELDER_BROTHER, meta.elderBrotherId, meta.elderBrotherName)
+            addLegacy(SiblingEntry.RELATION_ELDER_SISTER, meta.elderSisterId, meta.elderSisterName)
+            addLegacy(SiblingEntry.RELATION_YOUNGER_BROTHER, meta.youngerBrotherId, meta.youngerBrotherName)
+            addLegacy(SiblingEntry.RELATION_YOUNGER_SISTER, meta.youngerSisterId, meta.youngerSisterName)
+        }
     }
 }

@@ -109,6 +109,7 @@ internal fun HomePrimaryActionsRow(
                 NavinAiBanyanEmblem(
                     size = 40.dp,
                     showGoldenLeafAccents = false,
+                    borderColor = Color.White.copy(alpha = 0.25f),
                     isDark = false,
                     contentDescriptionText = "Navin AI"
                 )

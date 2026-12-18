@@ -722,23 +722,30 @@ class BaglaDomainUnitTest {
             birthDate = "15/08/1995"
         )
 
-        // Exact final BPM-YY-ABC-0001 format checks (Member + Father + Surname initials)
+        // Exact final BPM-YYYY-ABC-0001 format checks (Member + Father + Surname initials)
         val navinPatel = navin.copy(fullName = "Navin Kana Patel", gujaratiName = "નવીન કાના પટેલ")
         val gitaPatel = gita.copy(gujaratiName = "ગીતાબેન લાલજી પટેલ", fatherName = "લાલજીભાઈ પટેલ")
         assertEquals(
-            "BPM-26-NKP-0001",
+            "BPM-2026-NKP-0001",
             com.example.domain.MemberIdGenerator.generateMemberCode(navinPatel, listOf(father, navinPatel), 1, registrationYear = 2026)
         )
         assertEquals(
-            "BPM-26-GLP-0002",
+            "BPM-2026-GLP-0002",
             com.example.domain.MemberIdGenerator.generateMemberCode(gitaPatel, listOf(gitaPatel), 2, registrationYear = 2026)
         )
         assertEquals(
-            "BPM-26-NXX-0003",
+            "BPM-2026-NXX-0003",
             com.example.domain.MemberIdGenerator.generateMemberCode(solo, listOf(solo), 3, registrationYear = 2026)
         )
 
-        // Auto-migration assigns unique sequential BPM-YY-ABC-0001 IDs and preserves legacy B-DDMM-XX-NNN untouched
+        // Legacy 2-digit BPM-26-GLP-0006 dynamically normalizes to full 4-digit BPM-2026-GLP-0006
+        assertEquals("BPM-2026-GLP-0006", com.example.domain.BaglaIdSystem.normalizeMemberId("BPM-26-GLP-0006"))
+        assertEquals(
+            "BPM-2026-GLP-0006",
+            com.example.domain.MemberIdGenerator.resolveDisplayCode(gitaPatel.copy(memberCode = "BPM-26-GLP-0006"))
+        )
+
+        // Auto-migration assigns unique sequential BPM-YYYY-ABC-0001 IDs and preserves legacy B-DDMM-XX-NNN untouched
         val legacyWithId = navinPatel.copy(memberCode = "B-1508-NK-001", familyCode = "BF-0001")
         val (migratedAll, newlyMigrated) = com.example.domain.MemberIdGenerator.migrateMissingMemberCodes(
             members = listOf(legacyWithId, gitaPatel, solo),
@@ -747,8 +754,8 @@ class BaglaDomainUnitTest {
         assertEquals(2, newlyMigrated.size)
         val byId = migratedAll.associateBy { it.id }
         assertEquals("B-1508-NK-001", byId.getValue("m_navin").memberCode)
-        assertEquals("BPM-26-GLP-0001", byId.getValue("m_gita").memberCode)
-        assertEquals("BPM-26-NXX-0002", byId.getValue("m_solo").memberCode)
+        assertEquals("BPM-2026-GLP-0001", byId.getValue("m_gita").memberCode)
+        assertEquals("BPM-2026-NXX-0002", byId.getValue("m_solo").memberCode)
 
         // Permanence on edits: editing DOB/name does NOT regenerate an existing permanent ID
         val editedNavin = legacyWithId.copy(phone = "9876500000", birthDate = "1995-09-20", memberCode = "")
@@ -766,15 +773,15 @@ class BaglaDomainUnitTest {
             existingMembers = migratedAll,
             registrationYear = 2026
         )
-        assertEquals("BPM-26-ANP-0003", assignedNew.memberCode)
+        assertEquals("BPM-2026-ANP-0003", assignedNew.memberCode)
 
         // [MID] tag codec round-trip keeps plain contributions and [REL] metadata completely clean
         val relEncoded = com.example.domain.MemberRelationshipNotes.encode(
             "Family volunteer",
             com.example.domain.ExtendedRelationshipsMeta(elderBrotherName = "Rameshbhai")
         )
-        val withMid = com.example.domain.MemberRelationshipNotes.embedMemberCode(relEncoded, "BPM-26-NKP-0001")
-        assertEquals("BPM-26-NKP-0001", com.example.domain.MemberRelationshipNotes.extractMemberCode(withMid))
+        val withMid = com.example.domain.MemberRelationshipNotes.embedMemberCode(relEncoded, "BPM-2026-NKP-0001")
+        assertEquals("BPM-2026-NKP-0001", com.example.domain.MemberRelationshipNotes.extractMemberCode(withMid))
         val (plainAfter, metaAfter) = com.example.domain.MemberRelationshipNotes.parse(withMid)
         assertEquals("Family volunteer", plainAfter)
         assertEquals("Rameshbhai", metaAfter.elderBrotherName)
@@ -848,19 +855,19 @@ class BaglaDomainUnitTest {
         val m1Id = engine.allocateMemberId(navinGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m1")
         val m2Id = engine.allocateMemberId(rameshGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m2")
         val m3Id = engine.allocateMemberId(kiranGu.copy(familyCode = fam2), emptyList(), registrationYear = 2026, requestId = "req_m3")
-        assertEquals("BPM-26-NKP-0001", m1Id)
-        assertEquals("BPM-26-RMC-0002", m2Id)
-        assertEquals("BPM-26-KNP-0003", m3Id)
+        assertEquals("BPM-2026-NKP-0001", m1Id)
+        assertEquals("BPM-2026-RMC-0002", m2Id)
+        assertEquals("BPM-2026-KNP-0003", m3Id)
 
         // TEST CASE 6: Same 3-letter code (NKP) in same year gets distinct next global serial (0004)
         val m5Id = engine.allocateMemberId(sameCodeGu.copy(familyCode = fam1), emptyList(), registrationYear = 2026, requestId = "req_m5")
-        assertEquals("BPM-26-NKP-0004", m5Id)
+        assertEquals("BPM-2026-NKP-0004", m5Id)
 
-        // TEST CASE 3 & 5: New Year 2027 -> Family ID NEVER resets (BF-0003), Member ID resets to 0001 (BPM-27-HBC-0001)
+        // TEST CASE 3 & 5: New Year 2027 -> Family ID NEVER resets (BF-0003), Member ID resets to 0001 (BPM-2027-HBC-0001)
         val fam3NextYear = engine.allocateFamilyId(familyDocId = "doc_fam_3", familyName = "નવો પરિવાર ૨૦૨૭", requestId = "req_fam_3")
         assertEquals("BF-0003", fam3NextYear)
         val m4NextYearId = engine.allocateMemberId(hiteshGu.copy(familyCode = fam3NextYear), emptyList(), registrationYear = 2027, requestId = "req_m4")
-        assertEquals("BPM-27-HBC-0001", m4NextYearId)
+        assertEquals("BPM-2027-HBC-0001", m4NextYearId)
 
         // TEST CASE 7: Member rename / father rename / surname / village edit -> Member ID NEVER changes
         val storedM1 = navinGu.copy(memberCode = m1Id, familyCode = fam1)
@@ -874,21 +881,21 @@ class BaglaDomainUnitTest {
                 memberCode = ""
             )
         )
-        assertEquals("BPM-26-NKP-0001", renamedM1.memberCode)
+        assertEquals("BPM-2026-NKP-0001", renamedM1.memberCode)
 
         // TEST CASE 8: Member death -> Member ID NEVER changes
         val deceasedM1 = engine.preserveMemberIdOnUpdate(
             existingMember = storedM1,
             updatedMember = storedM1.copy(deathDate = "2026-11-15")
         )
-        assertEquals("BPM-26-NKP-0001", deceasedM1.memberCode)
+        assertEquals("BPM-2026-NKP-0001", deceasedM1.memberCode)
 
         // TEST CASE 9: Member transferred to another family (BF-0001 -> BF-0002) -> Member ID NEVER changes
         val transferredM1 = engine.preserveMemberIdOnUpdate(
             existingMember = storedM1,
             updatedMember = storedM1.copy(familyCode = fam2)
         )
-        assertEquals("BPM-26-NKP-0001", transferredM1.memberCode)
+        assertEquals("BPM-2026-NKP-0001", transferredM1.memberCode)
         assertEquals("BF-0002", transferredM1.familyCode)
 
         // TEST CASE 10: Deleted Family ID & Deleted Member ID are NEVER reused
@@ -896,18 +903,18 @@ class BaglaDomainUnitTest {
         val fam4AfterDelete = engine.allocateFamilyId(familyDocId = "doc_fam_4", familyName = "ચોથો પરિવાર", requestId = "req_fam_4")
         assertEquals("BF-0004", fam4AfterDelete)
 
-        engine.markMemberDeleted(m4NextYearId) // BPM-27-HBC-0001 deleted
+        engine.markMemberDeleted(m4NextYearId) // BPM-2027-HBC-0001 deleted
         val mNextAfterDelete = engine.allocateMemberId(
             member = FamilyMember(id = "m_2027_2", gujaratiName = "હિતેશ ભીખા ચૌધરી", fatherName = "ભીખાભાઈ ચૌધરી"),
             allMembers = emptyList(),
             registrationYear = 2027,
             requestId = "req_m_2027_2"
         )
-        assertEquals("BPM-27-HBC-0002", mNextAfterDelete)
+        assertEquals("BPM-2027-HBC-0002", mNextAfterDelete)
 
         // TEST CASE 11: Concurrent multi-threaded registrations produce ZERO duplicates + idempotent retry returns identical ID
         val retrySame = engine.allocateMemberId(navinGu, emptyList(), registrationYear = 2026, requestId = "req_m1")
-        assertEquals("BPM-26-NKP-0001", retrySame)
+        assertEquals("BPM-2026-NKP-0001", retrySame)
 
         val concurrentCount = 20
         val executor = java.util.concurrent.Executors.newFixedThreadPool(8)
@@ -938,10 +945,10 @@ class BaglaDomainUnitTest {
         assertEquals("B-1508-NK-001", engine2.allocateMemberId(legacyBMember, listOf(legacyBMember, legacyBfMember), registrationYear = 2026))
         assertEquals("BF-2026-RM-0010", engine2.allocateMemberId(legacyBfMember, listOf(legacyBMember, legacyBfMember), registrationYear = 2026))
         assertEquals("BF-0005", engine2.allocateFamilyId("fam_existing", "Existing Family", existingFamilyCode = "BF-0005"))
-        // Next new family starts strictly after highest existing (BF-0006), next 2026 member starts strictly after 0010 (BPM-26-NKP-0011)
+        // Next new family starts strictly after highest existing (BF-0006), next 2026 member starts strictly after 0010 (BPM-2026-NKP-0011)
         assertEquals("BF-0006", engine2.allocateFamilyId("fam_new", "New Family"))
         assertEquals(
-            "BPM-26-NKP-0011",
+            "BPM-2026-NKP-0011",
             engine2.allocateMemberId(
                 FamilyMember(id = "new_after_seed", fullName = "Navin Patel", fatherName = "Kana Patel"),
                 listOf(legacyBMember, legacyBfMember),
@@ -968,7 +975,7 @@ class BaglaDomainUnitTest {
         assertEquals(3, report.totalMembersRegistered)
         assertEquals(2, report.currentYearMembersRegistered)
         assertEquals("BF-0002", report.lastGeneratedFamilyId)
-        assertEquals("BPM-27-HBC-0001", report.lastGeneratedMemberId)
+        assertEquals("BPM-2027-HBC-0001", report.lastGeneratedMemberId)
         assertTrue(report.history.isNotEmpty())
         assertEquals(2, report.yearWiseRecords.size)
         assertEquals(2027, report.yearWiseRecords[0].year)
@@ -1180,7 +1187,7 @@ class BaglaDomainUnitTest {
         )
         val idCard = idOut.card as? com.example.ai.AgentCardPayload.MemberIdCardWidget
         assertNotNull(idCard)
-        assertEquals("BPM-26-NKC-0002", idCard!!.memberCode)
+        assertEquals("BPM-2026-NKC-0002", idCard!!.memberCode)
         assertEquals("BF-0001", idCard.familyCode)
 
         // 6. draft_whatsapp_message
@@ -1287,7 +1294,7 @@ class BaglaDomainUnitTest {
         assertNotNull(idRes)
         val idCard = idRes!!.cards.firstOrNull() as? com.example.ai.AgentCardPayload.MemberIdCardWidget
         assertNotNull(idCard)
-        assertEquals("BPM-26-NKC-0002", idCard!!.memberCode)
+        assertEquals("BPM-2026-NKC-0002", idCard!!.memberCode)
 
         // 4. Relationship query
         val relRes = service.tryRunLocalOfflineFallback(
@@ -1460,9 +1467,9 @@ class BaglaDomainUnitTest {
         val a1 = engine.allocateMemberId(m1, emptyList(), registrationYear = 2026, requestId = "r1")
         val a2 = engine.allocateMemberId(m2, listOf(m1.copy(memberCode = a1)), registrationYear = 2026, requestId = "r2")
         val a3 = engine.allocateMemberId(m3, listOf(m1.copy(memberCode = a1), m2.copy(memberCode = a2)), registrationYear = 2026, requestId = "r3")
-        assertEquals("BPM-26-NKP-0001", a1)
-        assertEquals("BPM-26-RKC-0002", a2)
-        assertEquals("BPM-26-MBS-0003", a3)
+        assertEquals("BPM-2026-NKP-0001", a1)
+        assertEquals("BPM-2026-RKC-0002", a2)
+        assertEquals("BPM-2026-MBS-0003", a3)
         assertEquals(3, engine.getYearlyMemberCounter(2026))
 
         // 2. Admin resets Member ID counter to 0 (epoch 0 -> 1)
@@ -1483,14 +1490,14 @@ class BaglaDomainUnitTest {
         // 4. Newly added member with different initials starts fresh at 0001 -> 0002 -> 0003
         val fresh1 = FamilyMember(id = "fresh_1", fullName = "Kiran Dev Chaudhary")
         val fresh1Id = engine.allocateMemberId(fresh1, existingAfterReset, registrationYear = 2026, requestId = "fresh_r1")
-        assertEquals("BPM-26-KDC-0001", fresh1Id)
+        assertEquals("BPM-2026-KDC-0001", fresh1Id)
         assertEquals(1, engine.getYearlyMemberCounter(2026))
 
         // 5. If exact active Member ID collides (RKC-0002 already exists on active m2), skip collision automatically -> 0003!
         val collidingMember = FamilyMember(id = "fresh_2", fullName = "Rajesh Kumar Chaudhary")
         val allWithFresh1 = existingAfterReset + fresh1.copy(memberCode = fresh1Id)
         val fresh2Id = engine.allocateMemberId(collidingMember, allWithFresh1, registrationYear = 2026, requestId = "fresh_r2")
-        assertEquals("BPM-26-RKC-0003", fresh2Id)
+        assertEquals("BPM-2026-RKC-0003", fresh2Id)
         assertEquals(3, engine.getYearlyMemberCounter(2026))
 
         // 6. Remote Firestore counter sync aligns another device/session to the same epoch and counter
@@ -2818,4 +2825,120 @@ class BaglaDomainUnitTest {
         assertTrue(guPrompt.contains("always reply in clear Gujarati"))
         assertTrue(enPrompt.contains("always reply in clear English"))
     }
+
+    @Test
+    fun familyTreeSenioritySorting_birthDatesMarriedDaughtersAndRelativeSiblingOrderLeftToRight() {
+        // 1. Birth date sorting across mixed formats & married sister whose husband sits on `primary`
+        val father = FamilyMember(id = "p_f", fullName = "Kanabhai", gujaratiName = "કાનાભાઈ", generation = 1, gender = "MALE", spouseId = "p_m")
+        val mother = FamilyMember(id = "p_m", fullName = "Gangaben", gujaratiName = "ગંગાબેન", generation = 1, gender = "FEMALE", spouseId = "p_f")
+
+        // Married eldest daughter born 1978, married to younger-looking husband born 1988
+        // Seniority MUST sort by daughter's DOB (1978), NOT husband's DOB (1988)!
+        val elderSister = FamilyMember(
+            id = "c_es", fullName = "Jaya", gujaratiName = "જયાબેન",
+            generation = 2, gender = "FEMALE", fatherId = "p_f", motherId = "p_m",
+            spouseId = "h_es", birthDate = "15/06/1978"
+        )
+        val elderSisterHusband = FamilyMember(
+            id = "h_es", fullName = "Ramesh", gujaratiName = "રમેશભાઈ",
+            generation = 2, gender = "MALE", spouseId = "c_es", birthDate = "1988-01-01"
+        )
+        val elderBrother = FamilyMember(
+            id = "c_eb", fullName = "Mohan", gujaratiName = "મોહનભાઈ",
+            generation = 2, gender = "MALE", fatherId = "p_f", motherId = "p_m", birthDate = "1981-03-10"
+        )
+        val middleSelf = FamilyMember(
+            id = "c_self", fullName = "Navin", gujaratiName = "નવીનભાઈ",
+            generation = 2, gender = "MALE", fatherId = "p_f", motherId = "p_m", birthDate = "૧૯૮૫"
+        )
+        val youngerBrother = FamilyMember(
+            id = "c_yb", fullName = "Raju", gujaratiName = "રાજુભાઈ",
+            generation = 2, gender = "MALE", fatherId = "p_f", motherId = "p_m", birthDate = "1990-12-01"
+        )
+
+        // Feed in intentionally scrambled order
+        val scrambled = listOf(youngerBrother, mother, middleSelf, elderSisterHusband, father, elderBrother, elderSister)
+        val graph = com.example.domain.FamilyTreeGraphBuilder.build(scrambled)
+
+        val root = graph.roots.single()
+        val orderedChildIds = root.children.map { unit ->
+            if (unit.spouse?.id == "c_es") "c_es" else unit.primary.id
+        }
+        assertEquals(listOf("c_es", "c_eb", "c_self", "c_yb"), orderedChildIds)
+
+        // Classic top-down layout xDp strictly increases Left -> Right by seniority
+        val layout = com.example.domain.VamshvrukshTreeLayoutEngine.computeTopDownLayout(graph.roots)
+        val xByMemberId = layout.memberCards.associate { it.member.id to it.xDp }
+        assertTrue(xByMemberId.getValue("c_es") < xByMemberId.getValue("c_eb"))
+        assertTrue(xByMemberId.getValue("c_eb") < xByMemberId.getValue("c_self"))
+        assertTrue(xByMemberId.getValue("c_self") < xByMemberId.getValue("c_yb"))
+
+        // Vertical generationGroups ("ઊભું") preserve exact same seniority order
+        val gen2Ids = graph.generationGroups.first { it.first == 2 }.second.map {
+            if (it.spouse?.id == "c_es") "c_es" else it.primary.id
+        }
+        assertEquals(listOf("c_es", "c_eb", "c_self", "c_yb"), gen2Ids)
+
+        // 2. Relative sibling declarations WITHOUT birth dates -> must still order Eldest -> Youngest
+        val noDobFather = FamilyMember(id = "pf2", fullName = "Devabhai", generation = 1, gender = "MALE")
+        val nbSelf = FamilyMember(
+            id = "s_mid", fullName = "Kiran", gujaratiName = "કિરણ",
+            generation = 2, gender = "MALE", fatherId = "pf2",
+            siblings = listOf(
+                com.example.data.SiblingEntry(relation = com.example.data.SiblingEntry.RELATION_ELDER_BROTHER, mode = "tree", memberId = "s_eb1", name = "A", orderIndex = 0),
+                com.example.data.SiblingEntry(relation = com.example.data.SiblingEntry.RELATION_ELDER_SISTER, mode = "tree", memberId = "s_es1", name = "B", orderIndex = 1),
+                com.example.data.SiblingEntry(relation = com.example.data.SiblingEntry.RELATION_YOUNGER_BROTHER, mode = "tree", memberId = "s_yb1", name = "C", orderIndex = 2),
+                com.example.data.SiblingEntry(relation = com.example.data.SiblingEntry.RELATION_YOUNGER_SISTER, mode = "tree", memberId = "s_ys1", name = "D", orderIndex = 3)
+            )
+        )
+        val nbEb1 = FamilyMember(id = "s_eb1", fullName = "Zaver", gujaratiName = "ઝવેર", generation = 2, gender = "MALE", fatherId = "pf2")
+        val nbEs1 = FamilyMember(id = "s_es1", fullName = "Alpa", gujaratiName = "અલ્પા", generation = 2, gender = "FEMALE", fatherId = "pf2")
+        val nbYb1 = FamilyMember(id = "s_yb1", fullName = "Bhavesh", gujaratiName = "ભાવેશ", generation = 2, gender = "MALE", fatherId = "pf2")
+        val nbYs1 = FamilyMember(id = "s_ys1", fullName = "Darshna", gujaratiName = "દર્શના", generation = 2, gender = "FEMALE", fatherId = "pf2")
+
+        val noDobScrambled = listOf(nbYs1, nbYb1, nbSelf, nbEs1, noDobFather, nbEb1)
+        val noDobGraph = com.example.domain.FamilyTreeGraphBuilder.build(noDobScrambled)
+        val noDobChildrenIds = noDobGraph.roots.single().children.map { it.primary.id }
+        assertEquals(listOf("s_eb1", "s_es1", "s_mid", "s_yb1", "s_ys1"), noDobChildrenIds)
+
+        // FamilyLineageEngine & sortMembersBySeniority match exact order
+        val lineageChildren = FamilyLineageEngine.getChildren(noDobFather, noDobScrambled).map { it.id }
+        assertEquals(listOf("s_eb1", "s_es1", "s_mid", "s_yb1", "s_ys1"), lineageChildren)
+    }
+
+    @Test
+    fun memberRelationshipNotes_resolvesDynamicSiblingsAndLegacyMigration() {
+        val legacyMember = FamilyMember(
+            id = "m_leg",
+            contributions = com.example.domain.MemberRelationshipNotes.encode(
+                "Notes",
+                com.example.domain.ExtendedRelationshipsMeta(
+                    elderBrotherId = "eb_1",
+                    youngerSisterName = "Komalben"
+                )
+            )
+        )
+        val migrated = com.example.domain.MemberRelationshipNotes.resolveSiblings(legacyMember)
+        assertEquals(2, migrated.size)
+        assertEquals(com.example.data.SiblingEntry.RELATION_ELDER_BROTHER, migrated[0].relation)
+        assertEquals("tree", migrated[0].mode)
+        assertEquals("eb_1", migrated[0].memberId)
+        assertEquals(com.example.data.SiblingEntry.RELATION_YOUNGER_SISTER, migrated[1].relation)
+        assertEquals("manual", migrated[1].mode)
+        assertEquals("Komalben", migrated[1].name)
+
+        // Explicit dynamic list takes precedence & supports multiple brothers/sisters
+        val multiSibMember = legacyMember.copy(
+            siblings = listOf(
+                com.example.data.SiblingEntry(relation = "elder_brother", mode = "manual", name = "First Elder", orderIndex = 0),
+                com.example.data.SiblingEntry(relation = "elder_brother", mode = "manual", name = "Second Elder", orderIndex = 1),
+                com.example.data.SiblingEntry(relation = "elder_brother", mode = "tree", memberId = "eb_3", name = "Third Elder", orderIndex = 2)
+            )
+        )
+        val resolvedMulti = com.example.domain.MemberRelationshipNotes.resolveSiblings(multiSibMember)
+        assertEquals(3, resolvedMulti.size)
+        assertEquals("Second Elder", resolvedMulti[1].name)
+        assertEquals("eb_3", resolvedMulti[2].memberId)
+    }
 }
+

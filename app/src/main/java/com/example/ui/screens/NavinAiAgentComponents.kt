@@ -261,7 +261,8 @@ internal fun NavinAiWorkspaceModeToggle(
                     NavinAiBanyanEmblem(
                         size = 20.dp,
                         showGoldenLeafAccents = false,
-                        isDark = false,
+                        borderColor = if (isAgent) Color.White.copy(alpha = 0.42f) else null,
+                        isDark = isDark,
                         contentDescriptionText = null
                     )
                     Spacer(Modifier.width(6.dp))

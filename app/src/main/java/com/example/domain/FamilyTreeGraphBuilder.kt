@@ -1,6 +1,7 @@
 package com.example.domain
 
 import com.example.data.FamilyMember
+import com.example.data.SiblingEntry
 
 /**
  * Represents a deduplicated family tree unit: either a married Couple Node
@@ -106,12 +107,12 @@ object FamilyTreeGraphBuilder {
             (m.fatherId.isNotBlank() && m.fatherId in byId) ||
                 (m.motherId.isNotBlank() && m.motherId in byId)
 
-        // Sort deterministically so male / lower-gen / lineage-anchored members form stable units.
+        // Sort deterministically so lower-gen / older / male lineage-anchored members form stable units.
         val orderedMembers = filteredMembers.sortedWith(
             compareBy<FamilyMember>(
                 { it.generation },
                 { if (it.gender.equals("MALE", ignoreCase = true)) 0 else 1 },
-                { it.birthDate.ifBlank { "9999" } },
+                { parseBirthDateKey(it.birthDate) ?: Int.MAX_VALUE },
                 { it.gujaratiName.ifBlank { it.fullName } },
                 { it.id }
             )
@@ -170,6 +171,7 @@ object FamilyTreeGraphBuilder {
 
         // 3. Attach each unit to its parent unit (using whichever partner has parents in this tree).
         val parentUnitOf = mutableMapOf<String, String>()
+        val unitById = rawUnits.associateBy { it.id }
         val childrenOf = mutableMapOf<String, MutableList<RawUnit>>()
 
         fun findParentUnitId(unit: RawUnit): String? {
@@ -216,12 +218,29 @@ object FamilyTreeGraphBuilder {
             }
         }
 
-        val unitComparator = compareBy<RawUnit>(
-            { it.generation },
-            { it.primary.birthDate.ifBlank { "9999" } },
-            { it.primary.gujaratiName.ifBlank { it.primary.fullName } },
-            { it.id }
-        )
+        // Resolve the actual lineage child inside a RawUnit for a given parent unit
+        // (essential for married daughters whose husband sits on `primary` and daughter on `spouse`).
+        fun childMemberForParent(unit: RawUnit, parentUnit: RawUnit?): FamilyMember {
+            val sp = unit.spouse ?: return unit.primary
+            if (parentUnit != null) {
+                val pIds = setOfNotNull(parentUnit.primary.id, parentUnit.spouse?.id)
+                val primaryIsChild = unit.primary.fatherId in pIds || unit.primary.motherId in pIds
+                val spouseIsChild = sp.fatherId in pIds || sp.motherId in pIds
+                if (spouseIsChild && !primaryIsChild) return sp
+                if (primaryIsChild && !spouseIsChild) return unit.primary
+            }
+            val primaryHasParents = hasParentInSet(unit.primary)
+            val spouseHasParents = hasParentInSet(sp)
+            return if (spouseHasParents && !primaryHasParents) sp else unit.primary
+        }
+
+        fun sortUnits(units: List<RawUnit>, parentUnit: RawUnit?): List<RawUnit> =
+            sortBySeniorityGeneric(
+                items = units,
+                subjectOf = { childMemberForParent(it, parentUnit) },
+                memberIdsOf = { setOfNotNull(it.primary.id, it.spouse?.id) },
+                tieIdOf = { it.id }
+            )
 
         val visited = mutableSetOf<String>()
         fun buildRecursive(raw: RawUnit, depth: Int = 0): TreeCoupleUnit {
@@ -235,9 +254,7 @@ object FamilyTreeGraphBuilder {
                     branchName = raw.branchName
                 )
             }
-            val kids = childrenOf[raw.id]
-                .orEmpty()
-                .sortedWith(unitComparator)
+            val kids = sortUnits(childrenOf[raw.id].orEmpty(), raw)
                 .map { buildRecursive(it, depth + 1) }
 
             return TreeCoupleUnit(
@@ -250,23 +267,45 @@ object FamilyTreeGraphBuilder {
             )
         }
 
-        val rootRawUnits = rawUnits
-            .filter { it.id !in parentUnitOf }
-            .sortedWith(unitComparator)
+        val rootRawUnits = sortUnits(rawUnits.filter { it.id !in parentUnitOf }, null)
 
         val builtRoots = rootRawUnits.map { buildRecursive(it) }.toMutableList()
 
         // Any disconnected units not reached (defensive fallback)
-        rawUnits.filter { it.id !in visited }.sortedWith(unitComparator).forEach { stray ->
+        sortUnits(rawUnits.filter { it.id !in visited }, null).forEach { stray ->
             builtRoots += buildRecursive(stray)
         }
 
-        // 5. Generation groups for Vertical Mode ("ઊભું")
+        // 5. Generation groups for Vertical Mode ("ઊભું"):
+        // Preserve Left-to-Right tree traversal seniority order within every generation so
+        // siblings under each parent appear elder-to-younger consistently across all views.
+        val treeOrderByUnitId = mutableMapOf<String, Int>()
+        fun recordBfsOrder(rootsToWalk: List<TreeCoupleUnit>) {
+            val queue = ArrayDeque<TreeCoupleUnit>()
+            rootsToWalk.forEach { queue.addLast(it) }
+            var idx = 0
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                if (!treeOrderByUnitId.containsKey(cur.id)) {
+                    treeOrderByUnitId[cur.id] = idx++
+                }
+                cur.children.forEach { queue.addLast(it) }
+            }
+        }
+        recordBfsOrder(builtRoots)
+
         val generationGroups = rawUnits
             .groupBy { it.generation }
             .toSortedMap()
             .map { (gen, units) ->
-                gen to units.sortedWith(unitComparator).map { raw ->
+                val ordered = sortUnits(units, null).sortedWith(
+                    compareBy(
+                        { treeOrderByUnitId[it.id] ?: Int.MAX_VALUE },
+                        { parseBirthDateKey(childMemberForParent(it, unitById[parentUnitOf[it.id]]).birthDate) ?: Int.MAX_VALUE },
+                        { it.primary.gujaratiName.ifBlank { it.primary.fullName } }
+                    )
+                )
+                gen to ordered.map { raw ->
                     TreeCoupleUnit(
                         id = raw.id,
                         primary = raw.primary,
@@ -285,6 +324,245 @@ object FamilyTreeGraphBuilder {
             roots = builtRoots,
             generationGroups = generationGroups
         )
+    }
+
+    /**
+     * Sorts a list of [FamilyMember]s strictly from Eldest to Youngest (Left to Right):
+     * 1. Parsed birth year / date (oldest first) when available
+     * 2. Relative sibling declarations (`elder_*` before self; `younger_*` after self) + `orderIndex`
+     * 3. Deterministic name/ID fallback
+     */
+    fun sortMembersBySeniority(
+        members: List<FamilyMember>,
+        referenceMembers: List<FamilyMember> = members
+    ): List<FamilyMember> {
+        if (members.size <= 1) return members
+        return sortBySeniorityGeneric(
+            items = members,
+            subjectOf = { it },
+            memberIdsOf = { setOf(it.id) },
+            tieIdOf = { it.id },
+            extraContextMembers = referenceMembers
+        )
+    }
+
+    /**
+     * Parses a birth date string (supporting `YYYY-MM-DD`, `DD/MM/YYYY`, `DD-MM-YYYY`, `MM/YYYY`,
+     * 4-digit year strings, and Gujarati/Devanagari digits) into an integer `YYYYMMDD` key for seniority comparison.
+     */
+    fun parseBirthDateKey(raw: String): Int? {
+        val trimmed = normalizeDigits(raw).trim()
+        if (trimmed.isBlank()) return null
+
+        val ymdMatch = Regex("""(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})""").find(trimmed)
+        if (ymdMatch != null) {
+            val y = ymdMatch.groupValues[1].toIntOrNull() ?: return null
+            val m = ymdMatch.groupValues[2].toIntOrNull()?.coerceIn(1, 12) ?: 6
+            val d = ymdMatch.groupValues[3].toIntOrNull()?.coerceIn(1, 31) ?: 15
+            if (y in 1750..2150) return y * 10000 + m * 100 + d
+        }
+
+        val dmyMatch = Regex("""(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})""").find(trimmed)
+        if (dmyMatch != null) {
+            val p1 = dmyMatch.groupValues[1].toIntOrNull() ?: return null
+            val p2 = dmyMatch.groupValues[2].toIntOrNull() ?: return null
+            val y = dmyMatch.groupValues[3].toIntOrNull() ?: return null
+            if (y in 1750..2150) {
+                val (d, m) = if (p2 <= 12) p1 to p2 else p2 to p1
+                return y * 10000 + m.coerceIn(1, 12) * 100 + d.coerceIn(1, 31)
+            }
+        }
+
+        val ymMatch = Regex("""(\d{4})[-/.](\d{1,2})""").find(trimmed)
+        if (ymMatch != null) {
+            val y = ymMatch.groupValues[1].toIntOrNull() ?: return null
+            val m = ymMatch.groupValues[2].toIntOrNull()?.coerceIn(1, 12) ?: 6
+            if (y in 1750..2150) return y * 10000 + m * 100 + 15
+        }
+
+        val myMatch = Regex("""(\d{1,2})[-/.](\d{4})""").find(trimmed)
+        if (myMatch != null) {
+            val m = myMatch.groupValues[1].toIntOrNull()?.coerceIn(1, 12) ?: 6
+            val y = myMatch.groupValues[2].toIntOrNull() ?: return null
+            if (y in 1750..2150) return y * 10000 + m * 100 + 15
+        }
+
+        val yearOnly = Regex("""\b(1[7-9]\d{2}|20\d{2}|21\d{2})\b""").find(trimmed)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (yearOnly != null) {
+            return yearOnly * 10000 + 615
+        }
+        return null
+    }
+
+    private fun normalizeDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '૦'..'૯' -> sb.append(('0'.code + (ch.code - '૦'.code)).toChar())
+                in '०'..'९' -> sb.append(('0'.code + (ch.code - '०'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun <T> sortBySeniorityGeneric(
+        items: List<T>,
+        subjectOf: (T) -> FamilyMember,
+        memberIdsOf: (T) -> Set<String>,
+        tieIdOf: (T) -> String,
+        extraContextMembers: List<FamilyMember> = emptyList()
+    ): List<T> {
+        if (items.size <= 1) return items
+        val n = items.size
+        val subjects = items.map(subjectOf)
+        val dobKeys = subjects.map { parseBirthDateKey(it.birthDate) }
+        val memberSets = items.map(memberIdsOf)
+
+        fun normName(s: String): String = s.trim().lowercase()
+
+        fun findMatchingItemIndex(entry: SiblingEntry, ownerIdx: Int): Int? {
+            val targetId = entry.memberId.trim()
+            if (targetId.isNotBlank()) {
+                for (j in 0 until n) {
+                    if (j != ownerIdx && targetId in memberSets[j]) return j
+                }
+            }
+            val targetName = normName(entry.name)
+            if (targetName.isNotBlank()) {
+                for (j in 0 until n) {
+                    if (j == ownerIdx) continue
+                    val cand = subjects[j]
+                    if (normName(cand.gujaratiName) == targetName || normName(cand.fullName) == targetName) {
+                        return j
+                    }
+                }
+            }
+            return null
+        }
+
+        val adj = Array(n) { linkedSetOf<Int>() }
+        val relativeTierHint = IntArray(n) { 0 } // -1 elder referenced, 0 neutral, +1 younger referenced
+        val orderHint = IntArray(n) { Int.MAX_VALUE }
+
+        fun reaches(start: Int, goal: Int): Boolean {
+            val seen = BooleanArray(n)
+            val q = ArrayDeque<Int>()
+            q.addLast(start)
+            seen[start] = true
+            while (q.isNotEmpty()) {
+                val cur = q.removeFirst()
+                if (cur == goal) return true
+                for (nxt in adj[cur]) {
+                    if (!seen[nxt]) {
+                        seen[nxt] = true
+                        q.addLast(nxt)
+                    }
+                }
+            }
+            return false
+        }
+
+        fun tryAddEdge(elderIdx: Int, youngerIdx: Int) {
+            if (elderIdx == youngerIdx) return
+            // Never override an explicit opposing DOB comparison
+            val dobE = dobKeys[elderIdx]
+            val dobY = dobKeys[youngerIdx]
+            if (dobE != null && dobY != null && dobE > dobY) return
+            if (!reaches(youngerIdx, elderIdx)) {
+                adj[elderIdx].add(youngerIdx)
+            }
+        }
+
+        // 1. Birth date edges (highest priority when both DOBs exist)
+        for (i in 0 until n) {
+            val dobI = dobKeys[i] ?: continue
+            for (j in 0 until n) {
+                if (i == j) continue
+                val dobJ = dobKeys[j] ?: continue
+                if (dobI < dobJ) {
+                    tryAddEdge(i, j)
+                }
+            }
+        }
+
+        // 2. Relative sibling declaration edges & tier/order hints
+        for (i in 0 until n) {
+            val sibs = MemberRelationshipNotes.resolveSiblings(subjects[i])
+            sibs.forEachIndexed { idx, entry ->
+                val targetIdx = findMatchingItemIndex(entry, i) ?: return@forEachIndexed
+                val effectiveOrder = if (entry.orderIndex >= 0) entry.orderIndex else idx
+                if (entry.isElderRelation()) {
+                    tryAddEdge(targetIdx, i)
+                    relativeTierHint[targetIdx] = minOf(relativeTierHint[targetIdx], -1)
+                    orderHint[targetIdx] = minOf(orderHint[targetIdx], effectiveOrder)
+                } else if (entry.isYoungerRelation()) {
+                    tryAddEdge(i, targetIdx)
+                    if (relativeTierHint[targetIdx] == 0) relativeTierHint[targetIdx] = 1
+                    orderHint[targetIdx] = minOf(orderHint[targetIdx], effectiveOrder)
+                }
+            }
+        }
+
+        // Also incorporate hints from any external reference members (e.g., for subset sorting)
+        if (extraContextMembers.isNotEmpty()) {
+            val extraSubjectIds = subjects.map { it.id }.toSet()
+            extraContextMembers.filter { it.id !in extraSubjectIds }.forEach { ext ->
+                MemberRelationshipNotes.resolveSiblings(ext).forEachIndexed { idx, entry ->
+                    val targetIdx = findMatchingItemIndex(entry, -1) ?: return@forEachIndexed
+                    val effectiveOrder = if (entry.orderIndex >= 0) entry.orderIndex else idx
+                    if (entry.isElderRelation()) {
+                        relativeTierHint[targetIdx] = minOf(relativeTierHint[targetIdx], -1)
+                        orderHint[targetIdx] = minOf(orderHint[targetIdx], effectiveOrder)
+                    } else if (entry.isYoungerRelation()) {
+                        if (relativeTierHint[targetIdx] == 0) relativeTierHint[targetIdx] = 1
+                        orderHint[targetIdx] = minOf(orderHint[targetIdx], effectiveOrder)
+                    }
+                }
+            }
+        }
+
+        // 3. Kahn's topological sort with deterministic seniority tie-breaker
+        val inDegree = IntArray(n)
+        for (u in 0 until n) {
+            for (v in adj[u]) inDegree[v]++
+        }
+
+        val ready = java.util.PriorityQueue<Int>(
+            compareBy<Int>(
+                { dobKeys[it] ?: Int.MAX_VALUE },
+                { relativeTierHint[it] },
+                { orderHint[it] },
+                { subjects[it].generation },
+                { subjects[it].gujaratiName.ifBlank { subjects[it].fullName }.lowercase() },
+                { tieIdOf(items[it]) }
+            )
+        )
+        for (i in 0 until n) {
+            if (inDegree[i] == 0) ready.add(i)
+        }
+
+        val sortedIndices = ArrayList<Int>(n)
+        while (ready.isNotEmpty()) {
+            val cur = ready.poll()!!
+            sortedIndices.add(cur)
+            for (nxt in adj[cur]) {
+                inDegree[nxt]--
+                if (inDegree[nxt] == 0) {
+                    ready.add(nxt)
+                }
+            }
+        }
+
+        // Defensive fallback if any remaining indices (should never happen because cycle checks prevent it)
+        if (sortedIndices.size < n) {
+            val emitted = sortedIndices.toSet()
+            for (i in 0 until n) {
+                if (i !in emitted) sortedIndices.add(i)
+            }
+        }
+        return sortedIndices.map { items[it] }
     }
 
     /**

@@ -65,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,11 +137,14 @@ fun FundraisingRootScreen(
     var previewPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deletingCampaign by remember { mutableStateOf<FundCampaign?>(null) }
 
-    LaunchedEffect(uiState.statusMessage, uiState.errorMessage) {
-        val msg = uiState.errorMessage ?: uiState.statusMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearFeedback()
+    val isModalOpen = showAddEditCampaignDialog || contributingCampaign != null || showAddEditExpenseDialog
+    LaunchedEffect(uiState.statusMessage, uiState.errorMessage, isModalOpen) {
+        if (!isModalOpen) {
+            val msg = uiState.errorMessage ?: uiState.statusMessage
+            if (!msg.isNullOrBlank()) {
+                snackbarHostState.showSnackbar(msg)
+                viewModel.clearFeedback()
+            }
         }
     }
 
@@ -230,9 +234,12 @@ fun FundraisingRootScreen(
         AddEditCampaignDialog(
             isGu = isGu,
             initial = editingCampaign,
+            isBusy = uiState.isBusy,
+            errorMessage = uiState.errorMessage,
             onDismiss = {
                 showAddEditCampaignDialog = false
                 editingCampaign = null
+                viewModel.clearFeedback()
             },
             onSave = { campaign ->
                 viewModel.saveCampaign(campaign, isGu) { ok ->
@@ -400,17 +407,17 @@ internal fun FundraisingDashboardScreen(
             )
         },
         floatingActionButton = {
-            if (isAdmin) {
+            val emptyAllStateVisible = filteredCampaigns.isEmpty() && activeFilter == FundDashboardFilter.ALL
+            if (isAdmin && !emptyAllStateVisible) {
                 ExtendedFloatingActionButton(
                     onClick = onCreateCampaignClick,
                     containerColor = RoyalSageGreen,
                     contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.testTag("add_campaign_fab")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, tint = FundGold)
-                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isGu) "+ નવું ફાળો અભિયાન" else "+ New Campaign",
+                        text = if (isGu) "+ નવું અભિયાન" else "+ New Campaign",
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
@@ -441,37 +448,39 @@ internal fun FundraisingDashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FundDashboardFilter.entries.forEach { filter ->
                         val selected = activeFilter == filter
-                        FilterChip(
+                        Surface(
                             selected = selected,
                             onClick = { onSelectFilter(filter) },
-                            label = {
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) RoyalSageGreen else if (isDark) MaterialTheme.colorScheme.surface else Color.White,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) RoyalSageGreen else FundGold.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .testTag("fund_filter_${filter.name.lowercase()}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                            ) {
                                 Text(
                                     text = if (isGu) filter.guLabel else filter.enLabel,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
+                                    color = if (selected) Color.White else if (isDark) Color.White else RoyalSageGreen,
                                     maxLines = 1,
                                     softWrap = false
                                 )
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("fund_filter_${filter.name.lowercase()}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = RoyalSageGreen,
-                                selectedLabelColor = Color.White,
-                                containerColor = if (isDark) MaterialTheme.colorScheme.surface else Color.White
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = FundGold.copy(alpha = 0.65f)
-                            )
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -488,9 +497,11 @@ internal fun FundraisingDashboardScreen(
                             .testTag("fundraising_empty_state")
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
                                 Icons.Filled.VolunteerActivism,
@@ -507,7 +518,7 @@ internal fun FundraisingDashboardScreen(
                             )
                             Text(
                                 text = if (isAdmin) {
-                                    if (isGu) "નીચે '+ નવું ફાળો અભિયાન' બટન દબાવીને પરિવારનું પ્રથમ સેવા અભિયાન શરૂ કરો."
+                                    if (isGu) "નીચે '+ નવું અભિયાન' બટન દબાવીને પરિવારનું પ્રથમ સેવા અભિયાન શરૂ કરો."
                                     else "Tap '+ New Campaign' below to launch the first community campaign."
                                 } else {
                                     if (isGu) "નવું અભિયાન શરૂ થતાં જ અહીં પારદર્શક વિગતો અને QR કોડ દેખાશે."
@@ -520,12 +531,21 @@ internal fun FundraisingDashboardScreen(
                             if (isAdmin && activeFilter == FundDashboardFilter.ALL) {
                                 Button(
                                     onClick = onCreateCampaignClick,
-                                    colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen),
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = RoyalSageGreen,
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("empty_add_campaign_btn")
                                 ) {
-                                    Icon(Icons.Filled.Add, contentDescription = null, tint = FundGold)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (isGu) "અભિયાન શરૂ કરો" else "Create Campaign", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isGu) "+ નવું અભિયાન" else "+ New Campaign",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
@@ -606,9 +626,13 @@ private fun FundraisingSummaryBanner(
                 }
             }
 
-            HorizontalDivider(color = FundGold.copy(alpha = 0.35f))
+            HorizontalDivider(thickness = 1.dp, color = FundGold.copy(alpha = 0.45f))
 
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFFEBD9B1))) {
@@ -632,6 +656,7 @@ private fun FundraisingSummaryBanner(
                         }
                     },
                     fontSize = 13.5.sp,
+                    textAlign = TextAlign.End,
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )

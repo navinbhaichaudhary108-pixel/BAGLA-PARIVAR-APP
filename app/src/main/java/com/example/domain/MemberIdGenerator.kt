@@ -221,8 +221,8 @@ object MemberIdGenerator {
             ?.let { id -> existingMembers.firstOrNull { it.id == id } }
 
         val preservedCode = when {
-            isValidMemberCode(existingStored?.memberCode) -> existingStored!!.memberCode.trim()
-            isValidMemberCode(member.memberCode) -> member.memberCode.trim()
+            isValidMemberCode(existingStored?.memberCode) -> BaglaIdSystem.normalizeMemberId(existingStored!!.memberCode)
+            isValidMemberCode(member.memberCode) -> BaglaIdSystem.normalizeMemberId(member.memberCode)
             else -> ""
         }
         if (preservedCode.isNotEmpty()) {
@@ -258,19 +258,24 @@ object MemberIdGenerator {
 
         val usedSerialsByYear = mutableMapOf<Int, MutableSet<Int>>()
         val validCodeById = mutableMapOf<String, String>()
+        val upgradedTwoDigitById = mutableMapOf<String, String>()
         members.forEach { m ->
             if (isValidMemberCode(m.memberCode)) {
-                val trimmed = m.memberCode.trim()
-                val yr = BaglaIdSystem.extractMemberYear(trimmed)
-                val serial = BaglaIdSystem.extractMemberSerial(trimmed)
+                val rawTrimmed = m.memberCode.trim()
+                val normalized = BaglaIdSystem.normalizeMemberId(rawTrimmed)
+                val yr = BaglaIdSystem.extractMemberYear(normalized)
+                val serial = BaglaIdSystem.extractMemberSerial(normalized)
                 if (yr != null && serial != null) {
                     val yearSet = usedSerialsByYear.getOrPut(yr) { mutableSetOf() }
                     if (yearSet.add(serial)) {
-                        validCodeById[m.id] = trimmed
+                        validCodeById[m.id] = normalized
+                        if (normalized != rawTrimmed) {
+                            upgradedTwoDigitById[m.id] = normalized
+                        }
                     }
                 } else {
                     // Legacy `B-DDMM-XX-NNN` ID: always preserve untouched!
-                    validCodeById[m.id] = trimmed
+                    validCodeById[m.id] = rawTrimmed
                 }
             }
         }
@@ -285,13 +290,13 @@ object MemberIdGenerator {
                 )
             )
 
-        if (needsMigration.isEmpty()) {
+        if (needsMigration.isEmpty() && upgradedTwoDigitById.isEmpty()) {
             return members to emptyList()
         }
 
         val yearSet = usedSerialsByYear.getOrPut(registrationYear) { mutableSetOf() }
         var nextSerial = maxOf(yearSet.maxOrNull() ?: 0, minSerialFloor) + 1
-        val assignedById = mutableMapOf<String, String>()
+        val assignedById = mutableMapOf<String, String>().apply { putAll(upgradedTwoDigitById) }
         for (m in needsMigration) {
             while (nextSerial in yearSet) {
                 nextSerial++
@@ -322,19 +327,20 @@ object MemberIdGenerator {
     }
 
     /**
-     * Resolves a displayable permanent Member ID for any member (preserves existing `BF-...` or `B-...`).
+     * Resolves a displayable permanent Member ID for any member (upgrades 2-digit BPM-YY to BPM-YYYY
+     * and preserves existing BPM-YYYY / legacy BF- / legacy B- codes).
      */
     fun resolveDisplayCode(
         member: FamilyMember,
         allMembers: List<FamilyMember> = emptyList()
     ): String {
         if (isValidMemberCode(member.memberCode)) {
-            return member.memberCode.trim()
+            return BaglaIdSystem.normalizeMemberId(member.memberCode)
         }
         if (allMembers.isNotEmpty()) {
             val (resolvedAll, _) = migrateMissingMemberCodes(allMembers)
             resolvedAll.firstOrNull { it.id == member.id }?.memberCode?.takeIf { isValidMemberCode(it) }?.let {
-                return it
+                return BaglaIdSystem.normalizeMemberId(it)
             }
         }
         return generateMemberCode(member, allMembers, serialNumber = 1)

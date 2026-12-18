@@ -114,6 +114,8 @@ private val SoftCreamTrack = Color(0xFFF3EFE4)
 internal fun AddEditCampaignDialog(
     isGu: Boolean,
     initial: FundCampaign? = null,
+    isBusy: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onSave: (FundCampaign) -> Unit
 ) {
@@ -283,6 +285,24 @@ internal fun AddEditCampaignDialog(
                         )
                     }
                 }
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("campaign_dialog_error")
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -308,7 +328,7 @@ internal fun AddEditCampaignDialog(
                         )
                     )
                 },
-                enabled = isValid,
+                enabled = isValid && !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen),
                 modifier = Modifier
                     .heightIn(min = 48.dp)

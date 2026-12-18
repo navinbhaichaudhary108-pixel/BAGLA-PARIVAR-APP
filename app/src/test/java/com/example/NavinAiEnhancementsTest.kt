@@ -1,5 +1,14 @@
 package com.example
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import com.example.ai.GeminiDirectClient
 import com.example.data.ContributionVerificationStatus
 import com.example.data.FundCampaign
@@ -8,11 +17,17 @@ import com.example.data.FundContribution
 import com.example.data.FundDashboardFilter
 import com.example.data.FundExpense
 import com.example.domain.FundraisingHelper
+import com.example.ui.components.NavinAiBanyanEmblem
+import com.example.ui.components.NavinAiNavBadgeIcon
+import com.example.ui.screens.NavinAiWorkspaceMode
+import com.example.ui.screens.NavinAiWorkspaceModeToggle
+import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.SarthiAiViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +36,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class NavinAiEnhancementsTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
     fun buildChatRequestBody_includesGoogleSearchToolWhenEnabled() {
@@ -138,5 +156,53 @@ class NavinAiEnhancementsTest {
         val upiUri = FundraisingHelper.buildUpiPaymentUri("bagla@okaxis", "Bagla Parivar", 501L, "Seva")
         assertTrue(upiUri.startsWith("upi://pay?pa=bagla@okaxis"))
         assertTrue(upiUri.contains("am=501"))
+    }
+
+    @Test
+    fun navinAiClassicEmblemAndNavigationIcons_renderWithoutError() {
+        composeTestRule.setContent {
+            BaglaParivarTheme {
+                Column {
+                    NavinAiBanyanEmblem(
+                        size = 40.dp,
+                        showGoldenLeafAccents = false,
+                        contentDescriptionText = "Navin AI Header Logo",
+                        modifier = Modifier.testTag("test_header_emblem")
+                    )
+                    NavinAiBanyanEmblem(
+                        size = 72.dp,
+                        showGoldenLeafAccents = true,
+                        contentDescriptionText = "Navin AI Center Logo",
+                        modifier = Modifier.testTag("test_center_emblem")
+                    )
+                    NavinAiNavBadgeIcon(
+                        selected = true,
+                        isDark = false,
+                        modifier = Modifier.testTag("test_nav_active")
+                    )
+                    NavinAiNavBadgeIcon(
+                        selected = false,
+                        isDark = false,
+                        modifier = Modifier.testTag("test_nav_inactive")
+                    )
+                    NavinAiWorkspaceModeToggle(
+                        selectedMode = NavinAiWorkspaceMode.AGENT,
+                        isGu = true,
+                        isDark = false,
+                        onSelectMode = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("test_header_emblem").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("test_center_emblem").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Navin AI Header Logo").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Navin AI Center Logo").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("test_nav_active").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("test_nav_inactive").assertIsDisplayed()
+        composeTestRule.onNodeWithText("💬 સામાન્ય ચેટ").assertIsDisplayed()
+        composeTestRule.onNodeWithText("સ્માર્ટ એજન્ટ").assertIsDisplayed()
     }
 }

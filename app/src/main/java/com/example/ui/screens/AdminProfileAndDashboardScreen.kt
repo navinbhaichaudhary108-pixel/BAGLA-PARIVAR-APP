@@ -658,8 +658,8 @@ private fun AdminIdSystemManagementCard(
                 onValueChange = { idSearchQuery = it },
                 label = {
                     Text(
-                        if (isGu) "Family ID (BF-0001) અથવા Member ID (BPM-26-...) શોધો"
-                        else "Search Family ID (BF-0001) or Member ID (BPM-26-...)"
+                        if (isGu) "Family ID (BF-0001) અથવા Member ID (BPM-2026-...) શોધો"
+                        else "Search Family ID (BF-0001) or Member ID (BPM-2026-...)"
                     )
                 },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },

@@ -46,6 +46,43 @@ class LocalFamilyStore(context: Context) {
         return arr
     }
 
+    private fun jsonArrayToSiblings(arr: JSONArray?): List<SiblingEntry> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val cleanId = obj.optString("memberId").trim()
+                val cleanName = obj.optString("name").trim()
+                val rel = SiblingEntry.normalizeRelation(obj.optString("relation"))
+                val mode = SiblingEntry.normalizeMode(obj.optString("mode"), cleanId, cleanName)
+                val entry = SiblingEntry(
+                    relation = rel,
+                    mode = mode,
+                    memberId = if (mode == SiblingEntry.MODE_TREE) cleanId else "",
+                    name = cleanName,
+                    orderIndex = obj.optInt("orderIndex", i)
+                )
+                if (entry.hasContent()) add(entry)
+            }
+        }
+    }
+
+    private fun siblingsToJsonArray(items: List<SiblingEntry>): JSONArray {
+        val arr = JSONArray()
+        items.filter { it.hasContent() }.forEachIndexed { idx, s ->
+            arr.put(
+                JSONObject().apply {
+                    put("relation", SiblingEntry.normalizeRelation(s.relation))
+                    put("mode", SiblingEntry.normalizeMode(s.mode, s.memberId, s.name))
+                    put("memberId", s.memberId.trim())
+                    put("name", s.name.trim())
+                    put("orderIndex", idx)
+                }
+            )
+        }
+        return arr
+    }
+
     fun loadMembers(): List<FamilyMember> = runCatching {
         val raw = prefs.getString(KEY_MEMBERS, null) ?: return emptyList()
         val arr = JSONArray(raw)
@@ -66,6 +103,7 @@ class LocalFamilyStore(context: Context) {
                         fatherId = obj.optString("fatherId"),
                         motherId = obj.optString("motherId"),
                         spouseId = obj.optString("spouseId"),
+                        siblings = jsonArrayToSiblings(obj.optJSONArray("siblings")),
                         birthDate = obj.optString("birthDate"),
                         deathDate = obj.optString("deathDate"),
                         maritalStatus = obj.optString("maritalStatus", "SINGLE"),
@@ -107,9 +145,11 @@ class LocalFamilyStore(context: Context) {
                         memberRole = obj.optString("memberRole", "FAMILY_MEMBER"),
                         hideSensitiveDates = obj.optBoolean("hideSensitiveDates", false),
                         approvalStatus = obj.optString("approvalStatus", "APPROVED"),
-                        memberCode = obj.optString("memberCode").ifBlank {
-                            com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
-                        },
+                        memberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(
+                            obj.optString("memberCode").ifBlank {
+                                com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
+                            }
+                        ),
                         familyCode = obj.optString("familyCode")
                     )
                 )
@@ -134,6 +174,7 @@ class LocalFamilyStore(context: Context) {
                     put("fatherId", m.fatherId)
                     put("motherId", m.motherId)
                     put("spouseId", m.spouseId)
+                    put("siblings", siblingsToJsonArray(m.siblings))
                     put("birthDate", m.birthDate)
                     put("deathDate", m.deathDate)
                     put("maritalStatus", m.maritalStatus)

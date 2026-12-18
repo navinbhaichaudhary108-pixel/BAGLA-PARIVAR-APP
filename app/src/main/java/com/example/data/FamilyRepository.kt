@@ -227,9 +227,10 @@ class FamilyRepository(
                         FamilyMember::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).map { m ->
-                        val resolvedCode = m.memberCode.trim().ifBlank {
+                        val rawCode = m.memberCode.trim().ifBlank {
                             MemberRelationshipNotes.extractMemberCode(m.contributions)
                         }
+                        val resolvedCode = com.example.domain.BaglaIdSystem.normalizeMemberId(rawCode)
                         if (resolvedCode.isNotBlank() && resolvedCode != m.memberCode) {
                             m.copy(memberCode = resolvedCode)
                         } else m
@@ -274,6 +275,23 @@ class FamilyRepository(
             put("fatherId", member.fatherId.trim().take(128))
             put("motherId", member.motherId.trim().take(128))
             put("spouseId", member.spouseId.trim().take(128))
+            val safeSiblings = member.siblings
+                .filter { it.hasContent() }
+                .take(40)
+                .mapIndexed { idx, entry ->
+                    val cleanId = entry.memberId.trim().take(128)
+                    val cleanName = entry.name.trim().take(120)
+                    val rel = SiblingEntry.normalizeRelation(entry.relation)
+                    val mode = SiblingEntry.normalizeMode(entry.mode, cleanId, cleanName)
+                    mapOf(
+                        "relation" to rel,
+                        "mode" to mode,
+                        "memberId" to if (mode == SiblingEntry.MODE_TREE) cleanId else "",
+                        "name" to cleanName,
+                        "orderIndex" to idx
+                    )
+                }
+            put("siblings", safeSiblings)
             put("birthDate", member.birthDate.trim().take(20))
             put("deathDate", member.deathDate.trim().take(20))
             put("maritalStatus", safeMarital)
@@ -310,8 +328,9 @@ class FamilyRepository(
             put("otherSocialLinks", member.otherSocialLinks.trim().take(300))
             put("profilePhotoUri", CloudPhotoEncoder.encodeForCloudSync(member.profilePhotoUri, maxDimension = 420))
             put("galleryUris", safeGallery)
-            val effectiveMemberCode = member.memberCode.trim().takeIf { MemberIdGenerator.isValidMemberCode(it) }
+            val rawEffectiveMemberCode = member.memberCode.trim().takeIf { MemberIdGenerator.isValidMemberCode(it) }
                 ?: MemberRelationshipNotes.extractMemberCode(member.contributions)
+            val effectiveMemberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(rawEffectiveMemberCode)
             if (effectiveMemberCode.isNotBlank()) {
                 put("memberCode", effectiveMemberCode)
             }
@@ -553,9 +572,10 @@ class FamilyRepository(
             try {
                 val batch = db.batch()
                 validBatch.forEach { m ->
-                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
+                    val normalizedCode = com.example.domain.BaglaIdSystem.normalizeMemberId(m.memberCode)
+                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, normalizedCode)
                     val updates = buildMap<String, Any> {
-                        put("memberCode", m.memberCode.trim())
+                        put("memberCode", normalizedCode)
                         if (com.example.domain.BaglaIdSystem.isValidFamilyId(m.familyCode)) {
                             put("familyCode", m.familyCode.trim())
                         }
@@ -570,9 +590,10 @@ class FamilyRepository(
                 val rest = restClient ?: throw sdkErr
                 if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
                 validBatch.forEach { m ->
-                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, m.memberCode)
+                    val normalizedCode = com.example.domain.BaglaIdSystem.normalizeMemberId(m.memberCode)
+                    val encoded = MemberRelationshipNotes.embedMemberCode(m.contributions, normalizedCode)
                     val updates = buildMap<String, Any> {
-                        put("memberCode", m.memberCode.trim())
+                        put("memberCode", normalizedCode)
                         if (com.example.domain.BaglaIdSystem.isValidFamilyId(m.familyCode)) {
                             put("familyCode", m.familyCode.trim())
                         }

@@ -196,6 +196,7 @@ fun SarthiRoyalWelcomeAndDailyCard(
                     NavinAiBanyanEmblem(
                         size = 44.dp,
                         showGoldenLeafAccents = false,
+                        borderColor = Color.White.copy(alpha = 0.28f),
                         isDark = false,
                         contentDescriptionText = "Navin AI"
                     )

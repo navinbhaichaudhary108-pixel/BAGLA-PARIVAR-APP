@@ -50,6 +50,7 @@ data class UserProfile(
     val userId: String = "",
     val displayName: String = "",
     val email: String = "",
+    val role: String? = null,
     val preferredLanguage: String = "gu",
     val activeFamilyId: String = "",
     val fontScale: Double? = null,
@@ -59,6 +60,58 @@ data class UserProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class SiblingEntry(
+    val relation: String = RELATION_ELDER_BROTHER,
+    val mode: String = MODE_TREE,
+    val memberId: String = "",
+    val name: String = "",
+    val orderIndex: Int = 0
+) {
+    fun hasContent(): Boolean = memberId.isNotBlank() || name.isNotBlank()
+
+    fun isElderRelation(): Boolean =
+        relation == RELATION_ELDER_BROTHER || relation == RELATION_ELDER_SISTER
+
+    fun isYoungerRelation(): Boolean =
+        relation == RELATION_YOUNGER_BROTHER || relation == RELATION_YOUNGER_SISTER
+
+    fun isFemaleRelation(): Boolean =
+        relation == RELATION_ELDER_SISTER || relation == RELATION_YOUNGER_SISTER
+
+    companion object {
+        const val RELATION_ELDER_BROTHER = "elder_brother"
+        const val RELATION_YOUNGER_BROTHER = "younger_brother"
+        const val RELATION_ELDER_SISTER = "elder_sister"
+        const val RELATION_YOUNGER_SISTER = "younger_sister"
+
+        const val MODE_TREE = "tree"
+        const val MODE_MANUAL = "manual"
+
+        val VALID_RELATIONS = listOf(
+            RELATION_ELDER_BROTHER,
+            RELATION_YOUNGER_BROTHER,
+            RELATION_ELDER_SISTER,
+            RELATION_YOUNGER_SISTER
+        )
+
+        fun normalizeRelation(raw: String): String = when (raw.trim().lowercase()) {
+            RELATION_ELDER_BROTHER, "મોટો ભાઈ" -> RELATION_ELDER_BROTHER
+            RELATION_YOUNGER_BROTHER, "નાનો ભાઈ" -> RELATION_YOUNGER_BROTHER
+            RELATION_ELDER_SISTER, "મોટી બહેન", "મોટી બેન" -> RELATION_ELDER_SISTER
+            RELATION_YOUNGER_SISTER, "નાની બહેન", "નાની બેન" -> RELATION_YOUNGER_SISTER
+            else -> RELATION_ELDER_BROTHER
+        }
+
+        fun normalizeMode(raw: String, memberId: String, name: String): String = when (raw.trim().lowercase()) {
+            MODE_TREE -> MODE_TREE
+            MODE_MANUAL -> MODE_MANUAL
+            else -> if (memberId.isBlank() && name.isNotBlank()) MODE_MANUAL else MODE_TREE
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -75,6 +128,7 @@ data class FamilyMember(
     val fatherId: String = "",
     val motherId: String = "",
     val spouseId: String = "",
+    val siblings: List<SiblingEntry> = emptyList(),
     val birthDate: String = "",
     val deathDate: String = "",
     val maritalStatus: String = "SINGLE",

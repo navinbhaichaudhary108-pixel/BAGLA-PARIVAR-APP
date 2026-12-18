@@ -214,17 +214,31 @@ object FamilyLineageEngine {
     }
 
     fun getChildren(member: FamilyMember, allMembers: List<FamilyMember>): List<FamilyMember> =
-        allMembers.filter { it.id != member.id && (it.fatherId == member.id || it.motherId == member.id) }
-            .sortedBy { it.birthDate.ifBlank { "9999" } }
+        FamilyTreeGraphBuilder.sortMembersBySeniority(
+            members = allMembers.filter { it.id != member.id && (it.fatherId == member.id || it.motherId == member.id) },
+            referenceMembers = allMembers
+        )
 
     fun getSiblings(member: FamilyMember, allMembers: List<FamilyMember>): List<FamilyMember> {
-        if (member.fatherId.isBlank() && member.motherId.isBlank()) return emptyList()
-        return allMembers.filter { other ->
-            other.id != member.id && (
-                (member.fatherId.isNotBlank() && other.fatherId == member.fatherId) ||
-                    (member.motherId.isNotBlank() && other.motherId == member.motherId)
-                )
-        }.sortedBy { it.birthDate.ifBlank { "9999" } }
+        val parentLinked = if (member.fatherId.isBlank() && member.motherId.isBlank()) {
+            emptyList()
+        } else {
+            allMembers.filter { other ->
+                other.id != member.id && (
+                    (member.fatherId.isNotBlank() && other.fatherId == member.fatherId) ||
+                        (member.motherId.isNotBlank() && other.motherId == member.motherId)
+                    )
+            }
+        }
+        val explicitSiblingIds = MemberRelationshipNotes.resolveSiblings(member)
+            .mapNotNull { it.memberId.takeIf { id -> id.isNotBlank() } }
+            .toSet()
+        val combined = (parentLinked + allMembers.filter { it.id != member.id && it.id in explicitSiblingIds })
+            .distinctBy { it.id }
+        return FamilyTreeGraphBuilder.sortMembersBySeniority(
+            members = combined,
+            referenceMembers = allMembers
+        )
     }
 
     fun getSpouse(member: FamilyMember, allMembers: List<FamilyMember>): FamilyMember? {

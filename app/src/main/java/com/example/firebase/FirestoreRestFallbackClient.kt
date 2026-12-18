@@ -11,6 +11,7 @@ import com.example.data.FamilyBusiness
 import com.example.data.FamilyEvent
 import com.example.data.FamilyMember
 import com.example.data.GLOBAL_FAMILY_ID
+import com.example.data.SiblingEntry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -335,6 +336,7 @@ class FirestoreRestFallbackClient(
         fatherId = f.str("fatherId"),
         motherId = f.str("motherId"),
         spouseId = f.str("spouseId"),
+        siblings = f.siblingList("siblings"),
         birthDate = f.str("birthDate"),
         deathDate = f.str("deathDate"),
         maritalStatus = f.str("maritalStatus", "SINGLE"),
@@ -376,9 +378,11 @@ class FirestoreRestFallbackClient(
         memberRole = f.str("memberRole", "FAMILY_MEMBER"),
         hideSensitiveDates = f.bool("hideSensitiveDates", false),
         approvalStatus = f.str("approvalStatus", "APPROVED"),
-        memberCode = f.str("memberCode").ifBlank {
-            com.example.domain.MemberRelationshipNotes.extractMemberCode(f.str("contributions"))
-        },
+        memberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(
+            f.str("memberCode").ifBlank {
+                com.example.domain.MemberRelationshipNotes.extractMemberCode(f.str("contributions"))
+            }
+        ),
         familyCode = f.str("familyCode"),
         createdBy = f.str("createdBy"),
         createdAt = f.ts("createdAt"),
@@ -609,6 +613,32 @@ class FirestoreRestFallbackClient(
 
     private fun Map<String, Any?>.strList(key: String): List<String> =
         (this[key] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+
+    private fun Map<String, Any?>.siblingList(key: String): List<SiblingEntry> {
+        val raw = this[key] as? List<*> ?: return emptyList()
+        return raw.mapIndexedNotNull { idx, item ->
+            val map = item as? Map<*, *> ?: return@mapIndexedNotNull null
+            val cleanId = (map["memberId"] as? String)?.trim().orEmpty()
+            val cleanName = (map["name"] as? String)?.trim().orEmpty()
+            val rel = SiblingEntry.normalizeRelation((map["relation"] as? String).orEmpty())
+            val rawMode = (map["mode"] as? String).orEmpty()
+            val mode = SiblingEntry.normalizeMode(rawMode, cleanId, cleanName)
+            val orderIdx = when (val ord = map["orderIndex"]) {
+                is Long -> ord.toInt()
+                is Int -> ord
+                is Double -> ord.toInt()
+                else -> idx
+            }
+            val entry = SiblingEntry(
+                relation = rel,
+                mode = mode,
+                memberId = if (mode == SiblingEntry.MODE_TREE) cleanId else "",
+                name = cleanName,
+                orderIndex = orderIdx
+            )
+            entry.takeIf { it.hasContent() }
+        }
+    }
 
     private fun Map<String, Any?>.strMap(key: String): Map<String, String> =
         (this[key] as? Map<*, *>)?.entries

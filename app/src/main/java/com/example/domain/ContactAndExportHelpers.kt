@@ -504,6 +504,7 @@ object ContactAndExportHelpers {
         familyCodeOverride: String = ""
     ): String {
         val code = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
+            ?.let { BaglaIdSystem.normalizeMemberId(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
         val famCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
             ?: member.familyCode.takeIf { BaglaIdSystem.isValidFamilyId(it) }
@@ -903,6 +904,7 @@ object ContactAndExportHelpers {
         val width = 1200
         val height = 760
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
+            ?.let { BaglaIdSystem.normalizeMemberId(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
         val resolvedFamilyCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
             ?: BaglaIdSystem.resolveFamilyCodeForMember(member)
@@ -970,6 +972,7 @@ object ContactAndExportHelpers {
     ): Result<File> = runCatching {
         val pdf = PdfDocument()
         val resolvedCode = memberCodeOverride.takeIf { MemberIdGenerator.isValidMemberCode(it) }
+            ?.let { BaglaIdSystem.normalizeMemberId(it) }
             ?: MemberIdGenerator.resolveDisplayCode(member)
         val resolvedFamilyCode = familyCodeOverride.takeIf { BaglaIdSystem.isValidFamilyId(it) }
             ?: BaglaIdSystem.resolveFamilyCodeForMember(member)

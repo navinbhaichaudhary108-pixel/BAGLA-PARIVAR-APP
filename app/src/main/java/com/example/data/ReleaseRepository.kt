@@ -37,7 +37,8 @@ class ReleaseRepository(
 
     fun isBootstrappedAdmin(): Boolean {
         val user = auth.currentUser ?: return false
-        return user.email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+        return user.email?.trim().equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true) &&
+            (user.isEmailVerified || user.providerData.any { it.providerId == "google.com" })
     }
 
     suspend fun checkIsAdmin(userId: String): Boolean {

@@ -353,9 +353,19 @@ class GlobalBaglaSyncService(
 
     val isCurrentUserApproved: StateFlow<Boolean> = combine(
         isGlobalAdmin,
-        myFamilyAccess
-    ) { globalAdmin, myAccess ->
-        releaseRepository.isBootstrappedAdmin() || globalAdmin || (myAccess?.isApprovedMember() == true)
+        myFamilyAccess,
+        userProfileState
+    ) { globalAdmin, myAccess, profileState ->
+        val profileRole = (profileState as? UiState.Success)?.data?.role
+            ?.takeIf { it.isNotBlank() }
+            ?.let { UserRole.fromRaw(it) }
+        val profileAdmin = profileRole == UserRole.SUPER_ADMIN ||
+            profileRole == UserRole.ADMIN ||
+            profileRole == UserRole.BRANCH_ADMIN
+        releaseRepository.isBootstrappedAdmin() ||
+            globalAdmin ||
+            profileAdmin ||
+            (myAccess?.isApprovedMember() == true)
     }.stateIn(
         scope = serviceScope,
         started = SharingStarted.Eagerly,
@@ -389,15 +399,24 @@ class GlobalBaglaSyncService(
     val currentUserRole: StateFlow<UserRole> = combine(
         isGlobalAdmin,
         myFamilyAccess,
-        familyAccessMembers
-    ) { globalAdmin, myDoc, accessList ->
+        familyAccessMembers,
+        userProfileState
+    ) { globalAdmin, myDoc, accessList, profileState ->
         if (releaseRepository.isBootstrappedAdmin()) {
             UserRole.SUPER_ADMIN
         } else {
             val myAccess = myDoc ?: accessList.firstOrNull { it.uid == currentUserId || it.id == currentUserId }
+            val accessRole = myAccess?.resolvedRole()
+            val profileRole = (profileState as? UiState.Success)?.data?.role
+                ?.takeIf { it.isNotBlank() }
+                ?.let { UserRole.fromRaw(it) }
+            val adminRoles = setOf(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.BRANCH_ADMIN)
             when {
+                accessRole in adminRoles -> accessRole!!
+                profileRole in adminRoles -> profileRole!!
                 myAccess != null -> myAccess.resolvedRole()
                 globalAdmin -> UserRole.ADMIN
+                profileRole != null -> profileRole
                 else -> UserRole.FAMILY_MEMBER
             }
         }
@@ -407,8 +426,25 @@ class GlobalBaglaSyncService(
         initialValue = if (releaseRepository.isBootstrappedAdmin()) UserRole.SUPER_ADMIN else UserRole.FAMILY_MEMBER
     )
 
-    val isAdmin: StateFlow<Boolean> = combine(isGlobalAdmin, currentUserRole, isCurrentUserApproved) { globalAdmin, role, approved ->
-        globalAdmin || (approved && (role == UserRole.SUPER_ADMIN || role == UserRole.ADMIN || role == UserRole.BRANCH_ADMIN))
+    val isAdmin: StateFlow<Boolean> = combine(
+        isGlobalAdmin,
+        currentUserRole,
+        isCurrentUserApproved,
+        myFamilyAccess,
+        userProfileState
+    ) { globalAdmin, role, approved, myAccess, profileState ->
+        val profileRole = (profileState as? UiState.Success)?.data?.role
+            ?.takeIf { it.isNotBlank() }
+            ?.let { UserRole.fromRaw(it) }
+        val profileAdmin = profileRole in setOf(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.BRANCH_ADMIN)
+        val accessAdminNotBlocked = myAccess != null &&
+            myAccess.resolvedRole() in setOf(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.BRANCH_ADMIN) &&
+            !myAccess.status.equals("PENDING", ignoreCase = true) &&
+            !myAccess.status.equals("SUSPENDED", ignoreCase = true)
+        globalAdmin ||
+            profileAdmin ||
+            accessAdminNotBlocked ||
+            (approved && (role == UserRole.SUPER_ADMIN || role == UserRole.ADMIN || role == UserRole.BRANCH_ADMIN))
     }.stateIn(
         scope = serviceScope,
         started = SharingStarted.Eagerly,

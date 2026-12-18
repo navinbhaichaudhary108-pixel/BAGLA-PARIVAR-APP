@@ -202,7 +202,7 @@ class LocalBaglaViewModel(
         }
         val baseCandidate = member.copy(id = safeId, fullName = safeName, familyCode = resolvedFamilyCode)
         val permanentCode = if (existingRecord != null && BaglaIdSystem.isValidMemberId(existingRecord.memberCode)) {
-            existingRecord.memberCode.trim()
+            BaglaIdSystem.normalizeMemberId(existingRecord.memberCode)
         } else {
             val reqId = BaglaIdSystem.consumePendingSubmissionRequestId().orEmpty()
             idRegistryEngine.allocateMemberId(

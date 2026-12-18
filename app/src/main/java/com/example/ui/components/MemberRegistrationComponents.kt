@@ -26,10 +26,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -46,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,12 +64,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
+import com.example.data.SiblingEntry
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.CurrentLocationHelper
 import com.example.domain.CurrentLocationResult
@@ -170,6 +175,7 @@ fun DualRelationshipField(
                     ) {
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (!isManualMode) RoyalSageGreen else Color.Transparent)
@@ -193,6 +199,7 @@ fun DualRelationshipField(
                         }
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (isManualMode) RoyalSageGreen else Color.Transparent)
@@ -224,7 +231,7 @@ fun DualRelationshipField(
                     onClick = { showSearchPicker = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("${testTagPrefix}_open_picker"),
                     shape = RoundedCornerShape(10.dp),
                     color = if (isDark) Color(0xFF191E1B) else Color(0xFFFAFAFA),
@@ -257,8 +264,7 @@ fun DualRelationshipField(
                         )
                         if (selectedMemberId.isNotBlank()) {
                             IconButton(
-                                onClick = { onSelectMember("", "") },
-                                modifier = Modifier.size(28.dp)
+                                onClick = { onSelectMember("", "") }
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
@@ -350,8 +356,501 @@ fun DualRelationshipField(
     }
 }
 
+/**
+ * Unified "ભાઈ / બહેન (Siblings)" card replacing the 4 separate sibling cards.
+ * Supports unlimited sibling entries with clean 2x2 non-truncated relation chips,
+ * independent Tree / Manual mode toggles, searchable family-tree picker, and remove action.
+ */
 @Composable
-private fun SearchableMemberPickerDialog(
+fun UnifiedSiblingsCard(
+    siblings: List<SiblingEntry>,
+    members: List<FamilyMember>,
+    language: AppLanguage,
+    onSiblingsChange: (List<SiblingEntry>) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isGu = language == AppLanguage.GUJARATI
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
+    val uiFont = homeHeritageFontFamily(isGu)
+
+    val cardBg = if (isDark) HomeCardDarkSurface else HomeCardWhite
+    val cardBorder = if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.35f) else HomeCardBorder
+    val innerRowBg = if (isDark) Color(0xFF191E1B) else Color(0xFFFDFBF7)
+    val titleColor = if (isDark) MaterialTheme.colorScheme.onSurface else DeepInk
+    val mutedColor = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else HomeMutedGray
+    val accentText = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val goldAccent = Color(0xFFC5A059)
+    val segmentTrackBg = if (isDark) Color(0xFF2B322E) else Color(0xFFF1F5F2)
+    val segmentTrackBorder = if (isDark) Color(0xFF3E4A43) else Color(0xFFD8E3DC)
+    val unselectedSegText = if (isDark) Color(0xFFCBD5E1) else MutedSlateInk
+
+    var activePickerIndex by remember { mutableStateOf<Int?>(null) }
+
+    fun updateAt(index: Int, transform: (SiblingEntry) -> SiblingEntry) {
+        if (index !in siblings.indices) return
+        val updated = siblings.mapIndexed { i, entry ->
+            if (i == index) transform(entry).copy(orderIndex = i) else entry.copy(orderIndex = i)
+        }
+        onSiblingsChange(updated)
+    }
+
+    fun removeAt(index: Int) {
+        if (index !in siblings.indices) return
+        val updated = siblings.filterIndexed { i, _ -> i != index }
+            .mapIndexed { i, entry -> entry.copy(orderIndex = i) }
+        onSiblingsChange(updated)
+    }
+
+    fun addSiblingRow() {
+        val nextRel = when {
+            siblings.none { it.relation == SiblingEntry.RELATION_ELDER_BROTHER } -> SiblingEntry.RELATION_ELDER_BROTHER
+            siblings.none { it.relation == SiblingEntry.RELATION_YOUNGER_BROTHER } -> SiblingEntry.RELATION_YOUNGER_BROTHER
+            siblings.none { it.relation == SiblingEntry.RELATION_ELDER_SISTER } -> SiblingEntry.RELATION_ELDER_SISTER
+            else -> SiblingEntry.RELATION_YOUNGER_SISTER
+        }
+        val nextList = siblings.mapIndexed { i, entry -> entry.copy(orderIndex = i) } + SiblingEntry(
+            relation = nextRel,
+            mode = SiblingEntry.MODE_TREE,
+            memberId = "",
+            name = "",
+            orderIndex = siblings.size
+        )
+        onSiblingsChange(nextList)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("unified_siblings_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = cardBg,
+        border = BorderStroke(1.2.dp, accentText.copy(alpha = 0.45f)),
+        tonalElevation = 0.dp,
+        shadowElevation = if (isDark) 0.5.dp else 1.5.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Card Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PeopleOutline,
+                        contentDescription = null,
+                        tint = accentText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isGu) "ભાઈ / બહેન (Siblings)" else "Brothers & Sisters (Siblings)",
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = titleColor
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val filledCount = siblings.count { it.hasContent() }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = goldAccent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = if (isGu) "$filledCount ઉમેરેલ" else "$filledCount added",
+                        style = TextStyle(
+                            fontFamily = uiFont,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) goldAccent else Color(0xFF7A5611)
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            if (siblings.isEmpty()) {
+                Text(
+                    text = if (isGu) {
+                        "ભાઈ અથવા બહેન ઉમેરવા નીચે '+ બીજા ભાઈ / બહેન ઉમેરો' પર ટૅપ કરો."
+                    } else {
+                        "Tap '+ Add Another Sibling' below to add brothers or sisters."
+                    },
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 12.5.sp,
+                        color = mutedColor
+                    ),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            } else {
+                siblings.forEachIndexed { index, entry ->
+                    val isManualMode = entry.mode == SiblingEntry.MODE_MANUAL
+                    val selectedMember = remember(entry.memberId, members) {
+                        entry.memberId.takeIf { it.isNotBlank() }?.let { id ->
+                            members.firstOrNull { it.id == id }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sibling_row_$index"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = innerRowBg,
+                        border = BorderStroke(1.dp, cardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Top row: Number Pill + Mode Toggle + Remove button
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = accentText.copy(alpha = 0.12f)
+                                ) {
+                                    Text(
+                                        text = "#${index + 1}",
+                                        style = TextStyle(
+                                            fontFamily = uiFont,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentText
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = segmentTrackBg,
+                                    border = BorderStroke(1.dp, segmentTrackBorder),
+                                    tonalElevation = 0.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(if (!isManualMode) RoyalSageGreen else Color.Transparent)
+                                                .clickable {
+                                                    updateAt(index) { cur ->
+                                                        cur.copy(mode = SiblingEntry.MODE_TREE)
+                                                    }
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                                .testTag("sibling_row_${index}_mode_select"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (isGu) "યાદીમાંથી" else "From Tree",
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (!isManualMode) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (!isManualMode) Color.White else unselectedSegText
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(if (isManualMode) RoyalSageGreen else Color.Transparent)
+                                                .clickable {
+                                                    updateAt(index) { cur ->
+                                                        cur.copy(
+                                                            mode = SiblingEntry.MODE_MANUAL,
+                                                            memberId = ""
+                                                        )
+                                                    }
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                                .testTag("sibling_row_${index}_mode_manual"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (isGu) "મેન્યુઅલી" else "Manual",
+                                                style = TextStyle(
+                                                    fontFamily = uiFont,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isManualMode) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (isManualMode) Color.White else unselectedSegText
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { removeAt(index) },
+                                    modifier = Modifier.testTag("sibling_row_${index}_remove")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = if (isGu) "આ ભાઈ/બહેન દૂર કરો" else "Remove sibling",
+                                        tint = Color(0xFFDC2626),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // 2x2 Relation Chips — full single-line labels with zero truncation
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val row1 = listOf(
+                                    SiblingEntry.RELATION_ELDER_BROTHER to (if (isGu) "મોટો ભાઈ" else "Elder Brother"),
+                                    SiblingEntry.RELATION_YOUNGER_BROTHER to (if (isGu) "નાનો ભાઈ" else "Younger Brother")
+                                )
+                                val row2 = listOf(
+                                    SiblingEntry.RELATION_ELDER_SISTER to (if (isGu) "મોટી બહેન" else "Elder Sister"),
+                                    SiblingEntry.RELATION_YOUNGER_SISTER to (if (isGu) "નાની બહેન" else "Younger Sister")
+                                )
+                                listOf(row1, row2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        pair.forEach { (relKey, relLabel) ->
+                                            val isSelected = entry.relation == relKey
+                                            Surface(
+                                                onClick = {
+                                                    updateAt(index) { cur -> cur.copy(relation = relKey) }
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("sibling_row_${index}_rel_$relKey"),
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = if (isSelected) RoyalSageGreen else segmentTrackBg,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isSelected) RoyalSageGreen else segmentTrackBorder
+                                                ),
+                                                tonalElevation = 0.dp
+                                            ) {
+                                                Text(
+                                                    text = relLabel,
+                                                    style = TextStyle(
+                                                        fontFamily = uiFont,
+                                                        fontSize = 12.sp,
+                                                        lineHeight = 16.sp,
+                                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                        color = if (isSelected) Color.White else unselectedSegText
+                                                    ),
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 6.dp, vertical = 9.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Input Field: Tree Search Picker OR Manual Name
+                            if (!isManualMode) {
+                                val displayLabel = selectedMember?.displayName(language)
+                                    ?: entry.name.takeIf { it.isNotBlank() }
+                                Surface(
+                                    onClick = { activePickerIndex = index },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sibling_row_${index}_open_picker"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isDark) Color(0xFF141815) else Color.White,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (displayLabel != null) accentText.copy(alpha = 0.65f) else cardBorder
+                                    ),
+                                    tonalElevation = 0.dp
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = displayLabel
+                                                ?: if (isGu) "વંશવૃક્ષમાંથી પસંદ કરો..." else "Select from family tree...",
+                                            style = TextStyle(
+                                                fontFamily = uiFont,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (displayLabel != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (displayLabel != null) titleColor else mutedColor
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = if (isGu) "શોધો ▾" else "Find ▾",
+                                            style = TextStyle(
+                                                fontFamily = uiFont,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentText
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = entry.name,
+                                    onValueChange = { typed ->
+                                        updateAt(index) { cur ->
+                                            cur.copy(
+                                                mode = SiblingEntry.MODE_MANUAL,
+                                                memberId = "",
+                                                name = typed
+                                            )
+                                        }
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = if (isGu) "ભાઈ / બહેનનું નામ લખો..." else "Enter sibling name...",
+                                            style = TextStyle(
+                                                fontFamily = uiFont,
+                                                fontSize = 13.sp,
+                                                color = mutedColor
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    },
+                                    textStyle = TextStyle(
+                                        fontFamily = uiFont,
+                                        fontSize = 13.5.sp,
+                                        color = titleColor
+                                    ),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accentText,
+                                        unfocusedBorderColor = cardBorder,
+                                        focusedContainerColor = if (isDark) Color(0xFF141815) else Color.White,
+                                        unfocusedContainerColor = if (isDark) Color(0xFF141815) else Color.White,
+                                        cursorColor = accentText
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("sibling_row_${index}_manual_input")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Prominent bottom button to add another sibling dynamically
+            OutlinedButton(
+                onClick = { addSiblingRow() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("add_another_sibling_button"),
+                shape = RoundedCornerShape(11.dp),
+                border = BorderStroke(1.2.dp, accentText.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = accentText.copy(alpha = 0.08f),
+                    contentColor = accentText
+                )
+            ) {
+                Text(
+                    text = if (isGu) "+ બીજા ભાઈ / બહેન ઉમેરો" else "+ Add Another Sibling",
+                    style = TextStyle(
+                        fontFamily = uiFont,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+
+    val pickerIdx = activePickerIndex
+    if (pickerIdx != null && pickerIdx in siblings.indices) {
+        val currentRow = siblings[pickerIdx]
+        val pickerTitle = when (currentRow.relation) {
+            SiblingEntry.RELATION_ELDER_BROTHER -> if (isGu) "મોટો ભાઈ પસંદ કરો" else "Select Elder Brother"
+            SiblingEntry.RELATION_YOUNGER_BROTHER -> if (isGu) "નાનો ભાઈ પસંદ કરો" else "Select Younger Brother"
+            SiblingEntry.RELATION_ELDER_SISTER -> if (isGu) "મોટી બહેન પસંદ કરો" else "Select Elder Sister"
+            SiblingEntry.RELATION_YOUNGER_SISTER -> if (isGu) "નાની બહેન પસંદ કરો" else "Select Younger Sister"
+            else -> if (isGu) "ભાઈ / બહેન પસંદ કરો" else "Select Sibling"
+        }
+        SearchableMemberPickerDialog(
+            title = pickerTitle,
+            members = members,
+            language = language,
+            onDismiss = { activePickerIndex = null },
+            onSelect = { member ->
+                activePickerIndex = null
+                updateAt(pickerIdx) { cur ->
+                    if (member == null) {
+                        cur.copy(memberId = "", name = "")
+                    } else {
+                        cur.copy(
+                            mode = SiblingEntry.MODE_TREE,
+                            memberId = member.id,
+                            name = member.displayName(language)
+                        )
+                    }
+                }
+            },
+            onSwitchToManual = { initialQuery ->
+                activePickerIndex = null
+                updateAt(pickerIdx) { cur ->
+                    cur.copy(
+                        mode = SiblingEntry.MODE_MANUAL,
+                        memberId = "",
+                        name = initialQuery.ifBlank { cur.name }
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+internal fun SearchableMemberPickerDialog(
     title: String,
     members: List<FamilyMember>,
     language: AppLanguage,

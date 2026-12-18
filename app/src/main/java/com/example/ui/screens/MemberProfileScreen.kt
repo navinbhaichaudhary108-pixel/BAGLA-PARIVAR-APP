@@ -457,10 +457,30 @@ fun MemberProfileScreen(
                 }
                 val extRel = parsedRel.second
                 val byId = remember(allMembers) { allMembers.associateBy { it.id } }
-                val elderBrotherMember = byId[extRel.elderBrotherId]
-                val youngerBrotherMember = byId[extRel.youngerBrotherId]
-                val elderSisterMember = byId[extRel.elderSisterId]
-                val youngerSisterMember = byId[extRel.youngerSisterId]
+                val resolvedSiblings = remember(member.siblings, member.contributions) {
+                    com.example.domain.MemberRelationshipNotes.resolveSiblings(member)
+                }
+
+                fun siblingRoleLabel(relation: String): String = when (relation) {
+                    com.example.data.SiblingEntry.RELATION_ELDER_BROTHER -> if (isGu) "મોટો ભાઈ" else "Elder Brother"
+                    com.example.data.SiblingEntry.RELATION_YOUNGER_BROTHER -> if (isGu) "નાનો ભાઈ" else "Younger Brother"
+                    com.example.data.SiblingEntry.RELATION_ELDER_SISTER -> if (isGu) "મોટી બહેન" else "Elder Sister"
+                    com.example.data.SiblingEntry.RELATION_YOUNGER_SISTER -> if (isGu) "નાની બહેન" else "Younger Sister"
+                    else -> if (isGu) "ભાઈ / બહેન" else "Sibling"
+                }
+
+                val linkedSiblings = remember(resolvedSiblings, byId) {
+                    resolvedSiblings.mapNotNull { entry ->
+                        val linked = entry.memberId.takeIf { it.isNotBlank() }?.let { byId[it] }
+                        linked?.let { entry to it }
+                    }
+                }
+                val manualSiblings = remember(resolvedSiblings, byId) {
+                    resolvedSiblings.filter { entry ->
+                        val linked = entry.memberId.takeIf { it.isNotBlank() }?.let { byId[it] }
+                        linked == null && entry.name.isNotBlank()
+                    }
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -484,36 +504,13 @@ fun MemberProfileScreen(
                             onClick = { onOpenMember(it.id) }
                         )
                     }
-                    elderBrotherMember?.let {
+                    linkedSiblings.forEach { (entry, sibMember) ->
                         RelativeChip(
-                            label = "${if (isGu) "મોટો ભાઈ" else "Elder Brother"}: ${it.displayName(language)}",
-                            onClick = { onOpenMember(it.id) }
+                            label = "${siblingRoleLabel(entry.relation)}: ${sibMember.displayName(language)}",
+                            onClick = { onOpenMember(sibMember.id) }
                         )
                     }
-                    youngerBrotherMember?.let {
-                        RelativeChip(
-                            label = "${if (isGu) "નાનો ભાઈ" else "Younger Brother"}: ${it.displayName(language)}",
-                            onClick = { onOpenMember(it.id) }
-                        )
-                    }
-                    elderSisterMember?.let {
-                        RelativeChip(
-                            label = "${if (isGu) "મોટી બેન" else "Elder Sister"}: ${it.displayName(language)}",
-                            onClick = { onOpenMember(it.id) }
-                        )
-                    }
-                    youngerSisterMember?.let {
-                        RelativeChip(
-                            label = "${if (isGu) "નાની બેન" else "Younger Sister"}: ${it.displayName(language)}",
-                            onClick = { onOpenMember(it.id) }
-                        )
-                    }
-                    val explicitSiblingIds = setOf(
-                        extRel.elderBrotherId,
-                        extRel.youngerBrotherId,
-                        extRel.elderSisterId,
-                        extRel.youngerSisterId
-                    )
+                    val explicitSiblingIds = linkedSiblings.map { it.second.id }.toSet()
                     lineage.siblings.filter { it.id !in explicitSiblingIds }.forEach { sib ->
                         val role = if (sib.gender == "FEMALE") (if (isGu) "બહેન" else "Sister") else (if (isGu) "ભાઈ" else "Brother")
                         RelativeChip(
@@ -532,20 +529,12 @@ fun MemberProfileScreen(
                 if (spouse == null && extRel.spouseManualName.isNotBlank()) {
                     ProfileRow(if (isGu) "જીવનસાથી" else "Spouse", extRel.spouseManualName)
                 }
-                if (elderBrotherMember == null && extRel.elderBrotherName.isNotBlank()) {
-                    ProfileRow(if (isGu) "મોટો ભાઈ" else "Elder Brother", extRel.elderBrotherName)
-                }
-                if (youngerBrotherMember == null && extRel.youngerBrotherName.isNotBlank()) {
-                    ProfileRow(if (isGu) "નાનો ભાઈ" else "Younger Brother", extRel.youngerBrotherName)
-                }
-                if (elderSisterMember == null && extRel.elderSisterName.isNotBlank()) {
-                    ProfileRow(if (isGu) "મોટી બેન" else "Elder Sister", extRel.elderSisterName)
-                }
-                if (youngerSisterMember == null && extRel.youngerSisterName.isNotBlank()) {
-                    ProfileRow(if (isGu) "નાની બેન" else "Younger Sister", extRel.youngerSisterName)
+                manualSiblings.forEach { entry ->
+                    ProfileRow(siblingRoleLabel(entry.relation), entry.name)
                 }
                 val hasAnyRel = father != null || mother != null || spouse != null ||
-                    lineage.siblings.isNotEmpty() || lineage.children.isNotEmpty() || !extRel.isEmpty() ||
+                    lineage.siblings.isNotEmpty() || lineage.children.isNotEmpty() ||
+                    resolvedSiblings.isNotEmpty() || extRel.spouseManualName.isNotBlank() ||
                     member.fatherName.isNotBlank() || member.motherName.isNotBlank()
                 if (!hasAnyRel) {
                     Text(

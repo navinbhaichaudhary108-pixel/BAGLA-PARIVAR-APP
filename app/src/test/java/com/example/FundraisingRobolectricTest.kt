@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -20,6 +21,7 @@ import com.example.data.FundraisingLocalStore
 import com.example.ui.screens.FundraisingRootScreen
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.FundraisingViewModel
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,12 +71,22 @@ class FundraisingRobolectricTest {
             }
         }
 
-        // 1. Dashboard renders summary banner & empty state initially
+        // 1. Dashboard renders summary banner, all 4 filter chips, & empty state with single "+ નવું અભિયાન" button (FAB hidden)
         composeTestRule.onNodeWithTag("fundraising_summary_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fund_filter_all").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fund_filter_active").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fund_filter_completed").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fund_filter_my_contributions").assertIsDisplayed()
         composeTestRule.onNodeWithTag("fundraising_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("add_campaign_fab").assertDoesNotExist()
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("empty_add_campaign_btn"))
+        composeTestRule.onNodeWithTag("empty_add_campaign_btn")
+            .assertIsDisplayed()
+            .assertTextEquals("+ નવું અભિયાન")
 
-        // 2. Create campaign as Admin
-        composeTestRule.onNodeWithTag("add_campaign_fab").performClick()
+        // 2. Create campaign via empty state button; FAB appears once campaigns exist
+        composeTestRule.onNodeWithTag("empty_add_campaign_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("campaign_title_input").performTextInput("મંદિર જીર્ણોદ્ધાર ફાળો")
         composeTestRule.onNodeWithTag("campaign_target_input").performScrollTo().performTextInput("50000")
@@ -82,6 +94,9 @@ class FundraisingRobolectricTest {
         composeTestRule.onNodeWithTag("campaign_save_btn").performClick()
 
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("add_campaign_fab")
+            .assertIsDisplayed()
+            .assertTextEquals("+ નવું અભિયાન")
         val createdCampaignId = vm.uiState.value.campaigns.first().id
 
         // 3. Contribute via 2-step bottom sheet
@@ -130,5 +145,42 @@ class FundraisingRobolectricTest {
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("expense_card_${vm.uiState.value.expensesByCampaign[createdCampaignId]!!.first().id}"))
         composeTestRule.onNodeWithText("રંગરોગાન ખર્ચ").assertIsDisplayed()
+    }
+
+    @Test
+    fun fundraising_unauthenticatedCloudMode_showsClearSignInPromptInsteadOfSilentLocalSave() {
+        val vm = FundraisingViewModel(
+            appContext = appContext,
+            uid = "",
+            isLocalMode = false,
+            isAdmin = true,
+            repository = null,
+            localStore = FundraisingLocalStore(appContext)
+        )
+
+        composeTestRule.setContent {
+            BaglaParivarTheme {
+                FundraisingRootScreen(
+                    viewModel = vm,
+                    language = AppLanguage.GUJARATI,
+                    isAdmin = true,
+                    currentUserName = "",
+                    onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("empty_add_campaign_btn"))
+        composeTestRule.onNodeWithTag("empty_add_campaign_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("campaign_title_input").performTextInput("સમાજ ભવન ફાળો")
+        composeTestRule.onNodeWithTag("campaign_target_input").performScrollTo().performTextInput("25000")
+        composeTestRule.onNodeWithTag("campaign_save_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(vm.uiState.value.campaigns.isEmpty())
+        composeTestRule.onNodeWithTag("campaign_dialog_error").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("લોગિન જરૂરી છે", substring = true).assertIsDisplayed()
     }
 }

@@ -1181,10 +1181,12 @@ private fun BaglaAppScaffold(
     LaunchedEffect(pendingQrMemberRef, members) {
         val ref = pendingQrMemberRef?.trim().orEmpty()
         if (ref.isNotBlank() && members.isNotEmpty()) {
+            val normalizedRef = com.example.domain.BaglaIdSystem.normalizeMemberId(ref)
             val matched = members.firstOrNull { member ->
                 member.id.equals(ref, ignoreCase = true) ||
                     member.memberCode.equals(ref, ignoreCase = true) ||
-                    com.example.domain.MemberIdGenerator.resolveDisplayCode(member, members).equals(ref, ignoreCase = true)
+                    member.memberCode.equals(normalizedRef, ignoreCase = true) ||
+                    com.example.domain.MemberIdGenerator.resolveDisplayCode(member, members).equals(normalizedRef, ignoreCase = true)
             }
             if (matched != null) {
                 showDigitalIdOverlay = false
@@ -1736,17 +1738,17 @@ private fun BaglaAppScaffold(
                 ) {
                     MainTab.entries.forEach { tab ->
                         val isSelected = selectedTab == tab
-                        val activeLabelColor = themePrimary
-                        val inactiveLabelColor = inactiveNavColor
                         val navinAiGreen = if (darkTheme) com.example.ui.theme.RoyalSageGreenDarkAccent else com.example.ui.theme.RoyalSageGreen
                         val navinAiIndicatorBg = if (darkTheme) com.example.ui.components.NavinAiSoftSageContainerDark else com.example.ui.components.NavinAiSoftSageContainerLight
+                        val activeLabelColor = if (tab == MainTab.SARTHI_AI) navinAiGreen else themePrimary
+                        val inactiveLabelColor = inactiveNavColor
                         val navLabelFont = if (tab == MainTab.SARTHI_AI) com.example.ui.theme.InterFontFamily else botanicalUiFontFamily(isGu)
                         val itemColors = when (tab) {
                             MainTab.SARTHI_AI -> NavigationBarItemDefaults.colors(
                                 selectedIconColor = navinAiGreen,
                                 selectedTextColor = navinAiGreen,
                                 indicatorColor = navinAiIndicatorBg,
-                                unselectedIconColor = navinAiGreen,
+                                unselectedIconColor = inactiveNavColor,
                                 unselectedTextColor = inactiveLabelColor
                             )
                             else -> NavigationBarItemDefaults.colors(

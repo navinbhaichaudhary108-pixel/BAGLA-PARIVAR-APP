@@ -72,6 +72,7 @@ import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
 import com.example.data.MARITAL_STATUSES
 import com.example.data.MEMBER_GENDERS
+import com.example.data.SiblingEntry
 import com.example.domain.BaglaIdSystem
 import com.example.domain.ExtendedRelationshipsMeta
 import com.example.domain.FamilyLineageEngine
@@ -83,6 +84,7 @@ import com.example.ui.components.CurrentLocationMapField
 import com.example.ui.components.DualRelationshipField
 import com.example.ui.components.LocationPinAccentColor
 import com.example.ui.components.MapPinIcon
+import com.example.ui.components.UnifiedSiblingsCard
 import com.example.ui.theme.HomeCardBorder
 import com.example.ui.theme.HomeCardDarkSurface
 import com.example.ui.theme.HomeCardWhite
@@ -161,26 +163,11 @@ fun MemberRegistrationDialog(
     var spouseId by remember { mutableStateOf(initial?.spouseId.orEmpty()) }
     var spouseManualName by remember { mutableStateOf(initialExtRel.spouseManualName) }
 
-    var elderBrotherId by remember { mutableStateOf(initialExtRel.elderBrotherId) }
-    var elderBrotherName by remember { mutableStateOf(initialExtRel.elderBrotherName) }
-    var youngerBrotherId by remember { mutableStateOf(initialExtRel.youngerBrotherId) }
-    var youngerBrotherName by remember { mutableStateOf(initialExtRel.youngerBrotherName) }
-    var elderSisterId by remember { mutableStateOf(initialExtRel.elderSisterId) }
-    var elderSisterName by remember { mutableStateOf(initialExtRel.elderSisterName) }
-    var youngerSisterId by remember { mutableStateOf(initialExtRel.youngerSisterId) }
-    var youngerSisterName by remember { mutableStateOf(initialExtRel.youngerSisterName) }
-
-    val hasAnyInitialSibling = remember(initial?.id) {
-        initialExtRel.elderBrotherId.isNotBlank() ||
-            initialExtRel.elderBrotherName.isNotBlank() ||
-            initialExtRel.youngerBrotherId.isNotBlank() ||
-            initialExtRel.youngerBrotherName.isNotBlank() ||
-            initialExtRel.elderSisterId.isNotBlank() ||
-            initialExtRel.elderSisterName.isNotBlank() ||
-            initialExtRel.youngerSisterId.isNotBlank() ||
-            initialExtRel.youngerSisterName.isNotBlank()
+    val initialSiblings = remember(initial?.id, initial?.siblings, initial?.contributions) {
+        initial?.let { MemberRelationshipNotes.resolveSiblings(it) }.orEmpty()
     }
-    var showSiblingsSection by remember(initial?.id) { mutableStateOf(hasAnyInitialSibling) }
+    var siblingEntries by remember(initial?.id) { mutableStateOf(initialSiblings) }
+    var showSiblingsSection by remember(initial?.id) { mutableStateOf(initialSiblings.isNotEmpty()) }
 
     // SECTION 3: Address & Location (Editable free-text fields + optional 6-digit PIN & GPS auto-fill)
     var pinCode by remember { mutableStateOf(initial?.pinCode.orEmpty()) }
@@ -316,16 +303,27 @@ fun MemberRegistrationDialog(
             motherManualName.trim()
         }
 
+        val normalizedSiblings = siblingEntries
+            .filter { it.hasContent() }
+            .mapIndexed { idx, entry ->
+                val cleanId = entry.memberId.trim()
+                val resolvedName = if (entry.mode == SiblingEntry.MODE_TREE && cleanId.isNotBlank()) {
+                    otherMembers.firstOrNull { it.id == cleanId }?.displayName(language) ?: entry.name.trim()
+                } else {
+                    entry.name.trim()
+                }
+                val normMode = SiblingEntry.normalizeMode(entry.mode, cleanId, resolvedName)
+                SiblingEntry(
+                    relation = SiblingEntry.normalizeRelation(entry.relation),
+                    mode = normMode,
+                    memberId = if (normMode == SiblingEntry.MODE_TREE) cleanId else "",
+                    name = resolvedName,
+                    orderIndex = idx
+                )
+            }
+
         val extMeta = ExtendedRelationshipsMeta(
-            spouseManualName = if (spouseId.isBlank()) spouseManualName.trim() else "",
-            elderBrotherId = elderBrotherId.trim(),
-            elderBrotherName = if (elderBrotherId.isBlank()) elderBrotherName.trim() else "",
-            youngerBrotherId = youngerBrotherId.trim(),
-            youngerBrotherName = if (youngerBrotherId.isBlank()) youngerBrotherName.trim() else "",
-            elderSisterId = elderSisterId.trim(),
-            elderSisterName = if (elderSisterId.isBlank()) elderSisterName.trim() else "",
-            youngerSisterId = youngerSisterId.trim(),
-            youngerSisterName = if (youngerSisterId.isBlank()) youngerSisterName.trim() else ""
+            spouseManualName = if (spouseId.isBlank()) spouseManualName.trim() else ""
         )
 
         val cleanedVillageOrCity = villageOrCity.trim()
@@ -343,6 +341,7 @@ fun MemberRegistrationDialog(
             fatherId = fatherId,
             motherId = motherId,
             spouseId = spouseId,
+            siblings = normalizedSiblings,
             birthDate = birthDate.trim(),
             deathDate = deathDate.trim(),
             maritalStatus = maritalStatus,
@@ -520,8 +519,9 @@ fun MemberRegistrationDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (isExistingAssignedMemberId) {
+                            val displayExistingCode = BaglaIdSystem.normalizeMemberId(initial?.memberCode)
                             Text(
-                                text = if (isGu) "🪪 કાયમી Member ID: ${initial?.memberCode}" else "🪪 Permanent Member ID: ${initial?.memberCode}",
+                                text = if (isGu) "🪪 કાયમી Member ID: $displayExistingCode" else "🪪 Permanent Member ID: $displayExistingCode",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -534,10 +534,10 @@ fun MemberRegistrationDialog(
                             )
                         } else {
                             val currentYear = BaglaIdSystem.currentYear()
-                            val yy = String.format(java.util.Locale.US, "%02d", currentYear % 100)
+                            val yyyy = String.format(java.util.Locale.US, "%04d", currentYear)
                             Text(
-                                text = if (isGu) "🪪 Member ID પૂર્વાવલોકન: BPM-$yy-$effectiveInitials-XXXX"
-                                else "🪪 Member ID Preview: BPM-$yy-$effectiveInitials-XXXX",
+                                text = if (isGu) "🪪 Member ID પૂર્વાવલોકન: BPM-$yyyy-$effectiveInitials-XXXX"
+                                else "🪪 Member ID Preview: BPM-$yyyy-$effectiveInitials-XXXX",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -799,18 +799,25 @@ fun MemberRegistrationDialog(
 
                 val isDialogDark = MaterialTheme.colorScheme.background.luminance() < 0.35f
                 val sageAccent = if (isDialogDark) RoyalSageGreenDarkAccent else RoyalSageGreen
-                val filledSiblingsCount = listOf(
-                    elderBrotherId.isNotBlank() || elderBrotherName.isNotBlank(),
-                    youngerBrotherId.isNotBlank() || youngerBrotherName.isNotBlank(),
-                    elderSisterId.isNotBlank() || elderSisterName.isNotBlank(),
-                    youngerSisterId.isNotBlank() || youngerSisterName.isNotBlank()
-                ).count { it }
+                val filledSiblingsCount = siblingEntries.count { it.hasContent() }
 
                 Surface(
-                    onClick = { showSiblingsSection = !showSiblingsSection },
+                    onClick = {
+                        val nextVisible = !showSiblingsSection
+                        showSiblingsSection = nextVisible
+                        if (nextVisible && siblingEntries.isEmpty()) {
+                            siblingEntries = listOf(
+                                SiblingEntry(
+                                    relation = SiblingEntry.RELATION_ELDER_BROTHER,
+                                    mode = SiblingEntry.MODE_TREE,
+                                    orderIndex = 0
+                                )
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("toggle_siblings_section_button"),
                     shape = RoundedCornerShape(12.dp),
                     color = if (isDialogDark) HomeCardDarkSurface else HomeCardWhite,
@@ -848,63 +855,12 @@ fun MemberRegistrationDialog(
                 }
 
                 AnimatedVisibility(visible = showSiblingsSection) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DualRelationshipField(
-                            label = if (isGu) "મોટો ભાઈ (Elder Brother)" else "Elder Brother",
-                            selectedMemberId = elderBrotherId,
-                            manualName = elderBrotherName,
-                            members = otherMembers,
-                            language = language,
-                            testTagPrefix = "rel_elder_brother",
-                            onSelectMember = { id, name ->
-                                elderBrotherId = id
-                                elderBrotherName = name
-                            },
-                            onManualNameChange = { elderBrotherName = it }
-                        )
-
-                        DualRelationshipField(
-                            label = if (isGu) "નાનો ભાઈ (Younger Brother)" else "Younger Brother",
-                            selectedMemberId = youngerBrotherId,
-                            manualName = youngerBrotherName,
-                            members = otherMembers,
-                            language = language,
-                            testTagPrefix = "rel_younger_brother",
-                            onSelectMember = { id, name ->
-                                youngerBrotherId = id
-                                youngerBrotherName = name
-                            },
-                            onManualNameChange = { youngerBrotherName = it }
-                        )
-
-                        DualRelationshipField(
-                            label = if (isGu) "મોટી બહેન (Elder Sister)" else "Elder Sister",
-                            selectedMemberId = elderSisterId,
-                            manualName = elderSisterName,
-                            members = otherMembers,
-                            language = language,
-                            testTagPrefix = "rel_elder_sister",
-                            onSelectMember = { id, name ->
-                                elderSisterId = id
-                                elderSisterName = name
-                            },
-                            onManualNameChange = { elderSisterName = it }
-                        )
-
-                        DualRelationshipField(
-                            label = if (isGu) "નાની બહેન (Younger Sister)" else "Younger Sister",
-                            selectedMemberId = youngerSisterId,
-                            manualName = youngerSisterName,
-                            members = otherMembers,
-                            language = language,
-                            testTagPrefix = "rel_younger_sister",
-                            onSelectMember = { id, name ->
-                                youngerSisterId = id
-                                youngerSisterName = name
-                            },
-                            onManualNameChange = { youngerSisterName = it }
-                        )
-                    }
+                    UnifiedSiblingsCard(
+                        siblings = siblingEntries,
+                        members = otherMembers,
+                        language = language,
+                        onSiblingsChange = { siblingEntries = it }
+                    )
                 }
 
                 // SECTION 3: ADDRESS & LOCATION (Free-text District & State + 6-digit PIN & GPS Auto-Fill)

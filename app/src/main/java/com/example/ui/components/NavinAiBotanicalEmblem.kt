@@ -8,11 +8,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,9 +76,10 @@ val NavinChipBorder = Color(0xFFE2DFD7)
 val NavinDarkChipBorder = Color(0xFF2F443A)
 
 /**
- * Unified Navin AI 3-Star Sparkle logo (`Icons.Filled.AutoAwesome`) in dark Royal Sage-Green
- * (`#1E4635`) inside a soft light sage/mint-green rounded container (`#E4F0EA`), matching the
- * active "Navin AI" bottom navigation pill across every screen and touchpoint.
+ * Classic Navin AI emblem: solid Royal Sage-Green (`#1E4635`) circular container with crisp
+ * white 3-star sparkle icon (`Icons.Filled.AutoAwesome`: one large + two smaller 4-point stars).
+ * When [showGoldenLeafAccents] is true (center welcome avatar), renders a soft light sage/mint
+ * circular halo ring around the `#1E4635` circle.
  */
 @Composable
 fun NavinAiBanyanEmblem(
@@ -85,19 +87,17 @@ fun NavinAiBanyanEmblem(
     showGoldenLeafAccents: Boolean = false,
     contentDescriptionText: String? = "Navin AI",
     containerColor: Color? = null,
+    borderColor: Color? = null,
     isDark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier
 ) {
     val outerSize = if (showGoldenLeafAccents) size * 1.24f else size
-    val resolvedBg = containerColor ?: if (isDark) NavinAiSoftSageContainerDark else NavinAiSoftSageContainerLight
-    val resolvedTint = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
-    val resolvedBorder = if (isDark) {
-        RoyalSageGreenDarkAccent.copy(alpha = 0.24f)
+    val resolvedBg = containerColor ?: RoyalSageGreen
+    val resolvedBorder = borderColor ?: if (isDark && !showGoldenLeafAccents) {
+        RoyalSageGreenDarkAccent.copy(alpha = 0.28f)
     } else {
-        RoyalSageGreen.copy(alpha = 0.14f)
+        null
     }
-    val innerShape = RoundedCornerShape(percent = 32)
-    val outerShape = RoundedCornerShape(percent = 34)
 
     val semanticMod = if (contentDescriptionText != null) {
         modifier.semantics {
@@ -113,32 +113,39 @@ fun NavinAiBanyanEmblem(
         contentAlignment = Alignment.Center
     ) {
         if (showGoldenLeafAccents) {
-            val haloFill = if (isDark) NavinAiHaloContainerDark else NavinAiHaloContainerLight
+            val haloFill = if (isDark) NavinAiSoftSageContainerDark else NavinAiSoftSageContainerLight
             val haloBorder = if (isDark) {
-                RoyalSageGreenDarkAccent.copy(alpha = 0.18f)
+                RoyalSageGreenDarkAccent.copy(alpha = 0.22f)
             } else {
-                RoyalSageGreen.copy(alpha = 0.10f)
+                RoyalSageGreen.copy(alpha = 0.12f)
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(outerShape)
+                    .clip(CircleShape)
                     .background(haloFill)
-                    .border(BorderStroke(1.dp, haloBorder), outerShape)
+                    .border(BorderStroke(1.dp, haloBorder), CircleShape)
             )
         }
+        val innerMod = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(resolvedBg)
+            .let { mod ->
+                if (resolvedBorder != null) {
+                    mod.border(BorderStroke(1.dp, resolvedBorder), CircleShape)
+                } else {
+                    mod
+                }
+            }
         Box(
-            modifier = Modifier
-                .size(size)
-                .clip(innerShape)
-                .background(resolvedBg)
-                .border(BorderStroke(1.dp, resolvedBorder), innerShape),
+            modifier = innerMod,
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = null,
-                tint = resolvedTint,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.56f)
             )
         }
@@ -147,7 +154,8 @@ fun NavinAiBanyanEmblem(
 
 /**
  * Center bottom-navigation icon for Navin AI.
- * Renders the dark Royal Sage-Green (`#1E4635`) 3-star sparkle inside the active soft sage/mint pill.
+ * Active state: dark Royal Sage-Green (`#1E4635`) filled 3-star sparkle inside the soft sage/mint pill.
+ * Inactive state: standard outline 3-star sparkle matching the other navigation icons.
  */
 @Composable
 fun NavinAiNavBadgeIcon(
@@ -155,10 +163,11 @@ fun NavinAiNavBadgeIcon(
     isDark: Boolean = isSystemInDarkTheme(),
     modifier: Modifier = Modifier
 ) {
+    val activeTint = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
     Icon(
         imageVector = if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome,
         contentDescription = "Navin AI",
-        tint = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen,
+        tint = if (selected) activeTint else LocalContentColor.current,
         modifier = modifier.size(24.dp)
     )
 }
