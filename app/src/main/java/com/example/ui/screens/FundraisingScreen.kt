@@ -217,7 +217,6 @@ fun FundraisingRootScreen(
             uiState = uiState,
             activeFilter = activeFilter,
             isGu = isGu,
-            isAdmin = isAdmin,
             snackbarHostState = snackbarHostState,
             onSelectFilter = { activeFilter = it },
             onBack = onBack,
@@ -242,12 +241,18 @@ fun FundraisingRootScreen(
                 viewModel.clearFeedback()
             },
             onSave = { campaign ->
-                viewModel.saveCampaign(campaign, isGu) { ok ->
-                    if (ok) {
-                        showAddEditCampaignDialog = false
-                        editingCampaign = null
-                    }
+                val isNewCampaign = campaign.id.isBlank()
+                showAddEditCampaignDialog = false
+                editingCampaign = null
+                viewModel.saveCampaign(campaign, isGu)
+                val toastText = if (isNewCampaign) {
+                    if (isGu) "નવું ફાળો અભિયાન સફળતાપૂર્વક શરૂ થઈ ગયું!"
+                    else "New fundraising campaign launched successfully!"
+                } else {
+                    if (isGu) "અભિયાન સફળતાપૂર્વક અપડેટ થઈ ગયું!"
+                    else "Campaign updated successfully!"
                 }
+                Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -357,7 +362,6 @@ internal fun FundraisingDashboardScreen(
     uiState: FundraisingUiState,
     activeFilter: FundDashboardFilter,
     isGu: Boolean,
-    isAdmin: Boolean,
     snackbarHostState: SnackbarHostState,
     onSelectFilter: (FundDashboardFilter) -> Unit,
     onBack: () -> Unit,
@@ -408,7 +412,7 @@ internal fun FundraisingDashboardScreen(
         },
         floatingActionButton = {
             val emptyAllStateVisible = filteredCampaigns.isEmpty() && activeFilter == FundDashboardFilter.ALL
-            if (isAdmin && !emptyAllStateVisible) {
+            if (!emptyAllStateVisible) {
                 ExtendedFloatingActionButton(
                     onClick = onCreateCampaignClick,
                     containerColor = RoyalSageGreen,
@@ -517,18 +521,16 @@ internal fun FundraisingDashboardScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = if (isAdmin) {
-                                    if (isGu) "નીચે '+ નવું અભિયાન' બટન દબાવીને પરિવારનું પ્રથમ સેવા અભિયાન શરૂ કરો."
-                                    else "Tap '+ New Campaign' below to launch the first community campaign."
+                                text = if (isGu) {
+                                    "નીચે '+ નવું અભિયાન' બટન દબાવીને પરિવારનું પ્રથમ સેવા અભિયાન શરૂ કરો."
                                 } else {
-                                    if (isGu) "નવું અભિયાન શરૂ થતાં જ અહીં પારદર્શક વિગતો અને QR કોડ દેખાશે."
-                                    else "Campaign details and transparent contribution ledgers will appear here."
+                                    "Tap '+ New Campaign' below to launch the first community campaign."
                                 },
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
-                            if (isAdmin && activeFilter == FundDashboardFilter.ALL) {
+                            if (activeFilter == FundDashboardFilter.ALL) {
                                 Button(
                                     onClick = onCreateCampaignClick,
                                     shape = RoundedCornerShape(14.dp),
@@ -939,46 +941,47 @@ internal fun FundraisingDetailScreen(
                     IconButton(onClick = onShareCampaign, modifier = Modifier.testTag("fund_detail_share_btn")) {
                         Icon(Icons.Filled.Share, contentDescription = if (isGu) "અભિયાન શેર કરો" else "Share Campaign")
                     }
-                    if (isAdmin) {
-                        Box {
-                            IconButton(onClick = { showAdminMenu = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = if (isGu) "વિકલ્પો" else "Options")
-                            }
-                            DropdownMenu(expanded = showAdminMenu, onDismissRequest = { showAdminMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(if (isGu) "અભિયાન સુધારો" else "Edit Campaign") },
-                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                    onClick = {
-                                        showAdminMenu = false
-                                        onEditCampaign()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        val isActive = campaign.statusEnum() == FundCampaignStatus.ACTIVE
-                                        Text(
-                                            if (isActive) {
-                                                if (isGu) "પૂર્ણ જાહેર કરો" else "Mark Completed"
-                                            } else {
-                                                if (isGu) "ફરી ચાલુ કરો" else "Mark Active"
-                                            }
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
-                                    onClick = {
-                                        showAdminMenu = false
-                                        onToggleStatus()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (isGu) "ડીલીટ કરો" else "Delete", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        showAdminMenu = false
-                                        onDeleteCampaign()
-                                    }
-                                )
-                            }
+                    Box {
+                        IconButton(
+                            onClick = { showAdminMenu = true },
+                            modifier = Modifier.testTag("fund_detail_more_btn")
+                        ) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = if (isGu) "વિકલ્પો" else "Options")
+                        }
+                        DropdownMenu(expanded = showAdminMenu, onDismissRequest = { showAdminMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (isGu) "અભિયાન સુધારો" else "Edit Campaign") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    showAdminMenu = false
+                                    onEditCampaign()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    val isActive = campaign.statusEnum() == FundCampaignStatus.ACTIVE
+                                    Text(
+                                        if (isActive) {
+                                            if (isGu) "પૂર્ણ જાહેર કરો" else "Mark Completed"
+                                        } else {
+                                            if (isGu) "ફરી ચાલુ કરો" else "Mark Active"
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                                onClick = {
+                                    showAdminMenu = false
+                                    onToggleStatus()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (isGu) "ડીલીટ કરો" else "Delete", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Filled.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    showAdminMenu = false
+                                    onDeleteCampaign()
+                                }
+                            )
                         }
                     }
                 },

@@ -67,4 +67,42 @@ class FundraisingLocalStore(context: Context) {
         val next = loadMyContributedCampaignIds(userId) + campaignId
         prefs.edit().putStringSet("my_contrib_ids_$userId", next).apply()
     }
+
+    fun loadPendingCampaignIds(): Set<String> =
+        prefs.getStringSet("pending_sync_campaign_ids", emptySet())?.toSet() ?: emptySet()
+
+    fun markCampaignPendingSync(campaignId: String) {
+        if (campaignId.isBlank()) return
+        val next = loadPendingCampaignIds() + campaignId
+        val deleted = loadDeletedCampaignIds() - campaignId
+        prefs.edit()
+            .putStringSet("pending_sync_campaign_ids", next)
+            .putStringSet("pending_deleted_campaign_ids", deleted)
+            .apply()
+    }
+
+    fun clearCampaignPendingSync(campaignId: String) {
+        if (campaignId.isBlank()) return
+        val next = loadPendingCampaignIds() - campaignId
+        prefs.edit().putStringSet("pending_sync_campaign_ids", next).apply()
+    }
+
+    fun loadDeletedCampaignIds(): Set<String> =
+        prefs.getStringSet("pending_deleted_campaign_ids", emptySet())?.toSet() ?: emptySet()
+
+    fun markCampaignDeletedPendingSync(campaignId: String) {
+        if (campaignId.isBlank()) return
+        val nextDeleted = loadDeletedCampaignIds() + campaignId
+        val nextPending = loadPendingCampaignIds() - campaignId
+        prefs.edit()
+            .putStringSet("pending_deleted_campaign_ids", nextDeleted)
+            .putStringSet("pending_sync_campaign_ids", nextPending)
+            .apply()
+    }
+
+    fun clearCampaignDeletedPendingSync(campaignId: String) {
+        if (campaignId.isBlank()) return
+        val next = loadDeletedCampaignIds() - campaignId
+        prefs.edit().putStringSet("pending_deleted_campaign_ids", next).apply()
+    }
 }

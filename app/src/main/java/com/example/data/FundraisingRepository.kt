@@ -189,13 +189,16 @@ class FundraisingRepository(
             .sortedByDescending { it.createdAt?.seconds ?: 0L }
     }
 
-    suspend fun saveCampaign(campaign: FundCampaign): Result<FundCampaign> {
+    suspend fun saveCampaign(
+        campaign: FundCampaign,
+        isNew: Boolean = campaign.id.isBlank()
+    ): Result<FundCampaign> {
         val safeTitle = campaign.title.trim().take(180)
         if (safeTitle.isEmpty()) {
             return Result.failure(IllegalArgumentException("Campaign title is required"))
         }
-        val isEdit = campaign.id.isNotBlank()
-        val docId = if (isEdit) campaign.id.trim() else "fc_${UUID.randomUUID().toString().take(12)}"
+        val isEdit = !isNew && campaign.id.isNotBlank()
+        val docId = if (campaign.id.isNotBlank()) campaign.id.trim() else "fc_${UUID.randomUUID().toString().take(12)}"
         val docRef = campaignsCol().document(docId)
         return try {
             val uid = requireUserId()
@@ -226,7 +229,15 @@ class FundraisingRepository(
             )
             try {
                 if (isEdit) {
-                    docRef.update(baseFields).await()
+                    try {
+                        docRef.update(baseFields).await()
+                    } catch (updateErr: FirebaseFirestoreException) {
+                        if (updateErr.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                            docRef.set(createFields).await()
+                        } else {
+                            throw updateErr
+                        }
+                    }
                 } else {
                     docRef.set(createFields).await()
                 }

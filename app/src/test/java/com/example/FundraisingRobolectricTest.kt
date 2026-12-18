@@ -21,6 +21,8 @@ import com.example.data.FundraisingLocalStore
 import com.example.ui.screens.FundraisingRootScreen
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.FundraisingViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -28,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -94,6 +97,8 @@ class FundraisingRobolectricTest {
         composeTestRule.onNodeWithTag("campaign_save_btn").performClick()
 
         composeTestRule.waitForIdle()
+        assertEquals("નવું ફાળો અભિયાન સફળતાપૂર્વક શરૂ થઈ ગયું!", ShadowToast.getTextOfLatestToast())
+        assertNull(vm.uiState.value.errorMessage)
         composeTestRule.onNodeWithTag("add_campaign_fab")
             .assertIsDisplayed()
             .assertTextEquals("+ નવું અભિયાન")
@@ -148,14 +153,15 @@ class FundraisingRobolectricTest {
     }
 
     @Test
-    fun fundraising_unauthenticatedCloudMode_showsClearSignInPromptInsteadOfSilentLocalSave() {
+    fun fundraising_nonAdminCloudFallback_savesCampaignWithoutPermissionDeniedError() {
+        val localStore = FundraisingLocalStore(appContext)
         val vm = FundraisingViewModel(
             appContext = appContext,
             uid = "",
             isLocalMode = false,
-            isAdmin = true,
+            isAdmin = false,
             repository = null,
-            localStore = FundraisingLocalStore(appContext)
+            localStore = localStore
         )
 
         composeTestRule.setContent {
@@ -163,13 +169,14 @@ class FundraisingRobolectricTest {
                 FundraisingRootScreen(
                     viewModel = vm,
                     language = AppLanguage.GUJARATI,
-                    isAdmin = true,
-                    currentUserName = "",
+                    isAdmin = false,
+                    currentUserName = "સભ્ય",
                     onBack = {}
                 )
             }
         }
 
+        // Non-admin user can launch campaign creation and save without any "પરવાનગી નથી" error
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("empty_add_campaign_btn"))
         composeTestRule.onNodeWithTag("empty_add_campaign_btn").performClick()
@@ -179,8 +186,14 @@ class FundraisingRobolectricTest {
         composeTestRule.onNodeWithTag("campaign_save_btn").performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(vm.uiState.value.campaigns.isEmpty())
-        composeTestRule.onNodeWithTag("campaign_dialog_error").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("લોગિન જરૂરી છે", substring = true).assertIsDisplayed()
+        // Dialog closes immediately, toast confirms launch, campaign appears in UI & local persistent store
+        composeTestRule.onNodeWithTag("campaign_dialog_error").assertDoesNotExist()
+        assertEquals("નવું ફાળો અભિયાન સફળતાપૂર્વક શરૂ થઈ ગયું!", ShadowToast.getTextOfLatestToast())
+        assertNull(vm.uiState.value.errorMessage)
+        assertEquals(1, vm.uiState.value.campaigns.size)
+        assertEquals("સમાજ ભવન ફાળો", vm.uiState.value.campaigns.first().title)
+        assertEquals(1, localStore.loadCampaigns().size)
+        assertTrue(localStore.loadPendingCampaignIds().contains(vm.uiState.value.campaigns.first().id))
+        composeTestRule.onNodeWithText("સમાજ ભવન ફાળો").assertIsDisplayed()
     }
 }
