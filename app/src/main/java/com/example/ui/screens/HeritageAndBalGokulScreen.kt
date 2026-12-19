@@ -141,12 +141,16 @@ fun HeritageAndBalGokulScreen(
     var editingHeritageRecord by remember { mutableStateOf<CommunityRecord?>(null) }
     var photoViewerRecord by remember { mutableStateOf<CommunityRecord?>(null) }
     var recordPendingDelete by remember { mutableStateOf<CommunityRecord?>(null) }
+    var pendingDeleteKuldeviHero by remember { mutableStateOf(false) }
 
     var showBalGokulDialog by remember { mutableStateOf(false) }
     var editingBalGokulRecord by remember { mutableStateOf<CommunityRecord?>(null) }
     var certificatePreview by remember { mutableStateOf<Pair<CommunityRecord, Bitmap>?>(null) }
 
     val ecosystemStore = remember(context) { LocalEcosystemStore(context) }
+    var isKuldeviHeroDeleted by remember(ecosystemStore) {
+        mutableStateOf(ecosystemStore.isKuldeviHeroDeleted())
+    }
     val userActorKey = remember(currentUserId) { currentUserId.trim().ifBlank { "local_device" } }
     var localBlessedIds by remember(userActorKey) {
         mutableStateOf(ecosystemStore.loadBlessedBalGokulIds(userActorKey))
@@ -381,7 +385,8 @@ fun HeritageAndBalGokulScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .testTag("heritage_main_list"),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -429,21 +434,24 @@ fun HeritageAndBalGokulScreen(
             }
 
             if (subTab == 0) {
-                // 2. Enhanced Kuldevi & Family Identity Hero Card
-                item(key = "pinned_kuldevi_banner") {
-                    HeritageKuldeviHeroCard(
-                        heroData = heroData,
-                        isGu = isGu,
-                        onOpenMap = { loc, name -> openMapsLocation(loc, name) },
-                        onShareTemple = {
-                            val shareText = FamilyHeritageHelper.buildShareTempleInfoText(heroData, isGu)
-                            ContactAndExportHelpers.shareToWhatsApp(
-                                context = context,
-                                text = shareText,
-                                title = heroData.kuldeviName
-                            )
-                        }
-                    )
+                // 2. Enhanced Kuldevi & Family Identity Hero Card (hidden permanently if deleted)
+                if (!isKuldeviHeroDeleted) {
+                    item(key = "pinned_kuldevi_banner") {
+                        HeritageKuldeviHeroCard(
+                            heroData = heroData,
+                            isGu = isGu,
+                            onOpenMap = { loc, name -> openMapsLocation(loc, name) },
+                            onShareTemple = {
+                                val shareText = FamilyHeritageHelper.buildShareTempleInfoText(heroData, isGu)
+                                ContactAndExportHelpers.shareToWhatsApp(
+                                    context = context,
+                                    text = shareText,
+                                    title = heroData.kuldeviName
+                                )
+                            },
+                            onDelete = { pendingDeleteKuldeviHero = true }
+                        )
+                    }
                 }
 
                 // 3. Single-Row 5-Category Horizontal Filter Bar
@@ -776,9 +784,80 @@ fun HeritageAndBalGokulScreen(
         )
     }
 
+    if (pendingDeleteKuldeviHero) {
+        val targetTitle = heroData.kuldeviName
+        AlertDialog(
+            onDismissRequest = { pendingDeleteKuldeviHero = false },
+            title = {
+                Text(
+                    text = if (isGu) "વિગત ડીલીટ કરો" else "Delete Entry",
+                    fontFamily = NotoSansGujaratiFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = sageAccent
+                )
+            },
+            text = {
+                Text(
+                    text = if (isGu) {
+                        "શું તમે ખરેખર \"$targetTitle\" ને કાયમ માટે ડીલીટ કરવા માંગો છો?"
+                    } else {
+                        "Are you sure you want to permanently delete \"$targetTitle\"?"
+                    },
+                    fontFamily = NotoSansGujaratiFamily
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteKuldeviHero = false
+                        isKuldeviHeroDeleted = true
+                        ecosystemStore.setKuldeviHeroDeleted(true)
+                        heritageRecords
+                            .filter { rec ->
+                                val recTitle = rec.displayTitle(language).trim()
+                                FamilyHeritageHelper.normalizeCategoryCode(rec.category) == FamilyHeritageHelper.CAT_KULDEVI &&
+                                    (recTitle.equals(targetTitle, ignoreCase = true) ||
+                                        rec.gujaratiTitle.contains("ચામુંડા") ||
+                                        rec.title.contains("Chamunda", ignoreCase = true))
+                            }
+                            .forEach { matching ->
+                                ecosystemStore.markCommunityRecordDeleted(matching.id)
+                                onDeleteRecord(matching.id)
+                            }
+                        Toast.makeText(
+                            context,
+                            if (isGu) "સફળતાપૂર્વક ડીલીટ થઈ ગયું." else "Deleted successfully.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("heritage_confirm_delete_btn")
+                ) {
+                    Text(if (isGu) "હા, ડીલીટ કરો" else "Yes, Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteKuldeviHero = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("heritage_cancel_delete_btn")
+                ) {
+                    Text(if (isGu) "રદ કરો" else "Cancel", color = sageAccent)
+                }
+            }
+        )
+    }
+
     val deleteTarget = recordPendingDelete
     if (deleteTarget != null) {
         val isBalGopalDelete = deleteTarget.moduleType == "BAL_GOKUL"
+        val targetTitle = deleteTarget.displayTitle(language)
         AlertDialog(
             onDismissRequest = { recordPendingDelete = null },
             title = {
@@ -786,18 +865,21 @@ fun HeritageAndBalGokulScreen(
                     text = if (isBalGopalDelete) {
                         if (isGu) "બાળ ગોપાલ પોસ્ટ કાઢી નાખો?" else "Delete Bal Gopal Post?"
                     } else {
-                        if (isGu) "વારસાની નોંધ કાઢી નાખો?" else "Delete Heritage Record?"
+                        if (isGu) "વિગત ડીલીટ કરો" else "Delete Entry"
                     },
                     fontFamily = NotoSansGujaratiFamily,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = sageAccent
                 )
             },
             text = {
                 Text(
-                    text = if (isGu) {
-                        "\"${deleteTarget.displayTitle(language)}\" ને કાયમ માટે દૂર કરવામાં આવશે."
+                    text = if (isBalGopalDelete) {
+                        if (isGu) "\"$targetTitle\" ને કાયમ માટે દૂર કરવામાં આવશે."
+                        else "\"$targetTitle\" will be permanently removed."
                     } else {
-                        "\"${deleteTarget.displayTitle(language)}\" will be permanently removed."
+                        if (isGu) "શું તમે ખરેખર \"$targetTitle\" ને કાયમ માટે ડીલીટ કરવા માંગો છો?"
+                        else "Are you sure you want to permanently delete \"$targetTitle\"?"
                     },
                     fontFamily = NotoSansGujaratiFamily
                 )
@@ -806,21 +888,55 @@ fun HeritageAndBalGokulScreen(
                 Button(
                     onClick = {
                         val id = deleteTarget.id
+                        val isChamundaEntry = !isBalGopalDelete && (
+                            deleteTarget.gujaratiTitle.contains("ચામુંડા") ||
+                                deleteTarget.title.contains("Chamunda", ignoreCase = true) ||
+                                targetTitle.equals(heroData.kuldeviName, ignoreCase = true)
+                            )
                         recordPendingDelete = null
+                        if (!isBalGopalDelete) {
+                            ecosystemStore.markCommunityRecordDeleted(id)
+                            if (isChamundaEntry) {
+                                isKuldeviHeroDeleted = true
+                                ecosystemStore.setKuldeviHeroDeleted(true)
+                            }
+                        }
                         onDeleteRecord(id)
+                        if (!isBalGopalDelete) {
+                            Toast.makeText(
+                                context,
+                                if (isGu) "સફળતાપૂર્વક ડીલીટ થઈ ગયું." else "Deleted successfully.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFFB91C1C),
                         contentColor = Color.White
                     ),
-                    modifier = Modifier.testTag("heritage_confirm_delete_btn")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("heritage_confirm_delete_btn")
                 ) {
-                    Text(if (isGu) "કાઢી નાખો" else "Delete", color = Color.White)
+                    Text(
+                        text = if (isBalGopalDelete) {
+                            if (isGu) "કાઢી નાખો" else "Delete"
+                        } else {
+                            if (isGu) "હા, ડીલીટ કરો" else "Yes, Delete"
+                        },
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { recordPendingDelete = null }) {
-                    Text(if (isGu) "રદ કરો" else "Cancel")
+                TextButton(
+                    onClick = { recordPendingDelete = null },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("heritage_cancel_delete_btn")
+                ) {
+                    Text(if (isGu) "રદ કરો" else "Cancel", color = sageAccent)
                 }
             }
         )

@@ -29,7 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -100,7 +100,8 @@ fun HeritageKuldeviHeroCard(
     heroData: KuldeviHeroData,
     isGu: Boolean,
     onOpenMap: (String, String) -> Unit,
-    onShareTemple: () -> Unit
+    onShareTemple: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     var darshanExpanded by remember { mutableStateOf(false) }
 
@@ -161,6 +162,27 @@ fun HeritageKuldeviHeroCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (onDelete != null) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("kuldevi_hero_delete_btn")
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFFFEF2F2).copy(alpha = 0.94f),
+                                border = BorderStroke(1.dp, HeritageAntiqueGold)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = if (isGu) "ડીલીટ કરો" else "Delete",
+                                    tint = Color(0xFFB91C1C),
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -581,17 +603,17 @@ fun HeritageArchiveCard(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("heritage_delete_${record.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = if (isGu) "કાઢી નાખો" else "Delete",
-                                tint = mutedColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("heritage_delete_${record.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = if (isGu) "ડીલીટ કરો" else "Delete",
+                            tint = Color(0xFFB91C1C),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

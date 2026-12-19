@@ -113,79 +113,135 @@ internal val StudioSoftSage = Color(0xFFE8F0EC)
 fun SmartNotebookStudioViewerDialog(
     output: StudioOutput,
     language: AppLanguage,
+    sources: List<com.example.data.NotebookSource> = emptyList(),
     onDismiss: () -> Unit,
     onShareText: (title: String, body: String) -> Unit,
-    onUpdateProgress: (completedCount: Int, totalCount: Int) -> Unit = { _, _ -> }
+    onUpdateProgress: (completedCount: Int, totalCount: Int) -> Unit = { _, _ -> },
+    onRegenerate: () -> Unit = {},
+    onFeedbackChange: (Int) -> Unit = {},
+    onSavePayload: (newTitle: String, newPayloadJson: String) -> Unit = { _, _ -> },
+    onUpdateFlashcardStatuses: (Map<String, String>, Int) -> Unit = { _, _ -> },
+    onUpdateQuizProgress: (Map<String, Int>, Int, Int) -> Unit = { _, _, _ -> },
+    onExplainFlashcard: (String, String, (Result<String>) -> Unit) -> Unit = { _, _, cb ->
+        cb(Result.failure(IllegalStateException("Unavailable")))
+    }
 ) {
     val isGu = language == AppLanguage.GUJARATI
     val dark = isSystemInDarkTheme()
-    val pageBg = if (dark) Color(0xFF131916) else HomeCreamBackground
+    val pageBg = if (dark) Color(0xFF111814) else HomeCreamBackground
     val accent = if (dark) RoyalSageGreenDarkAccent else RoyalSageGreen
+    val cardBg = if (dark) HomeCardDarkSurface else Color.White
+
+    if (output.toolType == StudioToolType.MIND_MAP) {
+        val payload = remember(output.payloadJson) {
+            runCatching { SmartNotebookHelper.parseMindMapPayload(output.payloadJson) }
+                .getOrElse { MindMapPayload(output.title, emptyList()) }
+        }
+        InteractiveMindMapDialog(
+            title = output.title,
+            payload = payload,
+            sources = sources,
+            sourceCount = output.sourceCount,
+            feedback = output.feedback,
+            isGu = isGu,
+            dark = dark,
+            onDismiss = onDismiss,
+            onShare = {
+                val summary = SmartNotebookHelper.buildStudioShareSummary(
+                    output.toolType,
+                    output.title,
+                    output.payloadJson,
+                    isGu
+                )
+                onShareText(output.title, summary)
+            },
+            onRegenerate = onRegenerate,
+            onFeedbackChange = onFeedbackChange
+        )
+        return
+    }
+
+    var showSourcesDialog by remember { mutableStateOf(false) }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var isPlaying by remember(output.id) { mutableStateOf(false) }
+    var editCounter by remember(output.id) { mutableIntStateOf(0) }
+    var expandAllCounter by remember(output.id) { mutableIntStateOf(0) }
+    var collapseAllCounter by remember(output.id) { mutableIntStateOf(0) }
+
+    val supportsPlay = output.toolType in setOf(
+        StudioToolType.COMICS,
+        StudioToolType.SLIDE_DECK
+    )
+    val supportsEdit = output.toolType in setOf(
+        StudioToolType.COMICS,
+        StudioToolType.INFOGRAPHIC,
+        StudioToolType.SLIDE_DECK,
+        StudioToolType.FLASHCARDS,
+        StudioToolType.REPORTS
+    )
+
+    val overflowExtras = remember(output.toolType, isGu) {
+        buildList {
+            if (output.toolType == StudioToolType.REPORTS) {
+                add(StudioOverflowAction(if (isGu) "બધા વિભાગો ખોલો" else "Expand all") { expandAllCounter += 1 })
+                add(StudioOverflowAction(if (isGu) "બધા વિભાગો બંધ કરો" else "Collapse all") { collapseAllCounter += 1 })
+            }
+            if (supportsEdit) {
+                add(StudioOverflowAction(if (isGu) "સંપાદિત કરો" else "Edit content") { editCounter += 1 })
+            }
+        }
+    }
+
+    val effectiveSourceCount = output.sourceCount.coerceAtLeast(sources.size)
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
     ) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("studio_viewer_dialog_${output.toolType.name.lowercase()}"),
             containerColor = pageBg,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = pageBg),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.testTag("studio_viewer_close_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = if (isGu) "બંધ કરો" else "Close",
-                                tint = accent
+                if (!isFullscreen) {
+                    StudioViewerTopChrome(
+                        title = output.title.ifBlank { if (isGu) output.toolType.guTitle else output.toolType.enTitle },
+                        sourceCount = effectiveSourceCount,
+                        isGu = isGu,
+                        dark = dark,
+                        onBack = onDismiss,
+                        onClose = onDismiss,
+                        onViewSources = { showSourcesDialog = true },
+                        onPlayClick = if (supportsPlay) ({ isPlaying = !isPlaying }) else null,
+                        isPlaying = isPlaying,
+                        onEditClick = if (supportsEdit) ({ editCounter += 1 }) else null,
+                        onShareClick = {
+                            val summary = SmartNotebookHelper.buildStudioShareSummary(
+                                output.toolType,
+                                output.title,
+                                output.payloadJson,
+                                isGu
                             )
-                        }
-                    },
-                    title = {
-                        Column {
-                            Text(
-                                text = "${output.toolType.emoji} ${output.title}",
-                                fontFamily = NavinAiGujaratiSerifFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.5.sp,
-                                color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (isGu) output.toolType.guSubtitle else output.toolType.enSubtitle,
-                                fontSize = 11.5.sp,
-                                color = HomeMutedGray,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                val summary = SmartNotebookHelper.buildStudioShareSummary(
-                                    output.toolType,
-                                    output.title,
-                                    output.payloadJson,
-                                    isGu
-                                )
-                                onShareText(output.title, summary)
-                            },
-                            modifier = Modifier.testTag("studio_viewer_share_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Share,
-                                contentDescription = if (isGu) "શેર કરો" else "Share",
-                                tint = accent
-                            )
-                        }
-                    }
-                )
+                            onShareText(output.title, summary)
+                        },
+                        onOpenInNewClick = { isFullscreen = true },
+                        onRegenerateClick = onRegenerate,
+                        overflowActions = overflowExtras
+                    )
+                }
+            },
+            bottomBar = {
+                if (!isFullscreen) {
+                    StudioViewerFeedbackFooter(
+                        feedback = output.feedback,
+                        isGu = isGu,
+                        dark = dark,
+                        isReport = output.toolType == StudioToolType.REPORTS,
+                        onFeedbackChange = onFeedbackChange
+                    )
+                }
             }
         ) { innerPadding ->
             Box(
@@ -209,29 +265,45 @@ fun SmartNotebookStudioViewerDialog(
                         VideoExplainerViewer(payload = payload, isGu = isGu)
                     }
                     StudioToolType.MIND_MAP -> {
-                        val payload = remember(output.payloadJson) {
-                            runCatching { SmartNotebookHelper.parseMindMapPayload(output.payloadJson) }
-                                .getOrElse { MindMapPayload(output.title, emptyList()) }
-                        }
-                        MindMapViewer(payload = payload, isGu = isGu)
+                        // Handled above via InteractiveMindMapDialog
                     }
                     StudioToolType.SLIDE_DECK -> {
                         val payload = remember(output.payloadJson) {
                             runCatching { SmartNotebookHelper.parseSlideDeckPayload(output.payloadJson) }
                                 .getOrElse { SlideDeckPayload(output.title, emptyList()) }
                         }
-                        SlideDeckViewer(payload = payload, language = language)
+                        NotebookSlideDeckViewer(
+                            payload = payload,
+                            language = language,
+                            dark = dark,
+                            slideshowMode = isPlaying,
+                            onExitSlideshow = { isPlaying = false },
+                            editRequestCounter = editCounter,
+                            onSaveEditedPayload = { edited ->
+                                onSavePayload(edited.deckTitle, SmartNotebookHelper.slideDeckToJson(edited))
+                            }
+                        )
                     }
                     StudioToolType.FLASHCARDS -> {
                         val payload = remember(output.payloadJson) {
                             runCatching { SmartNotebookHelper.parseFlashcardsPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.FlashcardsPayload(output.title, emptyList()) }
                         }
-                        FlashcardsViewer(
+                        NotebookFlashcardsViewer(
                             payload = payload,
+                            initialStatuses = output.flashcardStatuses,
                             isGu = isGu,
-                            initialMasteredCount = output.completedCount,
-                            onProgressUpdate = onUpdateProgress
+                            dark = dark,
+                            editRequestCounter = editCounter,
+                            onStatusesChange = { map, total ->
+                                onUpdateFlashcardStatuses(map, total)
+                                val known = map.values.count { it == com.example.data.FlashcardMastery.KNOW.name }
+                                onUpdateProgress(known, total)
+                            },
+                            onSaveEditedPayload = { edited ->
+                                onSavePayload(edited.deckTitle, SmartNotebookHelper.flashcardsToJson(edited))
+                            },
+                            onExplainCard = onExplainFlashcard
                         )
                     }
                     StudioToolType.QUIZ -> {
@@ -239,10 +311,15 @@ fun SmartNotebookStudioViewerDialog(
                             runCatching { SmartNotebookHelper.parseQuizPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.QuizPayload(output.title, emptyList()) }
                         }
-                        QuizViewer(
+                        NotebookQuizViewer(
                             payload = payload,
+                            initialSelections = output.quizSelections,
                             isGu = isGu,
-                            onProgressUpdate = onUpdateProgress
+                            dark = dark,
+                            onQuizProgressChange = { selections, score, total ->
+                                onUpdateQuizProgress(selections, score, total)
+                                onUpdateProgress(selections.size, total)
+                            }
                         )
                     }
                     StudioToolType.INFOGRAPHIC -> {
@@ -250,25 +327,91 @@ fun SmartNotebookStudioViewerDialog(
                             runCatching { SmartNotebookHelper.parseInfographicPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.InfographicPayload(output.title, "", emptyList(), emptyList(), "") }
                         }
-                        InfographicViewer(payload = payload, isGu = isGu)
+                        NotebookInfographicViewer(
+                            payload = payload,
+                            isGu = isGu,
+                            dark = dark,
+                            editRequestCounter = editCounter,
+                            onSaveEditedPayload = { edited ->
+                                onSavePayload(edited.title, SmartNotebookHelper.infographicToJson(edited))
+                            }
+                        )
                     }
                     StudioToolType.REPORTS -> {
                         val payload = remember(output.payloadJson) {
                             runCatching { SmartNotebookHelper.parseReportPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.ReportPayload(output.title, output.payloadJson) }
                         }
-                        ReportViewer(payload = payload, language = language)
+                        NotebookReportsViewer(
+                            payload = payload,
+                            language = language,
+                            dark = dark,
+                            editRequestCounter = editCounter,
+                            expandAllSignal = expandAllCounter,
+                            collapseAllSignal = collapseAllCounter,
+                            onSaveEditedPayload = { edited ->
+                                onSavePayload(edited.title, SmartNotebookHelper.reportToJson(edited))
+                            }
+                        )
+                    }
+                    StudioToolType.SITES -> {
+                        val payload = remember(output.payloadJson) {
+                            runCatching { SmartNotebookHelper.parseSitesPayload(output.payloadJson) }
+                                .getOrElse { com.example.data.SitesPayload(output.title, "", "", emptyList()) }
+                        }
+                        SitesGuideViewer(payload = payload, isGu = isGu, dark = dark)
                     }
                     StudioToolType.COMICS -> {
                         val payload = remember(output.payloadJson) {
                             runCatching { SmartNotebookHelper.parseComicsPayload(output.payloadJson) }
                                 .getOrElse { com.example.data.ComicsPayload(output.title, emptyList()) }
                         }
-                        ComicsViewer(payload = payload, isGu = isGu)
+                        NotebookComicsViewer(
+                            payload = payload,
+                            isGu = isGu,
+                            dark = dark,
+                            isPlaying = isPlaying,
+                            onStopPlaying = { isPlaying = false },
+                            editRequestCounter = editCounter,
+                            onSaveEditedPayload = { edited ->
+                                onSavePayload(edited.storyTitle, SmartNotebookHelper.comicsToJson(edited))
+                            }
+                        )
+                    }
+                }
+
+                if (isFullscreen) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
+                            .clip(CircleShape)
+                            .clickable { isFullscreen = false }
+                            .testTag("studio_exit_fullscreen_btn"),
+                        shape = CircleShape,
+                        color = cardBg,
+                        border = BorderStroke(1.dp, StudioGold),
+                        shadowElevation = 4.dp
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = if (isGu) "ફુલસ્ક્રીન બંધ કરો" else "Exit fullscreen",
+                            tint = accent,
+                            modifier = Modifier.padding(12.dp).size(20.dp)
+                        )
                     }
                 }
             }
         }
+    }
+
+    if (showSourcesDialog) {
+        StudioSourcesDialog(
+            sources = sources,
+            isGu = isGu,
+            dark = dark,
+            onDismiss = { showSourcesDialog = false }
+        )
     }
 }
 

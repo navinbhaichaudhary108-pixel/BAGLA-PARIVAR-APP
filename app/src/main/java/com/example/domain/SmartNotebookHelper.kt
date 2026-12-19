@@ -17,6 +17,9 @@ import com.example.data.NotebookSource
 import com.example.data.QuizPayload
 import com.example.data.QuizQuestionItem
 import com.example.data.ReportPayload
+import com.example.data.ReportSection
+import com.example.data.SiteSection
+import com.example.data.SitesPayload
 import com.example.data.SlideDeckPayload
 import com.example.data.SmartNotebook
 import com.example.data.StudioToolType
@@ -108,13 +111,32 @@ object SmartNotebookHelper {
     }
 
     fun formatNotebookMetaLine(sourceCount: Int, timestampMillis: Long, isGu: Boolean): String {
-        val dateStr = SimpleDateFormat("MMMM dd, yyyy", Locale.US).format(Date(timestampMillis))
+        val dateStr = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(timestampMillis))
         val sourceText = if (isGu) {
             "$sourceCount સ્ત્રોત"
         } else {
             if (sourceCount == 1) "1 source" else "$sourceCount sources"
         }
         return "$sourceText • $dateStr"
+    }
+
+    fun buildFallbackSourceSummary(sources: List<NotebookSource>, isGu: Boolean): String {
+        val active = sources.filter { it.selected }
+        if (active.isEmpty()) return ""
+        return buildString {
+            active.take(3).forEach { src ->
+                val cleanSnippet = src.summary.ifBlank { src.contentText.trim().take(280) }
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (cleanSnippet.isNotEmpty()) {
+                    appendLine("**${src.title}** — $cleanSnippet")
+                    appendLine()
+                }
+            }
+            if (isEmpty()) {
+                append(if (isGu) "તમારા સ્ત્રોતો તૈયાર છે. નીચે પ્રશ્ન પૂછો." else "Your sources are ready. Ask a question below.")
+            }
+        }.trim()
     }
 
     fun buildGroundedSourceContext(
@@ -209,6 +231,7 @@ object SmartNotebookHelper {
                         .put("reportMarkdown", joined.ifBlank { rawResponse.trim() })
                         .toString()
                 }
+                StudioToolType.SITES -> "sections"
                 StudioToolType.COMICS -> "panels"
             }
             return JSONObject()
@@ -521,6 +544,17 @@ object SmartNotebookHelper {
                     val p = parseReportPayload(payloadJson)
                     "📝 ${p.title}\n\n${p.reportMarkdown.take(1500)}"
                 }
+                StudioToolType.SITES -> {
+                    val p = parseSitesPayload(payloadJson)
+                    buildString {
+                        appendLine("🌐 ${p.siteTitle}")
+                        if (p.tagline.isNotBlank()) appendLine(p.tagline)
+                        p.sections.forEach { s ->
+                            appendLine("\n## ${s.heading}")
+                            appendLine(s.summary)
+                        }
+                    }
+                }
                 StudioToolType.COMICS -> {
                     val p = parseComicsPayload(payloadJson)
                     buildString {
@@ -532,4 +566,176 @@ object SmartNotebookHelper {
         }.getOrElse {
             "${toolType.emoji} $title (${if (isGu) "બગલા સ્માર્ટ નોટબુક" else "Bagla Smart Notebook"})"
         }.trim()
+
+    fun parseSitesPayload(jsonText: String): SitesPayload {
+        val o = JSONObject(stripJsonCodeFence(jsonText))
+        val arr = o.optJSONArray("sections") ?: JSONArray()
+        val sections = buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val hArr = item.optJSONArray("highlights") ?: JSONArray()
+                val highlights = (0 until hArr.length()).mapNotNull {
+                    hArr.optString(it).trim().takeIf { s -> s.isNotEmpty() }
+                }
+                val heading = item.optString("heading").trim()
+                if (heading.isNotEmpty()) {
+                    add(
+                        SiteSection(
+                            heading = heading,
+                            summary = item.optString("summary").trim(),
+                            highlights = highlights
+                        )
+                    )
+                }
+            }
+        }
+        return SitesPayload(
+            siteTitle = o.optString("siteTitle").ifBlank { o.optString("title").ifBlank { "સ્ટડી ગાઇડ સાઇટ" } },
+            tagline = o.optString("tagline").trim(),
+            heroSummary = o.optString("heroSummary").trim(),
+            sections = sections
+        )
+    }
+
+    /**
+     * Splits a source document into logical folios/pages for the Source Workbench & Translation Tool.
+     */
+    fun splitSourceIntoPages(source: NotebookSource): List<String> {
+        val raw = source.contentText.trim()
+        if (raw.isEmpty()) return listOf("")
+        // Explicit form-feed or page markers
+        val explicitSplits = when {
+            raw.contains("\u000C") -> raw.split("\u000C")
+            Regex("""(?m)^---\s*page\s*\d+\s*---$""", RegexOption.IGNORE_CASE).containsMatchIn(raw) ->
+                raw.split(Regex("""(?m)^---\s*page\s*\d+\s*---$""", RegexOption.IGNORE_CASE))
+            Regex("""(?m)^(?:\[?\s*(?:page|પાનું)\s+\d+\s*\]?)$""", RegexOption.IGNORE_CASE).containsMatchIn(raw) ->
+                raw.split(Regex("""(?m)^(?:\[?\s*(?:page|પાનું)\s+\d+\s*\]?)$""", RegexOption.IGNORE_CASE))
+            else -> emptyList()
+        }.map { it.trim() }.filter { it.isNotEmpty() }
+        if (explicitSplits.size >= 2) return explicitSplits
+
+        // Chunk by paragraphs (~700 chars per folio) if content is long
+        if (raw.length <= 850) return listOf(raw)
+        val paragraphs = raw.split(Regex("""\n\s*\n""")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (paragraphs.size <= 1) {
+            return raw.chunked(750)
+        }
+        val pages = mutableListOf<String>()
+        val buf = StringBuilder()
+        for (p in paragraphs) {
+            if (buf.isNotEmpty() && buf.length + p.length > 750) {
+                pages.add(buf.toString().trim())
+                buf.clear()
+            }
+            if (buf.isNotEmpty()) buf.append("\n\n")
+            buf.append(p)
+        }
+        if (buf.isNotEmpty()) pages.add(buf.toString().trim())
+        return pages.ifEmpty { listOf(raw) }
+    }
+
+    /**
+     * Parses a Markdown report into collapsible section cards (e.g., "Introduction", "Key Points").
+     */
+    fun parseReportSections(markdown: String, fallbackHeading: String): List<ReportSection> {
+        val cleaned = markdown.trim()
+        if (cleaned.isEmpty()) return emptyList()
+        val lines = cleaned.lines()
+        val sections = mutableListOf<ReportSection>()
+        var currentHeading = fallbackHeading
+        val bodyBuf = StringBuilder()
+
+        fun flush() {
+            val body = bodyBuf.toString().trim()
+            if (body.isNotEmpty() || sections.isNotEmpty()) {
+                sections.add(ReportSection(heading = currentHeading, bodyMarkdown = body))
+            }
+            bodyBuf.clear()
+        }
+
+        val headingRegex = Regex("""^#{1,2}\s+(.+)$""")
+        for (line in lines) {
+            val match = headingRegex.find(line.trim())
+            if (match != null) {
+                if (bodyBuf.toString().trim().isNotEmpty()) {
+                    flush()
+                }
+                currentHeading = match.groupValues[1].trim()
+            } else {
+                bodyBuf.appendLine(line)
+            }
+        }
+        flush()
+        return sections.filter { it.heading.isNotBlank() && it.bodyMarkdown.isNotBlank() }
+            .ifEmpty { listOf(ReportSection(heading = fallbackHeading, bodyMarkdown = cleaned)) }
+    }
+
+    fun comicsToJson(payload: ComicsPayload): String = JSONObject().apply {
+        put("storyTitle", payload.storyTitle)
+        put("panels", JSONArray().apply {
+            payload.panels.forEach { p ->
+                put(JSONObject().apply {
+                    put("panelNumber", p.panelNumber)
+                    put("setting", p.setting)
+                    put("speaker", p.speaker)
+                    put("dialogue", p.dialogue)
+                    put("caption", p.caption)
+                })
+            }
+        })
+    }.toString()
+
+    fun infographicToJson(payload: InfographicPayload): String = JSONObject().apply {
+        put("title", payload.title)
+        put("subtitle", payload.subtitle)
+        put("stats", JSONArray().apply {
+            payload.stats.forEach { s ->
+                put(JSONObject().apply {
+                    put("value", s.value)
+                    put("label", s.label)
+                })
+            }
+        })
+        put("comparisons", JSONArray().apply {
+            payload.comparisons.forEach { r ->
+                put(JSONObject().apply {
+                    put("topic", r.topic)
+                    put("detail", r.detail)
+                })
+            }
+        })
+        put("keyTakeaway", payload.keyTakeaway)
+    }.toString()
+
+    fun slideDeckToJson(payload: SlideDeckPayload): String = JSONObject().apply {
+        put("deckTitle", payload.deckTitle)
+        put("slides", JSONArray().apply {
+            payload.slides.forEach { s ->
+                put(JSONObject().apply {
+                    put("title", s.title)
+                    put("subtitle", s.subtitle)
+                    put("bullets", JSONArray().apply { s.bullets.forEach { put(it) } })
+                    put("takeaway", s.takeaway)
+                })
+            }
+        })
+    }.toString()
+
+    fun flashcardsToJson(payload: FlashcardsPayload): String = JSONObject().apply {
+        put("deckTitle", payload.deckTitle)
+        put("cards", JSONArray().apply {
+            payload.cards.forEach { c ->
+                put(JSONObject().apply {
+                    put("frontQuestion", c.frontQuestion)
+                    put("backAnswer", c.backAnswer)
+                    put("hint", c.hint)
+                })
+            }
+        })
+    }.toString()
+
+    fun reportToJson(payload: ReportPayload): String = JSONObject().apply {
+        put("title", payload.title)
+        put("reportMarkdown", payload.reportMarkdown)
+    }.toString()
 }

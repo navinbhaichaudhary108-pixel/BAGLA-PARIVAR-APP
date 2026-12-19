@@ -1,9 +1,12 @@
 package com.example.ai
 
 import com.example.data.AppLanguage
+import com.example.data.ChatResponseLength
+import com.example.data.ChatResponseStyle
 import com.example.data.LocalEcosystemStore
 import com.example.data.NotebookChatMessage
 import com.example.data.NotebookSource
+import com.example.data.ResearchMode
 import com.example.data.StudioToolType
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.SmartNotebookHelper
@@ -25,6 +28,14 @@ data class ExtractedWebContent(
     val title: String,
     val text: String,
     val isYouTube: Boolean
+)
+
+data class WebResearchResult(
+    val query: String,
+    val mode: ResearchMode,
+    val reportText: String,
+    val summary: String,
+    val discoveredSources: List<GroundingSource>
 )
 
 /**
@@ -57,25 +68,34 @@ class SmartNotebookAiEngine(
     suspend fun extractTextFromAttachment(
         attachment: GeminiInlineAttachment,
         isPdf: Boolean,
-        language: AppLanguage
+        language: AppLanguage,
+        isAudio: Boolean = false
     ): Pair<String, String> {
         val isGu = language == AppLanguage.GUJARATI
-        val sys = if (isGu) {
-            "તમે ચોક્કસ ગુજરાતી અને અંગ્રેજી OCR અને દસ્તાવેજ નિષ્ણાત છો. આપેલ ફોટો અથવા PDF માંથી બધું લખાણ સ્પષ્ટ રીતે કાઢી આપો અને અંતે ૩ લીટીનો ગુજરાતી સારાંશ આપો."
-        } else {
-            "You are an accurate Gujarati/English OCR and document reader. Extract all readable text faithfully and provide a 3-line summary."
+        val sys = when {
+            isAudio && isGu -> "તમે ચોક્કસ ગુજરાતી, હિન્દી અને અંગ્રેજી ઓડિયો ટ્રાન્સક્રિપ્શન નિષ્ણાત છો. ઓડિયોમાં બોલાયેલ બધી વિગતો લખો અને ૩ લીટીનો સારાંશ આપો."
+            isAudio -> "You are an accurate audio transcription specialist. Transcribe all spoken words faithfully and provide a 3-line summary."
+            isGu -> "તમે ચોક્કસ ગુજરાતી અને અંગ્રેજી OCR અને દસ્તાવેજ નિષ્ણાત છો. આપેલ ફોટો અથવા PDF માંથી બધું લખાણ સ્પષ્ટ રીતે કાઢી આપો અને અંતે ૩ લીટીનો ગુજરાતી સારાંશ આપો."
+            else -> "You are an accurate Gujarati/English OCR and document reader. Extract all readable text faithfully and provide a 3-line summary."
         }
-        val prompt = if (isPdf) {
-            """
-            Read the attached PDF document thoroughly.
+        val prompt = when {
+            isAudio -> """
+            Listen carefully to the attached audio recording and transcribe/summarize its key content.
             Return ONLY valid JSON with keys:
             {
-              "extractedText": "Full clean extracted text and key points from the PDF (preserve Gujarati/English accurately)",
+              "extractedText": "Complete accurate transcription and key spoken points from the audio",
               "summary": "Concise 2-3 sentence summary in ${if (isGu) "Gujarati" else "English"}"
             }
             """.trimIndent()
-        } else {
-            """
+            isPdf -> """
+            Read the attached document thoroughly.
+            Return ONLY valid JSON with keys:
+            {
+              "extractedText": "Full clean extracted text and key points from the document (preserve Gujarati/English accurately)",
+              "summary": "Concise 2-3 sentence summary in ${if (isGu) "Gujarati" else "English"}"
+            }
+            """.trimIndent()
+            else -> """
             Perform high-accuracy OCR on the attached photo/page (handwritten or printed Gujarati/English/Hindi).
             Return ONLY valid JSON with keys:
             {
@@ -160,6 +180,68 @@ class SmartNotebookAiEngine(
             title = title.take(90),
             text = cleanedText.ifBlank { "URL: $safeUrl" },
             isYouTube = false
+        )
+    }
+
+    suspend fun performWebResearch(
+        query: String,
+        mode: ResearchMode,
+        language: AppLanguage
+    ): WebResearchResult {
+        val isGu = language == AppLanguage.GUJARATI
+        val langInstr = if (isGu) "natural Gujarati (with key English terms in parentheses)" else "clear English"
+        val depthInstr = when (mode) {
+            ResearchMode.FAST -> """
+                Perform FAST RESEARCH using live web search.
+                Provide a crisp, well-organized synthesis in $langInstr with:
+                - 4 to 6 high-signal bullet takeaways (**Label:** detail)
+                - Verified facts, dates, and primary source highlights.
+            """.trimIndent()
+            ResearchMode.DEEP -> """
+                Perform DEEP RESEARCH using live web search.
+                Produce an in-depth, structured research report in $langInstr with:
+                - ## Overview & Context
+                - ## Key Findings & Data Points
+                - ## Detailed Analysis & Perspectives
+                - ## Practical Summary / Takeaways
+                Cite specific facts, dates, figures, and authoritative references thoroughly.
+            """.trimIndent()
+        }
+        val streamRes = geminiClient.streamGeminiResponse(
+            apiKey = requireApiKey(),
+            systemInstruction = "You are Bagla Smart Notebook Web Researcher. Ground every claim using live Google Search results.",
+            history = emptyList(),
+            userPrompt = "Topic / Query: $query\n\n$depthInstr",
+            enableGoogleSearch = true,
+            timeoutPerAttemptMs = if (mode == ResearchMode.DEEP) 60_000L else 40_000L,
+            store = ecosystemStore,
+            onChunk = {}
+        )
+        val fullBody = buildString {
+            appendLine(streamRes.text.trim())
+            if (streamRes.groundingSources.isNotEmpty()) {
+                appendLine()
+                appendLine(if (isGu) "### 🔗 વેબ સોર્સ લિંક્સ" else "### 🔗 Web Source References")
+                streamRes.groundingSources.forEach { src ->
+                    appendLine("- **${src.title.ifBlank { src.uri }}**: ${src.uri}")
+                }
+            }
+        }.trim()
+        val firstSummary = streamRes.text.trim()
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .take(3)
+            .joinToString(" ")
+            .take(220)
+            .ifBlank { fullBody.take(200) }
+
+        return WebResearchResult(
+            query = query.trim(),
+            mode = mode,
+            reportText = fullBody,
+            summary = firstSummary,
+            discoveredSources = streamRes.groundingSources
         )
     }
 
@@ -271,6 +353,8 @@ class SmartNotebookAiEngine(
         history: List<NotebookChatMessage>,
         question: String,
         language: AppLanguage,
+        responseStyle: ChatResponseStyle = ChatResponseStyle.BALANCED,
+        responseLength: ChatResponseLength = ChatResponseLength.NORMAL,
         onChunk: (String) -> Unit
     ): String {
         val isGu = language == AppLanguage.GUJARATI
@@ -279,11 +363,14 @@ class SmartNotebookAiEngine(
         val systemInstruction = """
             You are "${if (isGu) "બગલા સ્માર્ટ નોટબુક AI" else "Bagla Smart Notebook AI"}" (Google NotebookLM-style grounded study & document assistant).
             Notebook: $notebookTitle
+            RESPONSE STYLE: ${responseStyle.promptHint}
+            RESPONSE LENGTH: ${responseLength.promptHint}
             STRICT GROUNDING RULES:
             1. Answer strictly using the PROVIDED SOURCES below.
             2. Always cite supporting sources inline using $citeExample, etc.
-            3. If the sources do not contain the answer, clearly state that in ${if (isGu) "polite Gujarati" else "English"} instead of inventing facts.
-            4. Respond in clean, well-structured ${if (isGu) "Gujarati (with key English terms in parentheses)" else "English"} using crisp bullet points.
+            3. Highlight key concepts using **bold** markdown.
+            4. If the sources do not contain the answer, clearly state that in ${if (isGu) "polite Gujarati" else "English"} instead of inventing facts.
+            5. Respond in clean, well-structured ${if (isGu) "Gujarati (with key English terms in parentheses)" else "English"} using crisp bullet points.
 
             PROVIDED SOURCES:
             $sourceContext
@@ -308,10 +395,18 @@ class SmartNotebookAiEngine(
         toolType: StudioToolType,
         notebookTitle: String,
         sources: List<NotebookSource>,
-        language: AppLanguage
+        language: AppLanguage,
+        audioLanguageOverride: String? = null,
+        immersiveAudio: Boolean = false
     ): Pair<String, String> {
         val isGu = language == AppLanguage.GUJARATI
-        val langLabel = if (isGu) "Gujarati (with key English technical terms in parentheses)" else "English"
+        val langLabel = if (toolType == StudioToolType.AUDIO && !audioLanguageOverride.isNullOrBlank()) {
+            audioLanguageOverride
+        } else if (isGu) {
+            "Gujarati (with key English technical terms in parentheses)"
+        } else {
+            "English"
+        }
         val sourceContext = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 25_000)
         if (sourceContext.isBlank()) {
             throw IllegalStateException(
@@ -324,9 +419,19 @@ class SmartNotebookAiEngine(
             StudioToolType.AUDIO -> {
                 val host1 = if (isGu) "આરવ" else "Aarav"
                 val host2 = if (isGu) "મીરા" else "Meera"
-                val durationSample = if (isGu) "3 મિનિટ" else "3 mins"
+                val durationSample = if (immersiveAudio) {
+                    if (isGu) "5 મિનિટ (ઇમર્સિવ)" else "5 mins (Immersive)"
+                } else {
+                    if (isGu) "3 મિનિટ" else "3 mins"
+                }
+                val toneLine = if (immersiveAudio) {
+                    "Make it an IMMERSIVE deep-dive podcast with vivid storytelling, thoughtful back-and-forth reactions, and 10 to 12 lively turns."
+                } else {
+                    "Make it an engaging 2-host conversational study podcast (8 to 10 turns)."
+                }
                 """
-                Generate a 2-host conversational study podcast script in $langLabel between hosts "$host1" and "$host2" (8 to 10 engaging turns).
+                Generate a 2-host conversational study podcast script strictly in $langLabel between hosts "$host1" and "$host2".
+                $toneLine
                 Return ONLY valid JSON:
                 {
                   "title": "Catchy Audio Overview title",
@@ -433,6 +538,23 @@ class SmartNotebookAiEngine(
                 """.trimIndent()
             }
 
+            StudioToolType.SITES -> """
+                Generate a clean, web-style interactive study guide microsite in $langLabel with 4 to 5 well-structured sections.
+                Return ONLY valid JSON:
+                {
+                  "siteTitle": "Study Guide Site Title",
+                  "tagline": "Short crisp subtitle",
+                  "heroSummary": "2-sentence overview of the topic",
+                  "sections": [
+                    {
+                      "heading": "Section heading",
+                      "summary": "Clear 2-3 sentence explanation",
+                      "highlights": ["Key fact 1", "Key fact 2", "Key fact 3"]
+                    }
+                  ]
+                }
+            """.trimIndent()
+
             StudioToolType.COMICS -> {
                 val charHint = if (isGu) "(\"દાદાજી\" & \"આરવ\" or \"શિક્ષક\" & \"વિદ્યાર્થી\")" else "(\"Dadaji\" & \"Aarav\" or \"Teacher\" & \"Student\")"
                 val settingHint = if (isGu) "ગામનો ચોરો / શાળા વર્ગખંડ" else "Village Courtyard / Classroom"
@@ -481,8 +603,59 @@ class SmartNotebookAiEngine(
             .ifBlank { obj.optString("deckTitle") }
             .ifBlank { obj.optString("quizTitle") }
             .ifBlank { obj.optString("storyTitle") }
+            .ifBlank { obj.optString("siteTitle") }
             .ifBlank { obj.optString("centralTopic") }
             .ifBlank { "${if (isGu) toolType.guTitle else toolType.enTitle} — $notebookTitle" }
         return resolvedTitle to cleanJson
+    }
+
+    suspend fun translateSourcePage(
+        pageText: String,
+        targetLanguageLabel: String,
+        sourceTitle: String
+    ): String {
+        val clean = pageText.trim()
+        if (clean.isEmpty()) return ""
+        val prompt = """
+            Translate the following document page faithfully into $targetLanguageLabel.
+            Preserve headings, numbers, bullet points, legal/technical terms (keep key terms in parentheses when helpful), and paragraph structure.
+            Do NOT add commentary—return ONLY the translated text.
+
+            Document: $sourceTitle
+            Text:
+            ${clean.take(10_000)}
+        """.trimIndent()
+        return geminiClient.generateGeminiResponse(
+            apiKey = requireApiKey(),
+            systemInstruction = "You are a precise bilingual document translator specializing in Gujarati and English.",
+            prompt = prompt,
+            expectsJson = false,
+            timeoutPerAttemptMs = 45_000L,
+            store = ecosystemStore
+        ).trim()
+    }
+
+    suspend fun explainFlashcard(
+        question: String,
+        answer: String,
+        sources: List<NotebookSource>,
+        language: AppLanguage
+    ): String {
+        val isGu = language == AppLanguage.GUJARATI
+        val ctx = SmartNotebookHelper.buildGroundedSourceContext(sources, maxTotalChars = 10_000)
+        val prompt = """
+            Explain this flashcard concept clearly in 3-4 short, memorable sentences in ${if (isGu) "natural Gujarati (with key English terms in parentheses)" else "clear English"} so a student deeply understands WHY the answer is correct.
+            Question: $question
+            Answer: $answer
+            ${if (ctx.isNotBlank()) "Reference context:\n$ctx" else ""}
+        """.trimIndent()
+        return geminiClient.generateGeminiResponse(
+            apiKey = requireApiKey(),
+            systemInstruction = "You are a warm, crisp study tutor inside Bagla Smart Notebook.",
+            prompt = prompt,
+            expectsJson = false,
+            timeoutPerAttemptMs = 35_000L,
+            store = ecosystemStore
+        ).trim()
     }
 }

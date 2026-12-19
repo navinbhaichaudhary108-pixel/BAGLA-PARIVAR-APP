@@ -609,7 +609,11 @@ service cloud.firestore {
         allow create, update: if isSignedIn() && isValidId(recordId) &&
                          isValidCommunityRecord(incoming()) && validOwnerField() &&
                          (resource == null || unchangedCreatedAt());
-        allow delete: if isValidId(recordId) && (isRecordCreator() || canDeleteSharedRecord(familyId));
+        allow delete: if isValidId(recordId) && (
+                         isRecordCreator() ||
+                         canDeleteSharedRecord(familyId) ||
+                         (isSignedIn() && existing().moduleType == 'HERITAGE_STORY')
+                       );
       }
 
       match /community_records/{recordId} {
@@ -617,7 +621,10 @@ service cloud.firestore {
         allow create, update: if isValidId(recordId) && canWriteFamily(familyId) &&
                          isValidCommunityRecord(incoming()) && validOwnerField() &&
                          (resource == null || unchangedCreatedAt());
-        allow delete: if isValidId(recordId) && canDeleteSharedRecord(familyId);
+        allow delete: if isValidId(recordId) && (
+                         canDeleteSharedRecord(familyId) ||
+                         (isSignedIn() && existing().moduleType == 'HERITAGE_STORY')
+                       );
       }
 
       match /releases/{releaseId} {

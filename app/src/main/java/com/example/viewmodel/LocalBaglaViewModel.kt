@@ -568,6 +568,7 @@ class LocalBaglaViewModel(
             createdAt = record.createdAt ?: existing?.createdAt ?: Timestamp.now()
         )
         val updated = listOf(safe) + _communityRecords.value.filterNot { it.id == safe.id }
+        ecosystemStore.clearCommunityRecordDeleted(safe.id)
         _communityRecords.value = updated
         ecosystemStore.saveCommunityRecords(updated)
         logLocalActivity("ECO_${safe.moduleType}", safe.displayTitle(_language.value))
@@ -576,6 +577,7 @@ class LocalBaglaViewModel(
     }
 
     fun deleteCommunityRecord(recordId: String) {
+        ecosystemStore.markCommunityRecordDeleted(recordId)
         val updated = _communityRecords.value.filterNot { it.id == recordId }
         _communityRecords.value = updated
         ecosystemStore.saveCommunityRecords(updated)

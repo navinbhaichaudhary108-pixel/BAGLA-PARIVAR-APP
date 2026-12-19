@@ -11,12 +11,15 @@ import com.example.ai.GeminiInlineAttachment
 import com.example.ai.GeminiMissingKeyException
 import com.example.ai.SmartNotebookAiEngine
 import com.example.data.AppLanguage
+import com.example.data.ChatResponseLength
+import com.example.data.ChatResponseStyle
 import com.example.data.LocalEcosystemStore
 import com.example.data.NotebookChatMessage
 import com.example.data.NotebookFilterTab
 import com.example.data.NotebookRevisionStatus
 import com.example.data.NotebookSource
 import com.example.data.NotebookSourceType
+import com.example.data.ResearchMode
 import com.example.data.SmartNotebook
 import com.example.data.SmartNotebookStore
 import com.example.data.StudioOutput
@@ -43,12 +46,17 @@ data class SmartNotebookUiState(
     val errorMessage: String? = null,
     val statusNotice: String? = null,
     val activeStudioOutput: StudioOutput? = null,
+    val activeWorkbenchSourceId: String? = null,
     val needsApiKeySetup: Boolean = false,
     val pendingStudioRetryNotebookId: String? = null,
     val pendingStudioRetryTool: StudioToolType? = null
 ) {
     val activeNotebook: SmartNotebook?
         get() = activeNotebookId?.let { id -> notebooks.firstOrNull { it.id == id } }
+    val activeWorkbenchSource: NotebookSource?
+        get() = activeWorkbenchSourceId?.let { sid ->
+            activeNotebook?.sources?.firstOrNull { it.id == sid }
+        }
 }
 
 class SmartNotebookViewModel(
@@ -137,6 +145,10 @@ class SmartNotebookViewModel(
 
     fun openStudioOutput(output: StudioOutput?) {
         _uiState.update { it.copy(activeStudioOutput = output) }
+    }
+
+    fun openSourceWorkbench(sourceId: String?) {
+        _uiState.update { it.copy(activeWorkbenchSourceId = sourceId) }
     }
 
     fun createNotebook(
@@ -277,16 +289,132 @@ class SmartNotebookViewModel(
         type: NotebookSourceType,
         language: AppLanguage
     ) {
+        addCustomTypedSource(
+            notebookId = notebookId,
+            title = title,
+            contentText = contentText,
+            type = type,
+            uriOrUrl = "",
+            language = language
+        )
+    }
+
+    fun addCustomTypedSource(
+        notebookId: String,
+        title: String,
+        contentText: String,
+        type: NotebookSourceType,
+        uriOrUrl: String = "",
+        language: AppLanguage
+    ) {
         val cleanText = contentText.trim()
         if (cleanText.isEmpty()) return
+        val fallbackTitle = if (language == AppLanguage.GUJARATI) type.guLabel else type.enLabel
         val source = NotebookSource(
             id = "src_${UUID.randomUUID().toString().take(8)}",
-            title = title.trim().ifBlank { if (type == NotebookSourceType.VOICE_NOTE) "વૉઇસ નોટ" else "નોંધ" },
+            title = title.trim().ifBlank { fallbackTitle },
             type = type,
             contentText = cleanText,
-            summary = cleanText.take(180)
+            uriOrUrl = uriOrUrl.trim(),
+            summary = cleanText.take(200)
         )
         appendSourceAndRefreshOverview(notebookId, source, language)
+    }
+
+    fun addAnyFileSource(
+        context: Context,
+        notebookId: String,
+        uri: Uri,
+        language: AppLanguage,
+        fromDrive: Boolean = false
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val mime = NavinAiMediaHelpers.detectMimeType(context, uri).lowercase()
+        val displayName = NavinAiMediaHelpers.queryDisplayName(context, uri).orEmpty()
+        val lowerName = displayName.lowercase()
+
+        when {
+            mime.startsWith("text/") || lowerName.endsWith(".txt") || lowerName.endsWith(".md") ||
+                lowerName.endsWith(".csv") || lowerName.endsWith(".json") -> {
+                viewModelScope.launch {
+                    val textRes = NavinAiMediaHelpers.readPlainTextFromUri(context, uri)
+                    textRes.onSuccess { (name, text) ->
+                        val source = NotebookSource(
+                            id = "src_${UUID.randomUUID().toString().take(8)}",
+                            title = name.substringBeforeLast('.').ifBlank { if (fromDrive) "Drive Document" else "Text File" },
+                            type = if (fromDrive) NotebookSourceType.DRIVE_FILE else NotebookSourceType.PASTED_TEXT,
+                            contentText = text,
+                            uriOrUrl = uri.toString(),
+                            summary = text.take(200)
+                        )
+                        appendSourceAndRefreshOverview(notebookId, source, language)
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(errorMessage = formatAiError(err as? Exception ?: Exception(err), isGu))
+                        }
+                    }
+                }
+            }
+            mime.startsWith("image/") -> {
+                addPdfOrPhotoSource(context, notebookId, uri, isPdf = false, language = language, fromDrive = fromDrive)
+            }
+            mime.startsWith("audio/") -> {
+                addAudioFileSource(context, notebookId, uri, language, fromDrive = fromDrive)
+            }
+            else -> {
+                addPdfOrPhotoSource(context, notebookId, uri, isPdf = true, language = language, fromDrive = fromDrive)
+            }
+        }
+    }
+
+    private fun addAudioFileSource(
+        context: Context,
+        notebookId: String,
+        uri: Uri,
+        language: AppLanguage,
+        fromDrive: Boolean = false
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    busyLabel = if (isGu) "✨ AI ઓડિયો ફાઈલ સમજી રહ્યું છે..." else "✨ AI is transcribing audio file...",
+                    errorMessage = null
+                )
+            }
+            try {
+                val prep = NavinAiMediaHelpers.prepareDocumentAttachment(context, uri).getOrThrow()
+                val attachment = GeminiInlineAttachment(mimeType = prep.mimeType, base64Data = prep.base64Data)
+                val (extractedText, summary) = aiEngine.extractTextFromAttachment(
+                    attachment = attachment,
+                    isPdf = false,
+                    language = language,
+                    isAudio = true
+                )
+                val source = NotebookSource(
+                    id = "src_${UUID.randomUUID().toString().take(8)}",
+                    title = prep.displayName.substringBeforeLast('.').ifBlank { "Audio Recording" },
+                    type = if (fromDrive) NotebookSourceType.DRIVE_FILE else NotebookSourceType.AUDIO_FILE,
+                    contentText = extractedText,
+                    uriOrUrl = prep.uriString,
+                    summary = summary
+                )
+                appendSourceAndRefreshOverview(notebookId, source, language)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(NB_TAG, "Failed to ingest Audio source", e)
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
+            }
+        }
     }
 
     fun addPdfOrPhotoSource(
@@ -294,7 +422,8 @@ class SmartNotebookViewModel(
         notebookId: String,
         uri: Uri,
         isPdf: Boolean,
-        language: AppLanguage
+        language: AppLanguage,
+        fromDrive: Boolean = false
     ) {
         val isGu = language == AppLanguage.GUJARATI
         viewModelScope.launch {
@@ -302,7 +431,7 @@ class SmartNotebookViewModel(
                 it.copy(
                     busy = true,
                     busyLabel = if (isPdf) {
-                        if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (PDF દસ્તાવેજ)" else "✨ AI is reading PDF document..."
+                        if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (દસ્તાવેજ)" else "✨ AI is reading document..."
                     } else {
                         if (isGu) "✨ AI તૈયાર કરી રહ્યું છે... (ફોટો OCR)" else "✨ AI is scanning photo..."
                     },
@@ -321,7 +450,11 @@ class SmartNotebookViewModel(
                 val source = NotebookSource(
                     id = "src_${UUID.randomUUID().toString().take(8)}",
                     title = prep.displayName.substringBeforeLast('.').ifBlank { if (isPdf) "PDF Document" else "Photo Scan" },
-                    type = if (isPdf) NotebookSourceType.PDF else NotebookSourceType.PHOTO_OCR,
+                    type = when {
+                        fromDrive -> NotebookSourceType.DRIVE_FILE
+                        isPdf -> NotebookSourceType.PDF
+                        else -> NotebookSourceType.PHOTO_OCR
+                    },
                     contentText = extractedText,
                     uriOrUrl = prep.uriString,
                     summary = summary
@@ -375,6 +508,95 @@ class SmartNotebookViewModel(
                 _uiState.update { it.copy(busy = false, busyLabel = "", errorMessage = formatAiError(e, isGu)) }
             }
         }
+    }
+
+    fun runWebResearchAndAddSource(
+        notebookId: String,
+        rawQuery: String,
+        mode: ResearchMode,
+        language: AppLanguage
+    ) {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return
+        if (query.startsWith("http://", ignoreCase = true) ||
+            query.startsWith("https://", ignoreCase = true) ||
+            (query.contains('.') && !query.contains(' '))
+        ) {
+            addWebOrYouTubeSource(notebookId, query, language)
+            return
+        }
+        val isGu = language == AppLanguage.GUJARATI
+        viewModelScope.launch {
+            val modeLabel = if (isGu) mode.guTitle else mode.enTitle
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    busyLabel = if (isGu) "🔎 $modeLabel ચાલુ છે: \"$query\"" else "🔎 Running $modeLabel: \"$query\"...",
+                    errorMessage = null
+                )
+            }
+            try {
+                val res = aiEngine.performWebResearch(query, mode, language)
+                val primaryUrl = res.discoveredSources.firstOrNull()?.uri.orEmpty()
+                val source = NotebookSource(
+                    id = "src_${UUID.randomUUID().toString().take(8)}",
+                    title = "${res.query} ($modeLabel)",
+                    type = NotebookSourceType.WEB_RESEARCH,
+                    contentText = res.reportText,
+                    uriOrUrl = primaryUrl,
+                    summary = res.summary
+                )
+                appendSourceAndRefreshOverview(notebookId, source, language)
+                _uiState.update {
+                    it.copy(
+                        statusNotice = if (isGu) {
+                            "$modeLabel પૂર્ણ ✓ (${res.discoveredSources.size} વેબ સોર્સ)"
+                        } else {
+                            "$modeLabel complete ✓ (${res.discoveredSources.size} web sources)"
+                        }
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(NB_TAG, "Web research failed", e)
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        busyLabel = "",
+                        errorMessage = formatAiError(e, isGu),
+                        needsApiKeySetup = isKeyRelatedFailure(e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun findMatchingSavedDriveSources(excludeNotebookId: String, query: String): List<NotebookSource> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return _uiState.value.notebooks
+            .filter { it.id != excludeNotebookId }
+            .flatMap { it.sources }
+            .filter { src ->
+                src.title.lowercase().contains(q) || src.contentText.lowercase().contains(q)
+            }
+            .distinctBy { it.title.lowercase() }
+            .take(5)
+    }
+
+    fun importExistingSourceIntoNotebook(
+        notebookId: String,
+        source: NotebookSource,
+        language: AppLanguage
+    ) {
+        val copy = source.copy(
+            id = "src_${UUID.randomUUID().toString().take(8)}",
+            type = NotebookSourceType.DRIVE_FILE,
+            selected = true,
+            addedAtMillis = System.currentTimeMillis()
+        )
+        appendSourceAndRefreshOverview(notebookId, copy, language)
     }
 
     fun summarizeSingleSource(notebookId: String, sourceId: String, language: AppLanguage) {
@@ -501,7 +723,13 @@ class SmartNotebookViewModel(
         }
     }
 
-    fun askGroundedQuestion(notebookId: String, question: String, language: AppLanguage) {
+    fun askGroundedQuestion(
+        notebookId: String,
+        question: String,
+        language: AppLanguage,
+        responseStyle: ChatResponseStyle = ChatResponseStyle.BALANCED,
+        responseLength: ChatResponseLength = ChatResponseLength.NORMAL
+    ) {
         val isGu = language == AppLanguage.GUJARATI
         val cleanQ = question.trim()
         if (cleanQ.isEmpty()) return
@@ -541,6 +769,8 @@ class SmartNotebookViewModel(
                     history = nb.chatMessages,
                     question = cleanQ,
                     language = language,
+                    responseStyle = responseStyle,
+                    responseLength = responseLength,
                     onChunk = { delta ->
                         _uiState.update { st -> st.copy(streamingReply = st.streamingReply + delta) }
                     }
@@ -577,7 +807,9 @@ class SmartNotebookViewModel(
         notebookId: String,
         toolType: StudioToolType,
         language: AppLanguage,
-        openViewerImmediately: Boolean = true
+        openViewerImmediately: Boolean = true,
+        audioLanguageOverride: String? = null,
+        immersiveAudio: Boolean = false
     ) {
         val isGu = language == AppLanguage.GUJARATI
         val nb = _uiState.value.notebooks.firstOrNull { it.id == notebookId } ?: return
@@ -614,11 +846,14 @@ class SmartNotebookViewModel(
                 )
             }
             try {
+                val resolvedAudioLang = audioLanguageOverride ?: nb.preferredAudioLanguage
                 val (resolvedTitle, payloadJson) = aiEngine.generateStudioOutput(
                     toolType = toolType,
                     notebookTitle = nb.title,
                     sources = activeSources,
-                    language = language
+                    language = language,
+                    audioLanguageOverride = if (toolType == StudioToolType.AUDIO) resolvedAudioLang else null,
+                    immersiveAudio = immersiveAudio && toolType == StudioToolType.AUDIO
                 )
                 val initialTotal = SmartNotebookHelper.computeInitialProgressTotal(toolType, payloadJson)
                 val output = StudioOutput(
@@ -699,6 +934,78 @@ class SmartNotebookViewModel(
         }
     }
 
+    fun setSummaryFeedback(notebookId: String, rating: Int) {
+        updateSingleNotebook(notebookId) { nb ->
+            val next = if (nb.summaryFeedback == rating) 0 else rating
+            nb.copy(summaryFeedback = next, updatedAtMillis = System.currentTimeMillis())
+        }
+    }
+
+    fun setChatMessageFeedback(notebookId: String, messageId: String, rating: Int) {
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                chatMessages = nb.chatMessages.map { msg ->
+                    if (msg.id == messageId) {
+                        val next = if (msg.feedback == rating) 0 else rating
+                        msg.copy(feedback = next)
+                    } else msg
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun setStudioOutputFeedback(notebookId: String, outputId: String, rating: Int) {
+        var updatedOutput: StudioOutput? = null
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                studioOutputs = nb.studioOutputs.map { out ->
+                    if (out.id == outputId) {
+                        val nextRating = if (out.feedback == rating) 0 else rating
+                        val next = out.copy(feedback = nextRating)
+                        updatedOutput = next
+                        next
+                    } else out
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+        updatedOutput?.let { fresh ->
+            _uiState.update { st ->
+                if (st.activeStudioOutput?.id == outputId) st.copy(activeStudioOutput = fresh) else st
+            }
+        }
+    }
+
+    fun setPreferredAudioLanguage(notebookId: String, audioLanguage: String) {
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(preferredAudioLanguage = audioLanguage, updatedAtMillis = System.currentTimeMillis())
+        }
+    }
+
+    fun dismissImmersiveAudioPromo(notebookId: String) {
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(immersiveAudioPromoDismissed = true, updatedAtMillis = System.currentTimeMillis())
+        }
+    }
+
+    fun savePinnedChatNote(notebookId: String, title: String, contentText: String, language: AppLanguage) {
+        val clean = contentText.trim()
+        if (clean.isEmpty()) return
+        val isGu = language == AppLanguage.GUJARATI
+        val src = NotebookSource(
+            id = "src_${UUID.randomUUID().toString().take(8)}",
+            title = title.trim().ifBlank { if (isGu) "પિન કરેલ નોટ" else "Pinned AI Note" },
+            type = NotebookSourceType.PASTED_TEXT,
+            contentText = clean,
+            summary = clean.take(180),
+            selected = true
+        )
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(sources = nb.sources + src, updatedAtMillis = System.currentTimeMillis())
+        }
+    }
+
     fun deleteStudioOutput(notebookId: String, outputId: String) {
         updateSingleNotebook(notebookId) { nb ->
             nb.copy(
@@ -708,6 +1015,187 @@ class SmartNotebookViewModel(
         }
         if (_uiState.value.activeStudioOutput?.id == outputId) {
             _uiState.update { it.copy(activeStudioOutput = null) }
+        }
+    }
+
+    fun updateStudioOutputPayload(
+        notebookId: String,
+        outputId: String,
+        newTitle: String,
+        newPayloadJson: String
+    ) {
+        var updatedOutput: StudioOutput? = null
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                studioOutputs = nb.studioOutputs.map { out ->
+                    if (out.id == outputId) {
+                        val next = out.copy(
+                            title = newTitle.trim().ifBlank { out.title },
+                            payloadJson = newPayloadJson,
+                            totalCount = SmartNotebookHelper.computeInitialProgressTotal(out.toolType, newPayloadJson)
+                                .takeIf { it > 0 } ?: out.totalCount
+                        )
+                        updatedOutput = next
+                        next
+                    } else out
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+        updatedOutput?.let { fresh ->
+            _uiState.update { st ->
+                if (st.activeStudioOutput?.id == outputId) st.copy(activeStudioOutput = fresh) else st
+            }
+        }
+    }
+
+    fun updateFlashcardStatuses(
+        notebookId: String,
+        outputId: String,
+        statuses: Map<String, String>,
+        totalCount: Int
+    ) {
+        val knownCount = statuses.values.count { it == com.example.data.FlashcardMastery.KNOW.name }
+        val safeTotal = totalCount.coerceAtLeast(0)
+        var updatedOutput: StudioOutput? = null
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                studioOutputs = nb.studioOutputs.map { out ->
+                    if (out.id == outputId) {
+                        val next = out.copy(
+                            flashcardStatuses = statuses,
+                            completedCount = knownCount.coerceIn(0, safeTotal),
+                            totalCount = safeTotal
+                        )
+                        updatedOutput = next
+                        next
+                    } else out
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+        updatedOutput?.let { fresh ->
+            _uiState.update { st ->
+                if (st.activeStudioOutput?.id == outputId) st.copy(activeStudioOutput = fresh) else st
+            }
+        }
+    }
+
+    fun updateQuizProgress(
+        notebookId: String,
+        outputId: String,
+        selections: Map<String, Int>,
+        score: Int,
+        totalCount: Int
+    ) {
+        val safeTotal = totalCount.coerceAtLeast(0)
+        val answered = selections.size.coerceIn(0, safeTotal)
+        var updatedOutput: StudioOutput? = null
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                studioOutputs = nb.studioOutputs.map { out ->
+                    if (out.id == outputId) {
+                        val next = out.copy(
+                            quizSelections = selections,
+                            quizScore = score.coerceIn(0, safeTotal),
+                            completedCount = answered,
+                            totalCount = safeTotal
+                        )
+                        updatedOutput = next
+                        next
+                    } else out
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+        updatedOutput?.let { fresh ->
+            _uiState.update { st ->
+                if (st.activeStudioOutput?.id == outputId) st.copy(activeStudioOutput = fresh) else st
+            }
+        }
+    }
+
+    fun saveSourcePageTranslation(
+        notebookId: String,
+        sourceId: String,
+        pageIndex: Int,
+        translatedText: String,
+        pageCountHint: Int = 0,
+        dimensionsLabel: String = ""
+    ) {
+        val clean = translatedText.trim()
+        if (clean.isEmpty()) return
+        updateSingleNotebook(notebookId) { nb ->
+            nb.copy(
+                sources = nb.sources.map { src ->
+                    if (src.id == sourceId) {
+                        val nextMap = src.translatedPages.toMutableMap().apply {
+                            put(pageIndex.toString(), clean)
+                        }
+                        src.copy(
+                            translatedPages = nextMap,
+                            pageCountHint = if (pageCountHint > 0) pageCountHint else src.pageCountHint,
+                            dimensionsLabel = dimensionsLabel.ifBlank { src.dimensionsLabel }
+                        )
+                    } else src
+                },
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun translateSourcePageWithAi(
+        notebookId: String,
+        sourceId: String,
+        pageIndex: Int,
+        pageText: String,
+        targetLanguageLabel: String,
+        language: AppLanguage,
+        onFinished: (Result<String>) -> Unit = {}
+    ) {
+        val isGu = language == AppLanguage.GUJARATI
+        val nb = _uiState.value.notebooks.firstOrNull { it.id == notebookId } ?: return
+        val src = nb.sources.firstOrNull { it.id == sourceId } ?: return
+        if (!aiEngine.hasConfiguredApiKey()) {
+            _uiState.update { it.copy(needsApiKeySetup = true, errorMessage = formatAiError(GeminiMissingKeyException(), isGu)) }
+            onFinished(Result.failure(GeminiMissingKeyException()))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val translated = aiEngine.translateSourcePage(pageText, targetLanguageLabel, src.title)
+                saveSourcePageTranslation(notebookId, sourceId, pageIndex, translated)
+                onFinished(Result.success(translated))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(NB_TAG, "Page translation failed", e)
+                _uiState.update { it.copy(errorMessage = formatAiError(e, isGu)) }
+                onFinished(Result.failure(e))
+            }
+        }
+    }
+
+    fun explainFlashcardWithAi(
+        question: String,
+        answer: String,
+        sources: List<NotebookSource>,
+        language: AppLanguage,
+        onResult: (Result<String>) -> Unit
+    ) {
+        if (!aiEngine.hasConfiguredApiKey()) {
+            onResult(Result.failure(GeminiMissingKeyException()))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val explanation = aiEngine.explainFlashcard(question, answer, sources, language)
+                onResult(Result.success(explanation))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            }
         }
     }
 

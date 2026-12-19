@@ -1222,6 +1222,9 @@ class BaglaViewModel(
         val targetPath = "${scope.rootPath()}/bulletins/${record.id.ifBlank { "<auto-doc-id>" }}"
         viewModelScope.launch {
             try {
+                if (record.id.isNotBlank()) {
+                    syncService.clearLocalCommunityRecordDeleted(record.id)
+                }
                 ecosystemRepository.saveCommunityRecord(scope, record)
                     .onSuccess {
                         syncService.clearWriteError()
@@ -1271,7 +1274,11 @@ class BaglaViewModel(
         val isOwnMemorialEntry = targetRec?.category?.startsWith("DADA_MEMORIAL_", ignoreCase = true) == true &&
             targetRec.createdBy == currentUserId &&
             currentUserRole.value != UserRole.READ_ONLY_MEMBER
-        if (!isOwnMemorialEntry && rejectReadOnlyIfNeeded()) return
+        val isHeritageEntry = targetRec?.moduleType == "HERITAGE_STORY"
+        if (!isOwnMemorialEntry && !isHeritageEntry && rejectReadOnlyIfNeeded()) return
+
+        // Persist local deletion immediately so UI updates at once and stays deleted across restarts
+        syncService.markLocalCommunityRecordDeleted(recordId)
         val scope = currentScope()
         val targetPath = "${scope.rootPath()}/bulletins/$recordId"
         viewModelScope.launch {
@@ -1280,7 +1287,17 @@ class BaglaViewModel(
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
                 }
-                .onFailure { handleWriteFailure(it, "Delete Bulletin", failingPath = targetPath) }
+                .onFailure { err ->
+                    if (isHeritageEntry) {
+                        Log.w(
+                            "BaglaFirestorePath",
+                            "Heritage record deleted locally; cloud delete fallback suppressed: ${formatFirestoreError(err)}"
+                        )
+                        syncService.clearWriteError()
+                    } else {
+                        handleWriteFailure(err, "Delete Bulletin", failingPath = targetPath)
+                    }
+                }
         }
     }
 

@@ -1178,8 +1178,8 @@ test("Global Bagla Parivar Shared Database: Admin Approval gate, safe pending re
   );
   await assertSucceeds(
     aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bul_1").set({
-      moduleType: "HERITAGE_STORY",
-      title: "Parivar Itihas",
+      moduleType: "PRIDE_VIP",
+      title: "Parivar Pride Award",
       status: "ACTIVE",
       createdBy: ALICE_UID,
       createdAt: created,
@@ -2260,6 +2260,33 @@ test("Bal Gopal & bulletins under /families/{familyId}/bulletins allow any signe
   // Non-creator cannot delete someone else's Bal Gopal post; creator can delete own post
   await assertFails(bobDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
   await assertSucceeds(aliceDb.collection("families").doc(globalId).collection("bulletins").doc("bg_1").delete());
+
+  // Heritage (વારસો) entries can be deleted by any signed-in member without PERMISSION_DENIED
+  await assertSucceeds(
+    aliceDb.collection("families").doc(globalId).collection("bulletins").doc("hr_chamunda").set({
+      moduleType: "HERITAGE_STORY",
+      category: "KULDEVI",
+      title: "Chamunda Maa",
+      gujaratiTitle: "ચામુંડા માઁ",
+      subtitle: "કુળદેવી",
+      details: "ચામુંડા માઁ કુળદેવી પરંપરા",
+      location: "રાણેસરી",
+      eventDate: "2026-12-18",
+      publicContact: "",
+      whatsappNumber: "",
+      amountOrSeats: "0",
+      upiId: "",
+      photoUri: "",
+      status: "ACTIVE",
+      verified: true,
+      consentGiven: true,
+      blessedBy: [],
+      createdBy: ALICE_UID,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(bobDb.collection("families").doc(globalId).collection("bulletins").doc("hr_chamunda").delete());
 });
 
 test("Fundraising (/fund_campaigns, /contributions, /expenses): auth required, schema validation & authenticated campaign management", async () => {

@@ -225,6 +225,7 @@ fun SmartNotebookRootScreen(
             SmartNotebookStudioViewerDialog(
                 output = output,
                 language = language,
+                sources = activeNotebook?.sources.orEmpty(),
                 onDismiss = { viewModel.openStudioOutput(null) },
                 onShareText = { title, body ->
                     ContactAndExportHelpers.shareText(context, title, body)
@@ -234,8 +235,80 @@ fun SmartNotebookRootScreen(
                     activeNotebook?.let { nb ->
                         viewModel.updateStudioOutputProgress(nb.id, output.id, completed, total)
                     }
+                },
+                onRegenerate = {
+                    activeNotebook?.let { nb ->
+                        viewModel.generateStudioTool(
+                            notebookId = nb.id,
+                            toolType = output.toolType,
+                            language = language,
+                            openViewerImmediately = true
+                        )
+                    }
+                },
+                onFeedbackChange = { rating ->
+                    activeNotebook?.let { nb ->
+                        viewModel.setStudioOutputFeedback(nb.id, output.id, rating)
+                    }
+                },
+                onSavePayload = { newTitle, newPayloadJson ->
+                    activeNotebook?.let { nb ->
+                        viewModel.updateStudioOutputPayload(nb.id, output.id, newTitle, newPayloadJson)
+                    }
+                },
+                onUpdateFlashcardStatuses = { map, total ->
+                    activeNotebook?.let { nb ->
+                        viewModel.updateFlashcardStatuses(nb.id, output.id, map, total)
+                    }
+                },
+                onUpdateQuizProgress = { selections, score, total ->
+                    activeNotebook?.let { nb ->
+                        viewModel.updateQuizProgress(nb.id, output.id, selections, score, total)
+                    }
+                },
+                onExplainFlashcard = { q, a, cb ->
+                    viewModel.explainFlashcardWithAi(
+                        question = q,
+                        answer = a,
+                        sources = activeNotebook?.sources.orEmpty(),
+                        language = language,
+                        onResult = cb
+                    )
                 }
             )
+        }
+
+        uiState.activeWorkbenchSource?.let { wbSource ->
+            val nb = activeNotebook
+            if (nb != null) {
+                com.example.ui.components.SourceWorkbenchDialog(
+                    source = wbSource,
+                    isGu = isGu,
+                    dark = androidx.compose.foundation.isSystemInDarkTheme(),
+                    onDismiss = { viewModel.openSourceWorkbench(null) },
+                    onTranslatePage = { pageIdx, pageText, targetLang, onDone ->
+                        viewModel.translateSourcePageWithAi(
+                            notebookId = nb.id,
+                            sourceId = wbSource.id,
+                            pageIndex = pageIdx,
+                            pageText = pageText,
+                            targetLanguageLabel = targetLang,
+                            language = language,
+                            onFinished = onDone
+                        )
+                    },
+                    onSaveManualTranslation = { pageIdx, translatedText, pageCount, dims ->
+                        viewModel.saveSourcePageTranslation(
+                            notebookId = nb.id,
+                            sourceId = wbSource.id,
+                            pageIndex = pageIdx,
+                            translatedText = translatedText,
+                            pageCountHint = pageCount,
+                            dimensionsLabel = dims
+                        )
+                    }
+                )
+            }
         }
 
         if (showManualApiKeyDialog || uiState.needsApiKeySetup) {

@@ -9,13 +9,56 @@ enum class NotebookSourceType(val guLabel: String, val enLabel: String, val emoj
     WEB_LINK("વેબસાઇટ લિંક", "Website Link", "🌐"),
     YOUTUBE("YouTube વિડિઓ", "YouTube Video", "▶️"),
     VOICE_NOTE("વૉઇસ નોટ", "Voice Note", "🎙️"),
-    PASTED_TEXT("લખાણ / નોંધ", "Pasted Text", "📝");
+    PASTED_TEXT("લખાણ / નોંધ", "Pasted Text", "📝"),
+    AUDIO_FILE("ઓડિયો ફાઈલ", "Audio File", "🎧"),
+    DRIVE_FILE("Google Drive ફાઈલ", "Google Drive", "📁"),
+    PLAY_BOOK("Play Books / પુસ્તક", "Play Books", "📖"),
+    TEXTBOOK("પાઠ્યપુસ્તક", "Textbook", "📚"),
+    WEB_RESEARCH("વેબ રિસર્ચ", "Web Research", "🔎");
 
     companion object {
         fun fromRaw(raw: String?): NotebookSourceType =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: PASTED_TEXT
     }
 }
+
+enum class SourceSearchScope(
+    val enTitle: String,
+    val guTitle: String,
+    val enDesc: String,
+    val guDesc: String
+) {
+    WEB("Web", "વેબ", "Best sources from the web", "વેબ પરથી શ્રેષ્ઠ સોર્સ"),
+    DRIVE("Drive", "ડ્રાઇવ", "Your content from Google Drive", "Google Drive પરની તમારી સામગ્રી")
+}
+
+enum class ResearchMode(
+    val enTitle: String,
+    val guTitle: String,
+    val enDesc: String,
+    val guDesc: String
+) {
+    FAST("Fast Research", "ફાસ્ટ રિસર્ચ", "Great for quick results", "ઝડપી પરિણામો માટે ઉત્તમ"),
+    DEEP("Deep Research", "ડીપ રિસર્ચ", "In-depth report and results", "ઊંડાણપૂર્વકનો રિપોર્ટ અને પરિણામો")
+}
+
+enum class ChatResponseStyle(val guLabel: String, val enLabel: String, val promptHint: String) {
+    BALANCED("સંતુલિત", "Balanced", "Give a clear, balanced, well-structured answer."),
+    CONCISE("ટૂંકો સારાંશ", "Concise", "Keep the answer brief and straight to the point with short bullet points."),
+    DETAILED("વિગતવાર", "Detailed", "Provide a thorough, detailed explanation with examples from the sources."),
+    EXAM_TUTOR("પરીક્ષા માર્ગદર્શક", "Exam Tutor", "Explain like a friendly exam tutor highlighting high-yield facts and likely MCQs.")
+}
+
+enum class ChatResponseLength(val guLabel: String, val enLabel: String, val promptHint: String) {
+    SHORT("ટૂંકો", "Short", "Keep response concise (under ~120 words)."),
+    NORMAL("સામાન્ય", "Normal", "Keep response moderate length (~150-300 words)."),
+    LONG("લાંબો", "Long", "Provide a comprehensive answer (~350-600 words).")
+}
+
+val AUDIO_OVERVIEW_LANGUAGES = listOf(
+    "ગુજરાતી", "हिन्दी", "English", "मराठी", "বাংলা",
+    "ಕನ್ನಡ", "മലയാളം", "ਪੰਜਾਬੀ", "தமிழ்", "తెలుగు"
+)
 
 enum class StudioToolType(
     val emoji: String,
@@ -24,17 +67,19 @@ enum class StudioToolType(
     val guSubtitle: String,
     val enSubtitle: String,
     val guCategory: String,
-    val enCategory: String
+    val enCategory: String,
+    val isNew: Boolean = false
 ) {
-    AUDIO("🎧", "Audio", "Audio", "૨-હોસ્ટ ગુજરાતી ઓડિયો સારાંશ", "2-Host Audio Overview", "ઓડિયો", "Audio"),
-    VIDEO("🎬", "Video", "Video", "દ્રશ્ય-આધારિત વિડિઓ એક્સપ્લેનર", "Illustrated Video Explainer", "વિઝ્યુઅલ", "Visual"),
-    MIND_MAP("🧠", "Mind Map", "Mind Map", "ઇન્ટરેક્ટિવ માઇન્ડ મેપ & PNG", "Interactive Tree & PNG", "વિઝ્યુઅલ", "Visual"),
-    SLIDE_DECK("📊", "Slide Deck", "Slide Deck", "૬-૧૦ સ્લાઇડ પ્રેઝન્ટેશન & PDF", "6–10 Slide Deck & PDF", "વિઝ્યુઅલ", "Visual"),
-    FLASHCARDS("🗂️", "Flashcards", "Flashcards", "ટૅપ-ટુ-ફ્લિપ Q&A કાર્ડ્સ", "Tap-to-Flip Study Cards", "અભ્યાસ & કાર્ડ્સ", "Study & Cards"),
-    QUIZ("❓", "Quiz", "Quiz", "પરીક્ષાલક્ષી MCQ અને સ્કોરકાર્ડ", "Exam MCQs & Scorecard", "અભ્યાસ & ક્વિઝ", "Study & Quiz"),
-    INFOGRAPHIC("📈", "Infographic", "Infographic", "વિઝ્યુઅલ આંકડા & PNG શેર", "Visual Stats & PNG Share", "વિઝ્યુઅલ", "Visual"),
-    REPORTS("📝", "Reports", "Reports", "વિગતવાર નોટ્સ, PYQ & PDF", "Detailed Notes & PDF", "નોટ્સ & રિપોર્ટ", "Notes & Report"),
-    COMICS("💬", "Comics", "Comics", "૪-૬ પેનલ ગુજરાતી કોમિક સ્ટોરી", "4–6 Panel Story Strip", "વિઝ્યુઅલ", "Visual");
+    AUDIO("🎧", "ઓડિયો ઓવરવ્યુ", "Audio Overview", "૨-હોસ્ટ પોડકાસ્ટ સારાંશ", "2-Host Audio Overview", "ઓડિયો", "Audio", isNew = true),
+    SLIDE_DECK("📊", "સ્લાઇડ ડેક", "Slide Deck", "૬-૧૦ સ્લાઇડ પ્રેઝન્ટેશન & PDF", "6–10 Slide Deck & PDF", "વિઝ્યુઅલ", "Visual"),
+    VIDEO("🎬", "વિડિઓ ઓવરવ્યુ", "Video Overview", "દ્રશ્ય-આધારિત વિડિઓ એક્સપ્લેનર", "Illustrated Video Explainer", "વિઝ્યુઅલ", "Visual"),
+    MIND_MAP("🧠", "માઇન્ડ મેપ", "Mind Map", "ઇન્ટરેક્ટિવ માઇન્ડ મેપ & PNG", "Interactive Tree & PNG", "વિઝ્યુઅલ", "Visual"),
+    REPORTS("📝", "રિપોર્ટ્સ", "Reports", "વિગતવાર નોટ્સ, PYQ & PDF", "Detailed Notes & PDF", "નોટ્સ & રિપોર્ટ", "Notes & Report"),
+    FLASHCARDS("🗂️", "ફ્લેશકાર્ડ્સ", "Flashcards", "ટૅપ-ટુ-ફ્લિપ Q&A કાર્ડ્સ", "Tap-to-Flip Study Cards", "અભ્યાસ & કાર્ડ્સ", "Study & Cards"),
+    QUIZ("❓", "ક્વિઝ", "Quiz", "પરીક્ષાલક્ષી MCQ અને સ્કોરકાર્ડ", "Exam MCQs & Scorecard", "અભ્યાસ & ક્વિઝ", "Study & Quiz"),
+    INFOGRAPHIC("📈", "ઇન્ફોગ્રાફિક", "Infographic", "વિઝ્યુઅલ આંકડા & PNG શેર", "Visual Stats & PNG Share", "વિઝ્યુઅલ", "Visual"),
+    SITES("🌐", "સાઇટ્સ", "Sites", "વેબ-સ્ટાઇલ સ્ટડી ગાઇડ પેજ", "Web-style Study Guide Page", "વેબ & ગાઇડ", "Web & Guide"),
+    COMICS("💬", "કોમિક્સ", "Comics", "૪-૬ પેનલ ગુજરાતી કોમિક સ્ટોરી", "4–6 Panel Story Strip", "વિઝ્યુઅલ", "Visual", isNew = true);
 
     companion object {
         fun fromRaw(raw: String?): StudioToolType =
@@ -76,7 +121,10 @@ data class NotebookSource(
     val uriOrUrl: String = "",
     val summary: String = "",
     val selected: Boolean = true,
-    val addedAtMillis: Long = System.currentTimeMillis()
+    val addedAtMillis: Long = System.currentTimeMillis(),
+    val translatedPages: Map<String, String> = emptyMap(),
+    val pageCountHint: Int = 0,
+    val dimensionsLabel: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -87,19 +135,38 @@ data class NotebookSource(
         put("summary", summary)
         put("selected", selected)
         put("addedAtMillis", addedAtMillis)
+        put("translatedPages", JSONObject().apply { translatedPages.forEach { (k, v) -> put(k, v) } })
+        put("pageCountHint", pageCountHint)
+        put("dimensionsLabel", dimensionsLabel)
     }
 
     companion object {
-        fun fromJson(o: JSONObject): NotebookSource = NotebookSource(
-            id = o.optString("id"),
-            title = o.optString("title"),
-            type = NotebookSourceType.fromRaw(o.optString("type")),
-            contentText = o.optString("contentText"),
-            uriOrUrl = o.optString("uriOrUrl"),
-            summary = o.optString("summary"),
-            selected = o.optBoolean("selected", true),
-            addedAtMillis = o.optLong("addedAtMillis", System.currentTimeMillis())
-        )
+        fun fromJson(o: JSONObject): NotebookSource {
+            val transObj = o.optJSONObject("translatedPages")
+            val transMap = buildMap<String, String> {
+                if (transObj != null) {
+                    val keys = transObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = transObj.optString(k)
+                        if (v.isNotEmpty()) put(k, v)
+                    }
+                }
+            }
+            return NotebookSource(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                type = NotebookSourceType.fromRaw(o.optString("type")),
+                contentText = o.optString("contentText"),
+                uriOrUrl = o.optString("uriOrUrl"),
+                summary = o.optString("summary"),
+                selected = o.optBoolean("selected", true),
+                addedAtMillis = o.optLong("addedAtMillis", System.currentTimeMillis()),
+                translatedPages = transMap,
+                pageCountHint = o.optInt("pageCountHint", 0),
+                dimensionsLabel = o.optString("dimensionsLabel")
+            )
+        }
     }
 }
 
@@ -108,7 +175,8 @@ data class NotebookChatMessage(
     val fromUser: Boolean,
     val text: String,
     val citedSourceTitles: List<String> = emptyList(),
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val feedback: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -116,6 +184,7 @@ data class NotebookChatMessage(
         put("text", text)
         put("citedSourceTitles", JSONArray().apply { citedSourceTitles.forEach { put(it) } })
         put("timestampMillis", timestampMillis)
+        put("feedback", feedback)
     }
 
     companion object {
@@ -133,7 +202,8 @@ data class NotebookChatMessage(
                 fromUser = o.optBoolean("fromUser", false),
                 text = o.optString("text"),
                 citedSourceTitles = cites,
-                timestampMillis = o.optLong("timestampMillis", System.currentTimeMillis())
+                timestampMillis = o.optLong("timestampMillis", System.currentTimeMillis()),
+                feedback = o.optInt("feedback", 0)
             )
         }
     }
@@ -147,7 +217,11 @@ data class StudioOutput(
     val payloadJson: String,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val completedCount: Int = 0,
-    val totalCount: Int = 0
+    val totalCount: Int = 0,
+    val feedback: Int = 0,
+    val flashcardStatuses: Map<String, String> = emptyMap(),
+    val quizSelections: Map<String, Int> = emptyMap(),
+    val quizScore: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -158,21 +232,70 @@ data class StudioOutput(
         put("createdAtMillis", createdAtMillis)
         put("completedCount", completedCount)
         put("totalCount", totalCount)
+        put("feedback", feedback)
+        put("flashcardStatuses", JSONObject().apply { flashcardStatuses.forEach { (k, v) -> put(k, v) } })
+        put("quizSelections", JSONObject().apply { quizSelections.forEach { (k, v) -> put(k, v) } })
+        put("quizScore", quizScore)
     }
 
     companion object {
-        fun fromJson(o: JSONObject): StudioOutput = StudioOutput(
-            id = o.optString("id"),
-            toolType = StudioToolType.fromRaw(o.optString("toolType")),
-            title = o.optString("title"),
-            sourceCount = o.optInt("sourceCount", 0),
-            payloadJson = o.optString("payloadJson"),
-            createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-            completedCount = o.optInt("completedCount", 0),
-            totalCount = o.optInt("totalCount", 0)
-        )
+        fun fromJson(o: JSONObject): StudioOutput {
+            val fcObj = o.optJSONObject("flashcardStatuses")
+            val fcMap = buildMap<String, String> {
+                if (fcObj != null) {
+                    val keys = fcObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = fcObj.optString(k)
+                        if (v.isNotEmpty()) put(k, v)
+                    }
+                }
+            }
+            val qzObj = o.optJSONObject("quizSelections")
+            val qzMap = buildMap<String, Int> {
+                if (qzObj != null) {
+                    val keys = qzObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        put(k, qzObj.optInt(k, -1))
+                    }
+                }
+            }
+            return StudioOutput(
+                id = o.optString("id"),
+                toolType = StudioToolType.fromRaw(o.optString("toolType")),
+                title = o.optString("title"),
+                sourceCount = o.optInt("sourceCount", 0),
+                payloadJson = o.optString("payloadJson"),
+                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
+                completedCount = o.optInt("completedCount", 0),
+                totalCount = o.optInt("totalCount", 0),
+                feedback = o.optInt("feedback", 0),
+                flashcardStatuses = fcMap,
+                quizSelections = qzMap,
+                quizScore = o.optInt("quizScore", 0)
+            )
+        }
     }
 }
+
+enum class FlashcardMastery {
+    UNSEEN, KNOW, DONT_KNOW, UNSURE;
+
+    companion object {
+        fun fromRaw(raw: String?): FlashcardMastery =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: UNSEEN
+    }
+}
+
+enum class FlashcardFilter(val enLabel: String, val guLabel: String) {
+    TODAYS_SET("Today's set", "આજનો સેટ"),
+    DONT_KNOW("Don't know", "આવડતું નથી"),
+    KNOW("Know", "આવડે છે"),
+    ALL("All", "બધા")
+}
+
+data class ReportSection(val heading: String, val bodyMarkdown: String)
 
 data class SmartNotebook(
     val id: String,
@@ -189,7 +312,10 @@ data class SmartNotebook(
     val isStudy: Boolean = false,
     val revisionStatus: NotebookRevisionStatus = NotebookRevisionStatus.NEW,
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val updatedAtMillis: Long = System.currentTimeMillis()
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val summaryFeedback: Int = 0,
+    val preferredAudioLanguage: String = "ગુજરાતી",
+    val immersiveAudioPromoDismissed: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -207,6 +333,9 @@ data class SmartNotebook(
         put("revisionStatus", revisionStatus.name)
         put("createdAtMillis", createdAtMillis)
         put("updatedAtMillis", updatedAtMillis)
+        put("summaryFeedback", summaryFeedback)
+        put("preferredAudioLanguage", preferredAudioLanguage)
+        put("immersiveAudioPromoDismissed", immersiveAudioPromoDismissed)
     }
 
     companion object {
@@ -259,7 +388,10 @@ data class SmartNotebook(
                 isStudy = o.optBoolean("isStudy", false),
                 revisionStatus = NotebookRevisionStatus.fromRaw(o.optString("revisionStatus")),
                 createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis())
+                updatedAtMillis = o.optLong("updatedAtMillis", System.currentTimeMillis()),
+                summaryFeedback = o.optInt("summaryFeedback", 0),
+                preferredAudioLanguage = o.optString("preferredAudioLanguage").ifBlank { "ગુજરાતી" },
+                immersiveAudioPromoDismissed = o.optBoolean("immersiveAudioPromoDismissed", false)
             )
         }
     }
@@ -304,3 +436,6 @@ data class ReportPayload(val title: String, val reportMarkdown: String)
 
 data class ComicPanel(val panelNumber: Int, val setting: String, val speaker: String, val dialogue: String, val caption: String)
 data class ComicsPayload(val storyTitle: String, val panels: List<ComicPanel>)
+
+data class SiteSection(val heading: String, val summary: String, val highlights: List<String>)
+data class SitesPayload(val siteTitle: String, val tagline: String, val heroSummary: String, val sections: List<SiteSection>)

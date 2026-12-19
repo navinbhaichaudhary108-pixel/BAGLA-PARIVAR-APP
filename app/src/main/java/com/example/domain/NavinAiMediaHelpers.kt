@@ -280,7 +280,7 @@ object NavinAiMediaHelpers {
         return String.format(Locale.US, "%.1f MB", mb)
     }
 
-    private fun queryDisplayName(context: Context, uri: Uri): String? {
+    fun queryDisplayName(context: Context, uri: Uri): String? {
         return runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -291,7 +291,25 @@ object NavinAiMediaHelpers {
         }.getOrNull()
     }
 
-    private fun inferMimeTypeFromName(name: String): String {
+    fun detectMimeType(context: Context, uri: Uri): String {
+        val displayName = queryDisplayName(context, uri).orEmpty()
+        return context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }
+            ?: inferMimeTypeFromName(displayName)
+    }
+
+    suspend fun readPlainTextFromUri(context: Context, uri: Uri, maxChars: Int = 40_000): Result<Pair<String, String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val displayName = queryDisplayName(context, uri) ?: "document_${System.currentTimeMillis()}.txt"
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                    reader.readText().take(maxChars)
+                }.orEmpty().trim()
+                if (text.isBlank()) throw IllegalArgumentException("પસંદ કરેલી ફાઈલ ખાલી છે.")
+                displayName to text
+            }
+        }
+
+    fun inferMimeTypeFromName(name: String): String {
         val lower = name.lowercase(Locale.ROOT)
         return when {
             lower.endsWith(".pdf") -> "application/pdf"
@@ -300,6 +318,15 @@ object NavinAiMediaHelpers {
             lower.endsWith(".csv") -> "text/csv"
             lower.endsWith(".json") -> "application/json"
             lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"
+            lower.endsWith(".doc") -> "application/msword"
+            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            lower.endsWith(".rtf") -> "application/rtf"
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".m4a") -> "audio/mp4"
+            lower.endsWith(".aac") -> "audio/aac"
+            lower.endsWith(".ogg") -> "audio/ogg"
+            lower.endsWith(".flac") -> "audio/flac"
             lower.endsWith(".png") -> "image/png"
             lower.endsWith(".webp") -> "image/webp"
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"

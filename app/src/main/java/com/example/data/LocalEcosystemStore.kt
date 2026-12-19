@@ -226,9 +226,38 @@ class LocalEcosystemStore(context: Context) {
         prefs.edit().putStringSet(safeKey, ids.toSet()).apply()
     }
 
+    // --- HERITAGE / KULDEVI HERO & DELETED COMMUNITY RECORDS ---
+    fun isKuldeviHeroDeleted(): Boolean = prefs.getBoolean(KEY_KULDEVI_HERO_DELETED, false)
+
+    fun setKuldeviHeroDeleted(deleted: Boolean) {
+        prefs.edit().putBoolean(KEY_KULDEVI_HERO_DELETED, deleted).apply()
+    }
+
+    fun loadDeletedCommunityRecordIds(): Set<String> =
+        prefs.getStringSet(KEY_DELETED_COMMUNITY_IDS, emptySet())?.toSet().orEmpty()
+
+    fun markCommunityRecordDeleted(recordId: String) {
+        val cleaned = recordId.trim()
+        if (cleaned.isEmpty()) return
+        val next = loadDeletedCommunityRecordIds() + cleaned
+        prefs.edit().putStringSet(KEY_DELETED_COMMUNITY_IDS, next).apply()
+        val remaining = loadCommunityRecords().filterNot { it.id == cleaned }
+        saveCommunityRecords(remaining)
+    }
+
+    fun clearCommunityRecordDeleted(recordId: String) {
+        val cleaned = recordId.trim()
+        if (cleaned.isEmpty()) return
+        val current = loadDeletedCommunityRecordIds()
+        if (cleaned in current) {
+            prefs.edit().putStringSet(KEY_DELETED_COMMUNITY_IDS, current - cleaned).apply()
+        }
+    }
+
     // --- COMMUNITY RECORDS ---
     fun loadCommunityRecords(): List<CommunityRecord> = runCatching {
         val raw = prefs.getString(KEY_COMMUNITY, null) ?: return emptyList()
+        val deletedIds = loadDeletedCommunityRecordIds()
         val arr = JSONArray(raw)
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
@@ -242,9 +271,11 @@ class LocalEcosystemStore(context: Context) {
                         if (s.isNotEmpty()) add(s)
                     }
                 }
+                val recId = o.optString("id")
+                if (recId in deletedIds) continue
                 add(
                     CommunityRecord(
-                        id = o.optString("id"),
+                        id = recId,
                         moduleType = o.optString("moduleType", "HERITAGE_STORY"),
                         category = o.optString("category"),
                         title = o.optString("title"),
@@ -437,6 +468,8 @@ class LocalEcosystemStore(context: Context) {
         private const val KEY_LIKED_BUSINESSES_PREFIX = "eco_liked_businesses_"
         private const val KEY_BLESSED_BAL_GOPAL_PREFIX = "eco_blessed_bal_gopal_"
         private const val KEY_COMMUNITY = "eco_community_json"
+        private const val KEY_DELETED_COMMUNITY_IDS = "eco_deleted_community_ids"
+        private const val KEY_KULDEVI_HERO_DELETED = "heritage_kuldevi_hero_deleted"
         private const val KEY_HEALTH = "eco_health_json"
         private const val KEY_VYAVAHAR = "eco_vyavahar_json"
         private const val KEY_SMART_NOTES = "eco_smart_notes_json"

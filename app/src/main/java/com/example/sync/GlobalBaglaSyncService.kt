@@ -103,6 +103,9 @@ class GlobalBaglaSyncService(
     private val _restReleases = MutableStateFlow<List<AppRelease>?>(null)
     private val _restAccessMembers = MutableStateFlow<List<FamilyAccessMember>?>(null)
     private val _restMyAccess = MutableStateFlow<FamilyAccessMember?>(null)
+    private val _locallyDeletedCommunityIds = MutableStateFlow(
+        localEcosystemStore?.loadDeletedCommunityRecordIds().orEmpty()
+    )
 
     @Volatile
     private var restPollingJob: Job? = null
@@ -124,6 +127,21 @@ class GlobalBaglaSyncService(
 
     fun clearWriteError() {
         _lastWriteError.value = null
+    }
+
+    fun markLocalCommunityRecordDeleted(recordId: String) {
+        val cleaned = recordId.trim()
+        if (cleaned.isEmpty()) return
+        localEcosystemStore?.markCommunityRecordDeleted(cleaned)
+        _locallyDeletedCommunityIds.update { it + cleaned }
+        _restBulletins.update { current -> current?.filterNot { it.id == cleaned } }
+    }
+
+    fun clearLocalCommunityRecordDeleted(recordId: String) {
+        val cleaned = recordId.trim()
+        if (cleaned.isEmpty()) return
+        localEcosystemStore?.clearCommunityRecordDeleted(cleaned)
+        _locallyDeletedCommunityIds.update { it - cleaned }
     }
 
     fun applyRestMembersSnapshot(members: List<FamilyMember>) {
@@ -540,13 +558,19 @@ class GlobalBaglaSyncService(
                 ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
                     .wrapStreamUiState("bulletins", "Failed to load community bulletins"),
                 _restBulletins,
-                _restFallbackActive
-            ) { sdkState, restData, restActive ->
-                when {
+                _restFallbackActive,
+                _locallyDeletedCommunityIds
+            ) { sdkState, restData, restActive, deletedIds ->
+                val rawState = when {
                     restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
                     sdkState is UiState.Success -> sdkState
                     restData != null -> UiState.Success(restData)
                     else -> sdkState
+                }
+                if (rawState is UiState.Success && deletedIds.isNotEmpty()) {
+                    UiState.Success(rawState.data.filterNot { it.id in deletedIds })
+                } else {
+                    rawState
                 }
             }
         }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
