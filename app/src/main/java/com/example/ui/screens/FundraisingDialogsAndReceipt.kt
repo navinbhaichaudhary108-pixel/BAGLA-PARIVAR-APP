@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -100,6 +101,7 @@ import com.example.data.FundContribution
 import com.example.data.FundExpense
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FundDonationReceiptExporter
+import com.example.domain.FundQrCodeExporter
 import com.example.domain.FundraisingHelper
 import com.example.domain.NavinAiMediaHelpers
 import com.example.ui.theme.InterFontFamily
@@ -358,7 +360,7 @@ internal fun ContributionModalBottomSheet(
     defaultVillage: String,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onZoomQr: (String) -> Unit,
+    onZoomQr: (String, Long) -> Unit,
     onSubmit: (FundContribution) -> Unit
 ) {
     val context = LocalContext.current
@@ -575,7 +577,7 @@ internal fun ContributionModalBottomSheet(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color.White)
                                     .border(1.dp, RoyalSageGreen.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-                                    .clickable { onZoomQr(campaign.qrCodeUri) },
+                                    .clickable { onZoomQr(campaign.qrCodeUri, parsedAmount) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 AsyncImage(
@@ -608,7 +610,7 @@ internal fun ContributionModalBottomSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedButton(
-                                onClick = { onZoomQr(campaign.qrCodeUri) },
+                                onClick = { onZoomQr(campaign.qrCodeUri, parsedAmount) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
@@ -691,22 +693,13 @@ internal fun ContributionModalBottomSheet(
 
                             Button(
                                 onClick = {
-                                    val uriStr = FundraisingHelper.buildUpiPaymentUri(
+                                    FundQrCodeExporter.launchUpiPayment(
+                                        context = context,
                                         upiId = campaign.upiId,
-                                        payeeName = campaign.title,
+                                        campaignTitle = campaign.title,
                                         amount = parsedAmount,
-                                        note = ""
+                                        isGu = isGu
                                     )
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)))
-                                    }.onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            if (isGu) "UPI એપ મળી નથી — કૃપા કરીને UPI ID કોપી કરીને ચૂકવો."
-                                            else "No UPI app found — please copy UPI ID to pay.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = Color(0xFFFAF3E3),
@@ -1597,3 +1590,371 @@ internal fun FullScreenPhotoPreviewDialog(
         }
     }
 }
+
+@Composable
+internal fun QrCodePaymentDialog(
+    campaign: FundCampaign,
+    initialAmount: Long = 0L,
+    isGu: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var isSaving by remember { mutableStateOf(false) }
+    var isSharing by remember { mutableStateOf(false) }
+
+    fun triggerDownload() {
+        if (isSaving || campaign.qrCodeUri.isBlank()) return
+        isSaving = true
+        scope.launch {
+            FundQrCodeExporter.saveQrToGallery(
+                context = context,
+                qrCodeUri = campaign.qrCodeUri,
+                campaignTitle = campaign.title
+            ).fold(
+                onSuccess = {
+                    Toast.makeText(
+                        context,
+                        if (isGu) "QR કોડ ગેલેરીમાં સેવ થઈ ગયો!" else "QR code saved to Gallery!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onFailure = {
+                    Toast.makeText(
+                        context,
+                        if (isGu) "QR કોડ સેવ કરવામાં ભૂલ આવી." else "Could not save QR code.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
+            isSaving = false
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .testTag("qr_payment_modal"),
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFFFDFCF8),
+            border = BorderStroke(2.dp, AntiqueGold),
+            shadowElevation = 12.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Royal Sage-Green Header Banner (pinned so Close is always visible)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(RoyalSageGreen, Color(0xFF143125))
+                            )
+                        )
+                        .padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 16.dp)
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .testTag("qr_modal_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = if (isGu) "બંધ કરો" else "Close",
+                            tint = Color.White
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "BAGLA PARIVAR",
+                            fontSize = 11.sp,
+                            letterSpacing = 2.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AntiqueGold
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = campaign.title.ifBlank {
+                                if (isGu) "UPI QR કોડ" else "UPI QR Code"
+                            },
+                            fontFamily = if (isGu) NavinAiGujaratiSerifFamily else InterFontFamily,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("qr_modal_title")
+                        )
+                        if (initialAmount > 0L) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = AntiqueGold.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, AntiqueGold.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = if (isGu) {
+                                        "રકમ: ${FundraisingHelper.formatInrCurrency(initialAmount)}"
+                                    } else {
+                                        "Amount: ${FundraisingHelper.formatInrCurrency(initialAmount)}"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFDF3D7),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Centered White QR Card (Tap directly on QR image to download)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.5.dp, AntiqueGold.copy(alpha = 0.75f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(enabled = !isSaving && campaign.qrCodeUri.isNotBlank()) {
+                                triggerDownload()
+                            }
+                            .testTag("qr_modal_image_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AsyncImage(
+                                model = campaign.qrCodeUri,
+                                contentDescription = if (isGu) {
+                                    "QR કોડ - સેવ કરવા ટેપ કરો"
+                                } else {
+                                    "QR code - tap to save"
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(260.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White),
+                                contentScale = ContentScale.Fit
+                            )
+                            Text(
+                                text = if (isSaving) {
+                                    if (isGu) "ગેલેરીમાં સેવ થઈ રહ્યું છે..." else "Saving to Gallery..."
+                                } else {
+                                    if (isGu) "QR સેવ કરવા ઇમેજ પર ટેપ કરો" else "Tap QR image to save to Gallery"
+                                },
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    // UPI ID row with compact Copy button
+                    if (campaign.upiId.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFF3F7F4),
+                            border = BorderStroke(1.dp, RoyalSageGreen.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("qr_modal_upi_row")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(
+                                            SpanStyle(
+                                                fontWeight = FontWeight.Bold,
+                                                color = RoyalSageGreen
+                                            )
+                                        ) {
+                                            append("UPI ID: ")
+                                        }
+                                        append(campaign.upiId)
+                                    },
+                                    fontSize = 13.5.sp,
+                                    color = Color(0xFF1F2925),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(campaign.upiId))
+                                        Toast.makeText(
+                                            context,
+                                            if (isGu) "UPI ID કોપી થઈ ગયો!" else "UPI ID copied!",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    modifier = Modifier.testTag("qr_modal_copy_upi_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ContentCopy,
+                                        contentDescription = if (isGu) "UPI ID કોપી કરો" else "Copy UPI ID",
+                                        tint = RoyalSageGreen,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Button 1: Download QR to Gallery
+                    OutlinedButton(
+                        onClick = { triggerDownload() },
+                        enabled = !isSaving && campaign.qrCodeUri.isNotBlank(),
+                        border = BorderStroke(1.5.dp, RoyalSageGreen),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("qr_modal_download_btn")
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = RoyalSageGreen
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = null,
+                                tint = RoyalSageGreen,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isGu) "QR ડાઉનલોડ કરો" else "Download QR",
+                            color = RoyalSageGreen,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        )
+                    }
+
+                    // Button 2: Pay directly via installed UPI apps
+                    if (campaign.upiId.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                FundQrCodeExporter.launchUpiPayment(
+                                    context = context,
+                                    upiId = campaign.upiId,
+                                    campaignTitle = campaign.title,
+                                    amount = initialAmount,
+                                    isGu = isGu
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RoyalSageGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("qr_modal_pay_upi_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = AntiqueGold,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isGu) "UPI થી પેમેન્ટ કરો" else "Pay via UPI",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp
+                            )
+                        }
+                    }
+
+                    // Subtle Share QR Option (WhatsApp / Android Share Sheet)
+                    TextButton(
+                        onClick = {
+                            if (isSharing || campaign.qrCodeUri.isBlank()) return@TextButton
+                            isSharing = true
+                            scope.launch {
+                                FundQrCodeExporter.shareQrImage(
+                                    context = context,
+                                    qrCodeUri = campaign.qrCodeUri,
+                                    campaignTitle = campaign.title,
+                                    upiId = campaign.upiId,
+                                    isGu = isGu
+                                ).onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        if (isGu) "QR કોડ શેર કરવામાં ભૂલ આવી." else "Could not share QR code.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                isSharing = false
+                            }
+                        },
+                        enabled = !isSharing && campaign.qrCodeUri.isNotBlank(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("qr_modal_share_btn")
+                    ) {
+                        if (isSharing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = RoyalSageGreen
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = null,
+                                tint = RoyalSageGreen,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "QR શેર કરો" else "Share QR",
+                            color = RoyalSageGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

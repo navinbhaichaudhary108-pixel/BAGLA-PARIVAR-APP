@@ -113,6 +113,11 @@ const val DADA_MEMORIAL_DONATION_CATEGORY = "DADA_MEMORIAL_DONATION"
 
 internal const val DEFAULT_DADA_NAME_GU = "જગશીભાઈ ગોવદાભાઈ પટેલ"
 internal const val DEFAULT_DADA_NAME_EN = "Jagshibhai Govdabhai Patel"
+
+internal fun normalizeDadaMemorialName(raw: String): String =
+    raw.trim()
+        .replace(Regex("""સ્વ\.\s*(?=\S)"""), "સ્વ. ")
+        .replace(Regex("""\s{2,}"""), " ")
 internal const val DEFAULT_DADA_SUBTITLE_GU = "બગલા પરિવારના વડીલ આધારસ્તંભ"
 internal const val DEFAULT_DADA_SUBTITLE_EN = "Revered Pillar of Bagla Parivar"
 internal const val DEFAULT_DADA_DATE_GU = "૨૭ ઓક્ટોબર, ૨૦૨૬"
@@ -263,7 +268,7 @@ fun DadaMemorialScreen(
         if (raw.isBlank() || raw == "પૂજ્ય સ્વ. દાદાશ્રી" || raw == "Beloved Late Dada") {
             if (isGu) DEFAULT_DADA_NAME_GU else DEFAULT_DADA_NAME_EN
         } else {
-            raw
+            normalizeDadaMemorialName(raw)
         }
     }
     val dadaSubtitle = remember(memorialProfile, isGu) {
@@ -518,7 +523,8 @@ fun DadaMemorialScreen(
                                         fontWeight = FontWeight.Bold,
                                         color = titleInk
                                     ),
-                                    textAlign = TextAlign.Center
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.testTag("dada_memorial_hero_name")
                                 )
 
                                 // Respectful "॥ ૐ શાંતિ ॥" directly below the name
@@ -1163,7 +1169,7 @@ fun DadaMemorialScreen(
                             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (isGu) "+ દાનની વિગત ઉમેરો" else "+ Add Donation Details",
+                                text = if (isGu) "દાનની વિગત ઉમેરો" else "Add Donation Details",
                                 style = TextStyle(
                                     fontFamily = uiFont,
                                     fontSize = 14.sp,

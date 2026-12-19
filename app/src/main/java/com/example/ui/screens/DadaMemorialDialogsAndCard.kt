@@ -582,7 +582,7 @@ internal fun EditDadaMemorialProfileDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val safeGu = guName.trim().ifBlank { DEFAULT_DADA_NAME_GU }
+                    val safeGu = normalizeDadaMemorialName(guName.trim().ifBlank { DEFAULT_DADA_NAME_GU })
                     val safeEn = enName.trim().ifBlank { safeGu }
                     val updated = (initial ?: CommunityRecord(
                         moduleType = "HERITAGE_STORY",

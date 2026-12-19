@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,7 +16,9 @@ import androidx.compose.ui.test.performTextInput
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.ui.screens.DADA_MEMORIAL_DONATION_CATEGORY
+import com.example.ui.screens.DADA_MEMORIAL_PROFILE_CATEGORY
 import com.example.ui.screens.DadaMemorialScreen
+import com.example.ui.screens.normalizeDadaMemorialName
 import com.example.ui.theme.BaglaParivarTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -48,11 +51,21 @@ class DadaMemorialRobolectricTest {
             createdBy = "uid_1"
         )
 
+        val unspacedProfile = CommunityRecord(
+            id = "dada_profile_1",
+            moduleType = "HERITAGE_STORY",
+            category = DADA_MEMORIAL_PROFILE_CATEGORY,
+            title = "Jagshibhai Govdabhai Patel",
+            gujaratiTitle = "સ્વ.જગશીભાઈ ગોવદાભાઈ પટેલ"
+        )
+        assertEquals("સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ", normalizeDadaMemorialName("સ્વ.જગશીભાઈ ગોવદાભાઈ પટેલ"))
+        assertEquals("સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ", normalizeDadaMemorialName("સ્વ.  જગશીભાઈ ગોવદાભાઈ પટેલ"))
+
         composeTestRule.setContent {
             BaglaParivarTheme {
                 DadaMemorialScreen(
                     language = AppLanguage.GUJARATI,
-                    records = listOfNotNull(existingDonation, savedDonation),
+                    records = listOfNotNull(unspacedProfile, existingDonation, savedDonation),
                     isAdmin = false,
                     currentUserId = "uid_1",
                     currentUserName = "રમેશભાઈ પટેલ",
@@ -67,10 +80,13 @@ class DadaMemorialRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Top badge shows ONLY "🙏 ભાવભીની શ્રદ્ધાંજલિ" and old subtitle is absent
+        // 1. Top badge shows ONLY "🙏 ભાવભીની શ્રદ્ધાંજલિ", old subtitle is absent, and સ્વ. has a single space
         composeTestRule.onNodeWithText("🙏 ભાવભીની શ્રદ્ધાંજલિ").assertIsDisplayed()
         composeTestRule.onNodeWithText("🙏 ભાવભીની શ્રદ્ધાંજલિ • ॐ શાંતિ").assertDoesNotExist()
         composeTestRule.onNodeWithText("બગલા પરિવારના વડીલ આધારસ્તંભ").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dada_memorial_hero_name")
+            .assertIsDisplayed()
+            .assertTextEquals("સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલ")
 
         // 2. Centered "॥ ૐ શાંતિ ॥" is shown directly beneath name
         composeTestRule.onNodeWithTag("dada_memorial_om_shanti_line").assertIsDisplayed()
@@ -82,7 +98,9 @@ class DadaMemorialRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("dada_memorial_add_donation_btn"))
-        composeTestRule.onNodeWithTag("dada_memorial_add_donation_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dada_memorial_add_donation_btn")
+            .assertIsDisplayed()
+            .assertTextEquals("દાનની વિગત ઉમેરો")
         composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("dada_donation_card_don_1"))
         composeTestRule.onNodeWithTag("dada_donation_card_don_1").assertIsDisplayed()
         composeTestRule.onNodeWithTag("donation_edit_don_1").assertIsDisplayed()

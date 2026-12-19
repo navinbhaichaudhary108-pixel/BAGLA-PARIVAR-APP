@@ -1,6 +1,9 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.util.Base64
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -18,12 +21,15 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppLanguage
 import com.example.data.ContributionVerificationStatus
+import com.example.data.FundCampaign
 import com.example.data.FundContribution
 import com.example.data.FundraisingLocalStore
+import com.example.domain.FundQrCodeExporter
 import com.example.domain.FundraisingHelper
 import com.example.ui.screens.FundraisingRootScreen
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.FundraisingViewModel
+import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -266,5 +272,92 @@ class FundraisingRobolectricTest {
         assertEquals(1, localStore.loadCampaigns().size)
         assertTrue(localStore.loadPendingCampaignIds().contains(vm.uiState.value.campaigns.first().id))
         composeTestRule.onNodeWithText("સમાજ ભવન ફાળો").assertIsDisplayed()
+    }
+
+    @Test
+    fun fundraising_viewQrModal_showsActions_and_handlesMissingUpiAppAndDecode() {
+        val sampleBmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.BLACK)
+        }
+        val baos = ByteArrayOutputStream()
+        sampleBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        sampleBmp.recycle()
+        val dataUri = "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+        // Verify base64 QR decode + safe filename + share caption + UPI URI without amount
+        val decoded = FundQrCodeExporter.decodeQrBitmap(appContext, dataUri)
+        assertTrue(decoded != null && decoded.width == 16 && decoded.height == 16)
+        decoded?.recycle()
+        assertTrue(FundQrCodeExporter.buildSafeFileName("મંદિર નિર્માણ", 123L).endsWith("_123.png"))
+        val caption = FundQrCodeExporter.buildQrShareCaption("મંદિર નિર્માણ", "bagla@okaxis", true)
+        assertTrue(caption.contains("મંદિર નિર્માણ"))
+        assertTrue(caption.contains("bagla@okaxis"))
+        assertEquals(
+            "upi://pay?pa=bagla@okaxis&pn=Mandir%20Nirman&cu=INR",
+            FundraisingHelper.buildUpiPaymentUri("bagla@okaxis", "Mandir Nirman", 0L)
+        )
+
+        val localStore = FundraisingLocalStore(appContext)
+        val campaign = FundCampaign(
+            id = "fc_mandir_qr",
+            title = "મંદિર નિર્માણ",
+            targetAmount = 100000L,
+            upiId = "bagla@okaxis",
+            qrCodeUri = dataUri
+        )
+        localStore.saveCampaigns(listOf(campaign))
+
+        val vm = FundraisingViewModel(
+            appContext = appContext,
+            uid = "member_test",
+            isLocalMode = true,
+            isAdmin = false,
+            repository = null,
+            localStore = localStore
+        )
+        vm.selectCampaign(campaign.id)
+
+        composeTestRule.setContent {
+            BaglaParivarTheme {
+                FundraisingRootScreen(
+                    viewModel = vm,
+                    language = AppLanguage.GUJARATI,
+                    isAdmin = false,
+                    currentUserName = "સભ્ય",
+                    onBack = {}
+                )
+            }
+        }
+
+        // Open enhanced QR modal from "QR જુઓ" button
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("detail_view_qr_btn"))
+        composeTestRule.onNodeWithTag("detail_view_qr_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("qr_payment_modal").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qr_modal_title").assertTextEquals("મંદિર નિર્માણ")
+        composeTestRule.onNodeWithTag("qr_modal_image_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qr_modal_upi_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qr_modal_copy_upi_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("qr_modal_download_btn").performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("QR ડાઉનલોડ કરો")
+        composeTestRule.onNodeWithTag("qr_modal_pay_upi_btn").performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("UPI થી પેમેન્ટ કરો")
+        composeTestRule.onNodeWithTag("qr_modal_share_btn").performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("QR શેર કરો")
+
+        // No UPI app installed in Robolectric -> exact Gujarati toast
+        composeTestRule.onNodeWithTag("qr_modal_pay_upi_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("ફોનમાં કોઈ UPI એપ મળી નથી", ShadowToast.getTextOfLatestToast())
+
+        // Close modal
+        composeTestRule.onNodeWithTag("qr_modal_close_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("qr_payment_modal").assertDoesNotExist()
     }
 }

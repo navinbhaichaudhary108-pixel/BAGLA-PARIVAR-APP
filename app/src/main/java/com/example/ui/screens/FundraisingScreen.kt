@@ -136,6 +136,7 @@ fun FundraisingRootScreen(
     var showAddEditExpenseDialog by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<FundExpense?>(null) }
     var previewPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var activeQrModal by remember { mutableStateOf<Pair<FundCampaign, Long>?>(null) }
     var deletingCampaign by remember { mutableStateOf<FundCampaign?>(null) }
 
     val isModalOpen = showAddEditCampaignDialog || contributingCampaign != null || showAddEditExpenseDialog
@@ -199,6 +200,7 @@ fun FundraisingRootScreen(
             onOpenReceipt = { contrib ->
                 viewModel.openReceipt(contrib, selectedCampaign.title)
             },
+            onOpenQrModal = { activeQrModal = selectedCampaign to 0L },
             onZoomImage = { uri, title ->
                 previewPhoto = uri to title
             },
@@ -267,8 +269,8 @@ fun FundraisingRootScreen(
             defaultVillage = currentUserVillage,
             isBusy = uiState.isBusy,
             onDismiss = { contributingCampaign = null },
-            onZoomQr = { uri ->
-                previewPhoto = uri to (if (isGu) "UPI QR કોડ" else "UPI QR Code")
+            onZoomQr = { _, amount ->
+                activeQrModal = target to amount
             },
             onSubmit = { contrib ->
                 viewModel.submitContribution(target, contrib, isGu) {
@@ -308,6 +310,15 @@ fun FundraisingRootScreen(
             campaignTitle = uiState.activeReceiptCampaignTitle.ifBlank { resolvedCampaign?.title.orEmpty() },
             isGu = isGu,
             onDismiss = { viewModel.dismissReceipt() }
+        )
+    }
+
+    activeQrModal?.let { (qrCampaign, amount) ->
+        QrCodePaymentDialog(
+            campaign = qrCampaign,
+            initialAmount = amount,
+            isGu = isGu,
+            onDismiss = { activeQrModal = null }
         )
     }
 
@@ -895,6 +906,7 @@ internal fun FundraisingDetailScreen(
     onVerifyContribution: (FundContribution, ContributionVerificationStatus) -> Unit,
     onDeleteContribution: (FundContribution) -> Unit,
     onOpenReceipt: (FundContribution) -> Unit,
+    onOpenQrModal: () -> Unit,
     onZoomImage: (String, String) -> Unit,
     onAddExpense: () -> Unit,
     onEditExpense: (FundExpense) -> Unit,
@@ -1172,10 +1184,10 @@ internal fun FundraisingDetailScreen(
                                 }
                                 if (campaign.qrCodeUri.isNotBlank()) {
                                     OutlinedButton(
-                                        onClick = {
-                                            onZoomImage(campaign.qrCodeUri, if (isGu) "UPI QR કોડ" else "UPI QR Code")
-                                        },
-                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        onClick = onOpenQrModal,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("detail_view_qr_btn"),
                                         border = BorderStroke(1.dp, RoyalSageGreen)
                                     ) {
                                         Icon(Icons.Filled.QrCode2, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(18.dp))
