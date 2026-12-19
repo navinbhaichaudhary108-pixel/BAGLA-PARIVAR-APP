@@ -106,6 +106,9 @@ class GlobalBaglaSyncService(
     private val _locallyDeletedCommunityIds = MutableStateFlow(
         localEcosystemStore?.loadDeletedCommunityRecordIds().orEmpty()
     )
+    private val _localCommunityOverrides = MutableStateFlow(
+        localEcosystemStore?.loadCommunityRecordOverrides().orEmpty()
+    )
     private val _localMemberOverrides = MutableStateFlow(
         localFamilyStore?.loadMemberOverrides().orEmpty()
     )
@@ -146,6 +149,13 @@ class GlobalBaglaSyncService(
         if (cleaned.isEmpty()) return
         localEcosystemStore?.markCommunityRecordDeleted(cleaned)
         _locallyDeletedCommunityIds.update { it + cleaned }
+        _localCommunityOverrides.update { current ->
+            if (cleaned !in current) current else {
+                val next = current - cleaned
+                localEcosystemStore?.saveCommunityRecordOverrides(next)
+                next
+            }
+        }
         _restBulletins.update { current -> current?.filterNot { it.id == cleaned } }
     }
 
@@ -154,6 +164,39 @@ class GlobalBaglaSyncService(
         if (cleaned.isEmpty()) return
         localEcosystemStore?.clearCommunityRecordDeleted(cleaned)
         _locallyDeletedCommunityIds.update { it - cleaned }
+    }
+
+    fun upsertLocalCommunityOverride(record: CommunityRecord) {
+        val cleanedId = record.id.trim()
+        if (cleanedId.isEmpty()) return
+        val normalized = record.copy(id = cleanedId)
+        _localCommunityOverrides.update { current ->
+            val next = current + (cleanedId to normalized)
+            localEcosystemStore?.saveCommunityRecordOverrides(next)
+            next
+        }
+        _locallyDeletedCommunityIds.update { current ->
+            if (cleanedId !in current) current else {
+                localEcosystemStore?.clearCommunityRecordDeleted(cleanedId)
+                current - cleanedId
+            }
+        }
+        _restBulletins.update { current ->
+            if (current == null) null
+            else listOf(normalized) + current.filterNot { it.id == cleanedId }
+        }
+    }
+
+    fun clearLocalCommunityOverride(recordId: String) {
+        val cleanedId = recordId.trim()
+        if (cleanedId.isEmpty()) return
+        _localCommunityOverrides.update { current ->
+            if (cleanedId !in current) current else {
+                val next = current - cleanedId
+                localEcosystemStore?.saveCommunityRecordOverrides(next)
+                next
+            }
+        }
     }
 
     fun upsertLocalMemberOverride(member: FamilyMember) {
@@ -717,22 +760,39 @@ class GlobalBaglaSyncService(
 
     val communityRecordsState: StateFlow<UiState<List<CommunityRecord>>> =
         isCurrentUserApproved.flatMapLatest { approved ->
-            if (!approved) flowOf(UiState.Success(emptyList()))
-            else combine(
+            if (!approved) {
+                _localCommunityOverrides.flatMapLatest { overrides ->
+                    _locallyDeletedCommunityIds.flatMapLatest { deletedIds ->
+                        flowOf(
+                            UiState.Success(
+                                overrides.values.filterNot { it.id in deletedIds }
+                            )
+                        )
+                    }
+                }
+            } else combine(
                 ecosystemRepository.observeCommunityRecords(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
                     .wrapStreamUiState("bulletins", "Failed to load community bulletins"),
                 _restBulletins,
                 _restFallbackActive,
-                _locallyDeletedCommunityIds
-            ) { sdkState, restData, restActive, deletedIds ->
+                _locallyDeletedCommunityIds,
+                _localCommunityOverrides
+            ) { sdkState, restData, restActive, deletedIds, overrides ->
                 val rawState = when {
                     restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
                     sdkState is UiState.Success -> sdkState
                     restData != null -> UiState.Success(restData)
                     else -> sdkState
                 }
-                if (rawState is UiState.Success && deletedIds.isNotEmpty()) {
-                    UiState.Success(rawState.data.filterNot { it.id in deletedIds })
+                if (rawState is UiState.Success) {
+                    val mergedRemote = rawState.data
+                        .filterNot { it.id in deletedIds }
+                        .map { overrides[it.id] ?: it }
+                    val remoteIds = mergedRemote.mapTo(HashSet()) { it.id }
+                    val localOnly = overrides.values.filter { it.id !in remoteIds && it.id !in deletedIds }
+                    UiState.Success(localOnly + mergedRemote)
+                } else if (overrides.isNotEmpty()) {
+                    UiState.Success(overrides.values.filterNot { it.id in deletedIds })
                 } else {
                     rawState
                 }

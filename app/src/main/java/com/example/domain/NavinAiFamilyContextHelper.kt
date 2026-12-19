@@ -478,8 +478,8 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("| નામ | બ્લડ ગ્રુપ | ગામ / શહેર | મોબાઈલ |")
                     sb.appendLine("| --- | --- | --- | --- |")
                     donors.forEach { m ->
-                        val loc = m.village.ifBlank { m.city.ifBlank { m.currentLocation.ifBlank { "-" } } }
-                        val ph = m.phone.ifBlank { "-" }
+                        val loc = displayOrDash(m.village.ifBlank { m.city.ifBlank { m.currentLocation } })
+                        val ph = displayOrDash(m.phone)
                         sb.appendLine("| ${m.displayName(language)} | ${m.bloodGroup} | $loc | $ph |")
                     }
                 }
@@ -491,8 +491,8 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("| Name | Blood Group | Village / City | Mobile |")
                     sb.appendLine("| --- | --- | --- | --- |")
                     donors.forEach { m ->
-                        val loc = m.village.ifBlank { m.city.ifBlank { m.currentLocation.ifBlank { "-" } } }
-                        val ph = m.phone.ifBlank { "-" }
+                        val loc = displayOrDash(m.village.ifBlank { m.city.ifBlank { m.currentLocation } })
+                        val ph = displayOrDash(m.phone)
                         sb.appendLine("| ${m.displayName(language)} | ${m.bloodGroup} | $loc | $ph |")
                     }
                 }
@@ -508,10 +508,10 @@ object NavinAiFamilyContextHelper {
                 sb.appendLine("| નામ | ગામ / શાખા | વ્યવસાય | બ્લડ ગ્રુપ | મોબાઈલ |")
                 sb.appendLine("| --- | --- | --- | --- | --- |")
                 effectiveMembers.forEach { m ->
-                    val loc = listOf(m.village, m.city, m.branchName).filter { it.isNotBlank() }.distinct().take(2).joinToString(" • ").ifBlank { "-" }
-                    val prof = m.profession.ifBlank { m.businessName.ifBlank { "-" } }
-                    val bg = m.bloodGroup.takeIf { it.isNotBlank() && it != "UNKNOWN" } ?: "-"
-                    val ph = m.phone.ifBlank { "-" }
+                    val loc = displayOrDash(listOf(m.village, m.city, m.branchName).filter { it.isNotBlank() }.distinct().take(2).joinToString(" • "))
+                    val prof = displayOrDash(m.profession.ifBlank { m.businessName })
+                    val bg = displayOrDash(m.bloodGroup)
+                    val ph = displayOrDash(m.phone)
                     sb.appendLine("| ${m.displayName(language)} | $loc | $prof | $bg | $ph |")
                 }
                 if (effectiveMembers.size <= 3) {
@@ -533,10 +533,10 @@ object NavinAiFamilyContextHelper {
                 sb.appendLine("| Name | Village / Branch | Profession | Blood | Mobile |")
                 sb.appendLine("| --- | --- | --- | --- | --- |")
                 effectiveMembers.forEach { m ->
-                    val loc = listOf(m.village, m.city, m.branchName).filter { it.isNotBlank() }.distinct().take(2).joinToString(" • ").ifBlank { "-" }
-                    val prof = m.profession.ifBlank { m.businessName.ifBlank { "-" } }
-                    val bg = m.bloodGroup.takeIf { it.isNotBlank() && it != "UNKNOWN" } ?: "-"
-                    val ph = m.phone.ifBlank { "-" }
+                    val loc = displayOrDash(listOf(m.village, m.city, m.branchName).filter { it.isNotBlank() }.distinct().take(2).joinToString(" • "))
+                    val prof = displayOrDash(m.profession.ifBlank { m.businessName })
+                    val bg = displayOrDash(m.bloodGroup)
+                    val ph = displayOrDash(m.phone)
                     sb.appendLine("| ${m.displayName(language)} | $loc | $prof | $bg | $ph |")
                 }
             }
@@ -559,7 +559,7 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("| બિઝનેસ નામ | માલિક | શ્રેણી | શહેર | મોબાઈલ |")
                     sb.appendLine("| --- | --- | --- | --- | --- |")
                     fallbackBusinesses.forEach { b ->
-                        sb.appendLine("| ${b.businessName} | ${b.ownerName.ifBlank { "-" }} | ${b.category.ifBlank { "-" }} | ${b.city.ifBlank { "-" }} | ${b.phone.ifBlank { "-" }} |")
+                        sb.appendLine("| ${b.businessName} | ${displayOrDash(b.ownerName)} | ${displayOrDash(b.category)} | ${displayOrDash(b.city)} | ${displayOrDash(b.phone)} |")
                     }
                 }
             } else {
@@ -570,7 +570,7 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("| Business | Owner | Category | City | Mobile |")
                     sb.appendLine("| --- | --- | --- | --- | --- |")
                     fallbackBusinesses.forEach { b ->
-                        sb.appendLine("| ${b.businessName} | ${b.ownerName.ifBlank { "-" }} | ${b.category.ifBlank { "-" }} | ${b.city.ifBlank { "-" }} | ${b.phone.ifBlank { "-" }} |")
+                        sb.appendLine("| ${b.businessName} | ${displayOrDash(b.ownerName)} | ${displayOrDash(b.category)} | ${displayOrDash(b.city)} | ${displayOrDash(b.phone)} |")
                     }
                 }
             }
@@ -616,7 +616,7 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("- હાલમાં કોઈ આગામી પ્રસંગ નોંધાયેલ નથી.")
                 } else {
                     events.take(8).forEach { ev ->
-                        sb.appendLine("- **${ev.displayTitle(language)}** — ${ev.eventDate} • ${ev.location.ifBlank { "-" }}")
+                        sb.appendLine("- **${ev.displayTitle(language)}** — ${ev.eventDate} • ${displayOrDash(ev.location)}")
                     }
                 }
             } else {
@@ -625,7 +625,7 @@ object NavinAiFamilyContextHelper {
                     sb.appendLine("- No upcoming family events added yet.")
                 } else {
                     events.take(8).forEach { ev ->
-                        sb.appendLine("- **${ev.displayTitle(language)}** — ${ev.eventDate} • ${ev.location.ifBlank { "-" }}")
+                        sb.appendLine("- **${ev.displayTitle(language)}** — ${ev.eventDate} • ${displayOrDash(ev.location)}")
                     }
                 }
             }

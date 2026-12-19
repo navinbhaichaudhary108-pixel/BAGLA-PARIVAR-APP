@@ -38,7 +38,7 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Bloodtype
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
@@ -162,7 +162,7 @@ fun MemberProfileScreen(
         ContactAndExportHelpers.openExternalWebUrl(context, raw, allowBareDomain = true)
     }
 
-    val naText = if (isGu) "ઉપલબ્ધ નથી" else "Not Available"
+    val naText = com.example.domain.MISSING_VALUE_PLACEHOLDER
 
     LazyColumn(
         modifier = Modifier
@@ -402,7 +402,7 @@ fun MemberProfileScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("member_profile_whatsapp_button")
                         ) {
-                            Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "WhatsApp",
@@ -454,12 +454,12 @@ fun MemberProfileScreen(
                     resolvedMemberCode,
                     highlightColor = MaterialTheme.colorScheme.primary
                 )
-                ProfileRow(if (isGu) "જાતિ" else "Gender", member.gender)
-                ProfileRow(if (isGu) "જન્મ તારીખ" else "Date of Birth", member.birthDate.ifBlank { naText })
+                ProfileRow(if (isGu) "જાતિ" else "Gender", com.example.domain.displayOrDash(member.gender))
+                ProfileRow(if (isGu) "જન્મ તારીખ" else "Date of Birth", com.example.domain.displayOrDash(member.birthDate))
                 if (member.isDeceased) {
                     ProfileRow(
                         if (isGu) "મૃત્યુ તારીખ" else "Date of Death",
-                        member.deathDate,
+                        com.example.domain.displayOrDash(member.deathDate),
                         highlightColor = MaterialTheme.colorScheme.error
                     )
                 }
@@ -471,13 +471,13 @@ fun MemberProfileScreen(
                         else -> if (isGu) "$age વર્ષ" else "$age years"
                     }
                 )
-                ProfileRow(if (isGu) "બ્લડ ગ્રુપ" else "Blood Group", member.bloodGroup)
-                ProfileRow(if (isGu) "વૈવાહિક સ્થિતિ" else "Marital Status", member.maritalStatus)
+                ProfileRow(if (isGu) "બ્લડ ગ્રુપ" else "Blood Group", com.example.domain.displayOrDash(member.bloodGroup))
+                ProfileRow(if (isGu) "વૈવાહિક સ્થિતિ" else "Marital Status", com.example.domain.displayOrDash(member.maritalStatus))
                 if (member.anniversaryDate.isNotBlank()) {
-                    ProfileRow(if (isGu) "લગ્ન તારીખ" else "Marriage Date", member.anniversaryDate)
+                    ProfileRow(if (isGu) "લગ્ન તારીખ" else "Marriage Date", com.example.domain.displayOrDash(member.anniversaryDate))
                 }
-                ProfileRow(if (isGu) "પિતાનું નામ" else "Father's Name", father?.displayName(language) ?: member.fatherName.ifBlank { naText })
-                ProfileRow(if (isGu) "માતાનું નામ" else "Mother's Name", mother?.displayName(language) ?: member.motherName.ifBlank { naText })
+                ProfileRow(if (isGu) "પિતાનું નામ" else "Father's Name", com.example.domain.displayOrDash(father?.displayName(language) ?: member.fatherName))
+                ProfileRow(if (isGu) "માતાનું નામ" else "Mother's Name", com.example.domain.displayOrDash(mother?.displayName(language) ?: member.motherName))
             }
         }
 
@@ -596,17 +596,17 @@ fun MemberProfileScreen(
                     .joinToString(", ")
                 LocationProfileRow(
                     if (isGu) "ગામ / શહેર" else "Village / City",
-                    mergedVillageCity.ifBlank { naText },
+                    com.example.domain.displayOrDash(mergedVillageCity),
                     showPin = mergedVillageCity.isNotBlank()
                 )
-                ProfileRow(if (isGu) "તાલુકો" else "Taluka", member.taluka.ifBlank { naText })
-                ProfileRow(if (isGu) "જિલ્લો" else "District", member.district.ifBlank { naText })
-                ProfileRow(if (isGu) "રાજ્ય / દેશ" else "State / Country", listOf(member.state, member.country).filter { it.isNotBlank() }.joinToString(", ").ifBlank { naText })
-                if (member.pinCode.isNotBlank()) ProfileRow(if (isGu) "પિન કોડ" else "PIN Code", member.pinCode)
-                LocationProfileRow(if (isGu) "હાલનું સ્થળ" else "Current Location", member.currentLocation.ifBlank { naText }, showPin = member.currentLocation.isNotBlank())
-                ProfileRow(if (isGu) "કાયમી સરનામું" else "Permanent Address", member.permanentAddress.ifBlank { member.address }.ifBlank { naText })
+                ProfileRow(if (isGu) "તાલુકો" else "Taluka", com.example.domain.displayOrDash(member.taluka))
+                ProfileRow(if (isGu) "જિલ્લો" else "District", com.example.domain.displayOrDash(member.district))
+                ProfileRow(if (isGu) "રાજ્ય / દેશ" else "State / Country", com.example.domain.displayOrDash(listOf(member.state, member.country).filter { it.isNotBlank() }.joinToString(", ")))
+                if (member.pinCode.isNotBlank()) ProfileRow(if (isGu) "પિન કોડ" else "PIN Code", com.example.domain.displayOrDash(member.pinCode))
+                LocationProfileRow(if (isGu) "હાલનું સ્થળ" else "Current Location", com.example.domain.displayOrDash(member.currentLocation), showPin = member.currentLocation.isNotBlank())
+                ProfileRow(if (isGu) "કાયમી સરનામું" else "Permanent Address", com.example.domain.displayOrDash(member.permanentAddress.ifBlank { member.address }))
                 if (member.currentAddress.isNotBlank()) {
-                    ProfileRow(if (isGu) "હાલનું સરનામું" else "Current Address", member.currentAddress)
+                    ProfileRow(if (isGu) "હાલનું સરનામું" else "Current Address", com.example.domain.displayOrDash(member.currentAddress))
                 }
             }
         }
@@ -617,12 +617,12 @@ fun MemberProfileScreen(
                 title = if (isGu) "૪. સંપર્ક વિગતો" else "4. Contact Details",
                 icon = Icons.Outlined.Call
             ) {
-                ProfileRow(if (isGu) "મુખ્ય મોબાઇલ" else "Primary Mobile", member.phone.ifBlank { naText })
+                ProfileRow(if (isGu) "મુખ્ય મોબાઇલ" else "Primary Mobile", com.example.domain.displayOrDash(member.phone))
                 if (member.secondaryPhone.isNotBlank()) {
-                    ProfileRow(if (isGu) "બીજો મોબાઇલ" else "Secondary Mobile", member.secondaryPhone)
+                    ProfileRow(if (isGu) "બીજો મોબાઇલ" else "Secondary Mobile", com.example.domain.displayOrDash(member.secondaryPhone))
                 }
-                ProfileRow("WhatsApp", member.whatsappNumber.ifBlank { naText })
-                ProfileRow("Email", member.email.ifBlank { naText })
+                ProfileRow("WhatsApp", com.example.domain.displayOrDash(member.whatsappNumber))
+                ProfileRow("Email", com.example.domain.displayOrDash(member.email))
             }
         }
 
@@ -632,9 +632,9 @@ fun MemberProfileScreen(
                 title = if (isGu) "૫–૬. શિક્ષણ, વ્યવસાય અને બિઝનેસ" else "5–6. Education, Occupation & Business",
                 icon = Icons.Outlined.WorkOutline
             ) {
-                ProfileRow(if (isGu) "શિક્ષણ" else "Education", member.education.ifBlank { naText })
-                ProfileRow(if (isGu) "વ્યવસાય / નોકરી" else "Occupation", member.profession.ifBlank { naText })
-                ProfileRow(if (isGu) "બિઝનેસ વિગત" else "Business Details", member.businessName.ifBlank { naText })
+                ProfileRow(if (isGu) "શિક્ષણ" else "Education", com.example.domain.displayOrDash(member.education))
+                ProfileRow(if (isGu) "વ્યવસાય / નોકરી" else "Occupation", com.example.domain.displayOrDash(member.profession))
+                ProfileRow(if (isGu) "બિઝનેસ વિગત" else "Business Details", com.example.domain.displayOrDash(member.businessName))
             }
         }
 
@@ -781,8 +781,8 @@ fun MemberProfileScreen(
                 icon = Icons.Outlined.FavoriteBorder
             ) {
                 val plainContributions = com.example.domain.MemberRelationshipNotes.extractPlainContributions(member.contributions)
-                ProfileRow(if (isGu) "પરિવાર યોગદાન" else "Contributions", plainContributions.ifBlank { naText })
-                ProfileRow(if (isGu) "આરોગ્ય નોંધ" else "Health Notes", member.healthNotes.ifBlank { naText })
+                ProfileRow(if (isGu) "પરિવાર યોગદાન" else "Contributions", com.example.domain.displayOrDash(plainContributions))
+                ProfileRow(if (isGu) "આરોગ્ય નોંધ" else "Health Notes", com.example.domain.displayOrDash(member.healthNotes))
             }
         }
     }

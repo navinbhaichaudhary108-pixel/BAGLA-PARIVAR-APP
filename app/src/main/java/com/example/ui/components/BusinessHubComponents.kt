@@ -39,7 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -757,7 +757,7 @@ fun ExecutiveBusinessCard(
                             .testTag("business_wa_btn_${business.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Chat,
+                            imageVector = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp)
                         )
@@ -1020,12 +1020,12 @@ fun DirectoryProfessionalCard(
                         color = WhatsAppGreen.copy(alpha = 0.14f),
                         border = BorderStroke(1.dp, WhatsAppGreen.copy(alpha = 0.35f)),
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("dir_pro_wa_${member.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Filled.Chat,
+                                imageVector = Icons.AutoMirrored.Filled.Chat,
                                 contentDescription = "WhatsApp",
                                 tint = WhatsAppGreen,
                                 modifier = Modifier.size(20.dp)

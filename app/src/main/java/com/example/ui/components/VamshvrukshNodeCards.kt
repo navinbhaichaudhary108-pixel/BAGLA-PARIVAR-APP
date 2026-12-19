@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bloodtype
 import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FamilyRestroom
@@ -538,21 +538,21 @@ fun MemberQuickActionBottomSheet(
         }
     }
 
-    val cityText = listOf(member.city, member.village, member.currentLocation)
-        .filter { it.isNotBlank() }
-        .distinct()
-        .joinToString(", ")
-        .ifBlank { if (isGu) "નોંધાયેલ નથી" else "Not specified" }
+    val cityText = com.example.domain.displayOrDash(
+        listOf(member.city, member.village, member.currentLocation)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(", ")
+    )
 
-    val professionText = listOf(member.profession, member.businessName)
-        .filter { it.isNotBlank() }
-        .distinct()
-        .joinToString(" • ")
-        .ifBlank { if (isGu) "નોંધાયેલ નથી" else "Not specified" }
+    val professionText = com.example.domain.displayOrDash(
+        listOf(member.profession, member.businessName)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" • ")
+    )
 
-    val bloodGroupText = member.bloodGroup
-        .takeIf { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) }
-        ?: if (isGu) "નોંધાયેલ નથી" else "Not specified"
+    val bloodGroupText = com.example.domain.displayOrDash(member.bloodGroup)
 
     val familyLinkSummary = buildList {
         val fName = father?.displayName(language) ?: member.fatherName
@@ -768,7 +768,7 @@ fun MemberQuickActionBottomSheet(
                     },
                     modifier = Modifier
                         .weight(1.1f)
-                        .height(46.dp)
+                        .height(48.dp)
                         .testTag("sheet_whatsapp_button"),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp),
@@ -777,13 +777,14 @@ fun MemberQuickActionBottomSheet(
                         contentColor = Color(0xFF15803D)
                     )
                 ) {
-                    Icon(Icons.Filled.Chat, contentDescription = "WhatsApp", modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "WhatsApp", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = "WhatsApp",
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -795,7 +796,7 @@ fun MemberQuickActionBottomSheet(
                     },
                     modifier = Modifier
                         .weight(1.25f)
-                        .height(46.dp)
+                        .height(48.dp)
                         .testTag("sheet_suggest_edit_button"),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp)
@@ -807,6 +808,7 @@ fun MemberQuickActionBottomSheet(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.5.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -824,7 +826,7 @@ fun MemberQuickActionBottomSheet(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                         .testTag("sheet_view_profile_button"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -834,7 +836,9 @@ fun MemberQuickActionBottomSheet(
                         text = if (isGu) "પૂર્ણ પ્રોફાઈલ" else "Full Profile",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -845,17 +849,19 @@ fun MemberQuickActionBottomSheet(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                         .testTag("sheet_add_child_button"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Filled.PersonAdd, contentDescription = "Add Child", modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (isGu) "+ સંતાન ઉમેરો" else "+ Add Child",
+                        text = if (isGu) "સંતાન ઉમેરો" else "Add Child",
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -906,7 +912,7 @@ private fun computeMemberAgeDisplay(birthDateRaw: String, isDeceased: Boolean, i
         return if (isDeceased) {
             if (isGu) "સ્વર્ગસ્થ પૂર્વજ" else "Deceased Ancestor"
         } else {
-            if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+            com.example.domain.MISSING_VALUE_PLACEHOLDER
         }
     }
     val yearMatch = Regex("(19|20)\\d{2}").find(clean)?.value?.toIntOrNull()

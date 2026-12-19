@@ -550,10 +550,17 @@ fun FamilyPrideScreen(
                 editingRecord = null
             },
             onSave = { saved ->
-                onSaveRecord(saved) {
-                    showAddDialog = false
-                    editingRecord = null
-                }
+                val wasEditing = editingRecord != null
+                showAddDialog = false
+                editingRecord = null
+                onSaveRecord(saved) {}
+                Toast.makeText(
+                    context,
+                    if (isGu) "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                    else if (wasEditing) "Information updated successfully!"
+                    else "Information saved successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         )
     }
@@ -719,31 +726,29 @@ private fun FamilyPrideMemberCard(
                             }
                         }
 
-                        // Admin-Only Edit & Delete Icons (48dp accessible touch target)
-                        if (isAdmin) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = onEdit,
-                                    modifier = Modifier.testTag("pride_edit_${record.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Edit,
-                                        contentDescription = if (isGu) "સુધારો" else "Edit",
-                                        tint = accentSage,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = onDelete,
-                                    modifier = Modifier.testTag("pride_delete_${record.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.DeleteOutline,
-                                        contentDescription = if (isGu) "દૂર કરો" else "Delete",
-                                        tint = Color(0xFFDC2626).copy(alpha = 0.85f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                        // Always-accessible Edit & Delete Icons (48dp accessible touch target)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onEdit,
+                                modifier = Modifier.testTag("pride_edit_${record.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = if (isGu) "સુધારો" else "Edit",
+                                    tint = accentSage,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier.testTag("pride_delete_${record.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = if (isGu) "દૂર કરો" else "Delete",
+                                    tint = Color(0xFFB91C1C).copy(alpha = 0.88f),
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }

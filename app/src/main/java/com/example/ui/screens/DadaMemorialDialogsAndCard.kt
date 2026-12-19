@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,14 +48,16 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.TextSnippet
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -431,14 +434,16 @@ internal fun DadaMemorialShareDialog(
                     onClick = onShareTextOnly,
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0xFFF3F6F4),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Filled.TextSnippet, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.TextSnippet, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (isGu) "માત્ર લખાણ શેર કરો" else "Share Tribute Text Only",
@@ -619,48 +624,82 @@ internal fun EditDadaMemorialProfileDialog(
 @Composable
 internal fun AddDadaTributeDialog(
     isGu: Boolean,
+    initial: CommunityRecord? = null,
     defaultAuthorName: String = "",
     initialMessage: String = "",
     onDismiss: () -> Unit,
     onSave: (CommunityRecord) -> Unit
 ) {
-    var authorName by remember { mutableStateOf(defaultAuthorName) }
-    var relation by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf(initialMessage) }
+    val isEditing = initial != null && initial.id.isNotBlank()
+    var authorName by remember(initial, defaultAuthorName) {
+        mutableStateOf(
+            if (initial != null) initial.gujaratiTitle.ifBlank { initial.title } else defaultAuthorName
+        )
+    }
+    var relation by remember(initial) {
+        mutableStateOf(initial?.subtitle.orEmpty())
+    }
+    var message by remember(initial, initialMessage) {
+        mutableStateOf(initial?.details ?: initialMessage)
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = RoyalSageGreen,
+        focusedLabelColor = RoyalSageGreen,
+        cursorColor = RoyalSageGreen
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("dada_tribute_dialog"),
         title = {
             Text(
-                text = if (isGu) "🙏 શ્રદ્ધાંજલિ / સ્મૃતિ લખો" else "🙏 Add Prayer or Memory",
-                fontWeight = FontWeight.Bold
+                text = if (isEditing) {
+                    if (isGu) "સંદેશ સુધારો" else "Edit Message"
+                } else {
+                    if (isGu) "🙏 શ્રદ્ધાંજલિ / સ્મૃતિ લખો" else "🙏 Add Prayer or Memory"
+                },
+                fontWeight = FontWeight.Bold,
+                color = RoyalSageGreen
             )
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
                     value = authorName,
                     onValueChange = { authorName = it },
-                    label = { Text(if (isGu) "તમારું નામ *" else "Your Name *") },
+                    label = { Text(if (isGu) "નામ *" else "Name *") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dada_tribute_name_input")
                 )
                 OutlinedTextField(
                     value = relation,
                     onValueChange = { relation = it },
-                    label = { Text(if (isGu) "સંબંધ (ઉદા. પૌત્ર, પુત્ર, પરિવારજન)" else "Relation (e.g. Grandson, Family)") },
+                    label = { Text(if (isGu) "સંબંધ (ઉદા. પૌત્ર, પરિવારજન)" else "Relation (e.g. Grandson, Family)") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dada_tribute_relation_input")
                 )
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
-                    label = { Text(if (isGu) "યાદગાર સ્મૃતિ કે પ્રાર્થના *" else "Your Memory or Prayer *") },
+                    label = { Text(if (isGu) "સંદેશ / પ્રાર્થના *" else "Message / Prayer *") },
                     minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
+                    maxLines = 8,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dada_tribute_message_input")
                 )
             }
         },
@@ -668,31 +707,54 @@ internal fun AddDadaTributeDialog(
             Button(
                 onClick = {
                     if (authorName.isNotBlank() && message.isNotBlank()) {
-                        onSave(
-                            CommunityRecord(
-                                moduleType = "HERITAGE_STORY",
-                                category = DADA_MEMORIAL_TRIBUTE_CATEGORY,
-                                title = authorName.trim(),
-                                gujaratiTitle = authorName.trim(),
-                                subtitle = relation.trim(),
-                                eventDate = ContactAndExportHelpers.todayIsoDate(),
-                                details = message.trim(),
-                                status = "ACTIVE",
-                                verified = true,
-                                consentGiven = true
-                            )
+                        val updated = (initial ?: CommunityRecord(
+                            moduleType = "HERITAGE_STORY",
+                            category = DADA_MEMORIAL_TRIBUTE_CATEGORY
+                        )).copy(
+                            moduleType = "HERITAGE_STORY",
+                            category = DADA_MEMORIAL_TRIBUTE_CATEGORY,
+                            title = authorName.trim(),
+                            gujaratiTitle = authorName.trim(),
+                            subtitle = relation.trim(),
+                            eventDate = initial?.eventDate?.ifBlank { ContactAndExportHelpers.todayIsoDate() }
+                                ?: ContactAndExportHelpers.todayIsoDate(),
+                            details = message.trim(),
+                            status = "ACTIVE",
+                            verified = true,
+                            consentGiven = true
                         )
+                        onSave(updated)
                     }
                 },
                 enabled = authorName.isNotBlank() && message.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalSageGreen, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RoyalSageGreen,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("dada_tribute_save_btn")
             ) {
-                Text(if (isGu) "અર્પણ કરો" else "Submit")
+                Text(
+                    text = if (isEditing) {
+                        if (isGu) "સેવ કરો" else "Save"
+                    } else {
+                        if (isGu) "અર્પણ કરો" else "Submit"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isGu) "રદ કરો" else "Cancel")
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     )

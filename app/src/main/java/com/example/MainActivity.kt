@@ -1301,7 +1301,9 @@ private fun BaglaAppScaffold(
                     members = members,
                     familyProfiles = familyProfiles,
                     onBack = { showAppCreatorOverlay = false },
-                    currentUserEmail = userEmail
+                    currentUserEmail = userEmail,
+                    communityRecords = communityRecords,
+                    onSaveCreatorProfile = { rec -> saveCommunityRecordWithSelfMute(rec) {} }
                 )
             }
 

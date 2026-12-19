@@ -6,7 +6,9 @@ data class HeritageCategorySpec(
     val code: String,
     val emoji: String,
     val guLabel: String,
-    val enLabel: String
+    val enLabel: String,
+    val id: String = code,
+    val isCustom: Boolean = false
 )
 
 data class KuldeviHeroData(
@@ -18,6 +20,21 @@ data class KuldeviHeroData(
     val templeNote: String,
     val mapsQueryOrUrl: String
 )
+
+data class KuldeviHeroOverride(
+    val kuldeviName: String = "",
+    val gotra: String = "",
+    val ancestralVillage: String = "",
+    val templeDetails: String = "",
+    val mapsQueryOrUrl: String = ""
+) {
+    fun hasAnyContent(): Boolean =
+        kuldeviName.isNotBlank() ||
+            gotra.isNotBlank() ||
+            ancestralVillage.isNotBlank() ||
+            templeDetails.isNotBlank() ||
+            mapsQueryOrUrl.isNotBlank()
+}
 
 /**
  * Pure JVM-testable domain logic for the "પરિવાર વારસો" (Family Heritage) archive:
@@ -62,11 +79,45 @@ object FamilyHeritageHelper {
 
     val CATEGORY_CODES: List<String> = CATEGORIES.map { it.code }
 
-    fun normalizeCategoryCode(rawCategory: String): String {
+    fun mergeCategories(customCategories: List<HeritageCategorySpec>): List<HeritageCategorySpec> {
+        val defaultCodes = CATEGORIES.mapTo(HashSet()) { it.code.lowercase() }
+        val uniqueCustom = LinkedHashMap<String, HeritageCategorySpec>()
+        for (cat in customCategories) {
+            val cleanCode = cat.code.trim()
+            val cleanLabel = cat.guLabel.trim().ifBlank { cat.enLabel.trim() }
+            if (cleanCode.isBlank() || cleanLabel.isBlank()) continue
+            if (cleanCode.lowercase() in defaultCodes) continue
+            val normalized = cat.copy(
+                id = cat.id.trim().ifBlank { cleanCode },
+                code = cleanCode,
+                emoji = cat.emoji.trim().ifBlank { "📌" },
+                guLabel = cleanLabel,
+                enLabel = cat.enLabel.trim().ifBlank { cleanLabel },
+                isCustom = true
+            )
+            uniqueCustom[normalized.id] = normalized
+        }
+        return CATEGORIES + uniqueCustom.values
+    }
+
+    fun normalizeCategoryCode(
+        rawCategory: String,
+        availableCategories: List<HeritageCategorySpec> = CATEGORIES
+    ): String {
         val c = rawCategory.trim()
+        if (c.isEmpty()) return CAT_KULDEVI
+        availableCategories.firstOrNull {
+            it.isCustom && (
+                it.code.equals(c, ignoreCase = true) ||
+                    it.id.equals(c, ignoreCase = true) ||
+                    it.guLabel.equals(c, ignoreCase = true) ||
+                    it.enLabel.equals(c, ignoreCase = true)
+                )
+        }?.let { return it.code }
         return when {
             c.equals(CAT_KULDEVI, ignoreCase = true) ||
                 c.equals("Kuldevi", ignoreCase = true) ||
+                c.equals("TEMPLE", ignoreCase = true) ||
                 c.equals("મૂળ ગામ & ગોત્ર", ignoreCase = true) ||
                 c.equals("Ancestral Village", ignoreCase = true) ||
                 c.contains("કુળદેવી", ignoreCase = true) ||
@@ -90,25 +141,40 @@ object FamilyHeritageHelper {
                 c.contains("ફોટા", ignoreCase = true) ||
                 c.contains("Photo", ignoreCase = true) -> CAT_PHOTOS
 
-            else -> CAT_ELDERS
+            else -> availableCategories.firstOrNull { it.code.equals(c, ignoreCase = true) }?.code
+                ?: if (c.startsWith("custom_", ignoreCase = true)) c else CAT_ELDERS
         }
     }
 
-    fun categorySpecFor(rawCategory: String): HeritageCategorySpec {
-        val normalized = normalizeCategoryCode(rawCategory)
-        return CATEGORIES.firstOrNull { it.code == normalized } ?: CATEGORIES.first()
+    fun categorySpecFor(
+        rawCategory: String,
+        availableCategories: List<HeritageCategorySpec> = CATEGORIES
+    ): HeritageCategorySpec {
+        val normalized = normalizeCategoryCode(rawCategory, availableCategories)
+        return availableCategories.firstOrNull {
+            it.code.equals(normalized, ignoreCase = true) ||
+                it.id.equals(normalized, ignoreCase = true)
+        } ?: CATEGORIES.first()
     }
 
-    fun matchesCategory(recordCategory: String, selectedCode: String?): Boolean {
+    fun matchesCategory(
+        recordCategory: String,
+        selectedCode: String?,
+        availableCategories: List<HeritageCategorySpec> = CATEGORIES
+    ): Boolean {
         if (selectedCode == null) return true
-        return normalizeCategoryCode(recordCategory) == selectedCode
+        return normalizeCategoryCode(recordCategory, availableCategories)
+            .equals(selectedCode, ignoreCase = true)
     }
 
     /**
      * Filters to non-memorial HERITAGE_STORY records and removes duplicate cards
      * sharing the same ID or identical normalized (category, title, details).
      */
-    fun filterAndDeduplicateRecords(records: List<CommunityRecord>): List<CommunityRecord> {
+    fun filterAndDeduplicateRecords(
+        records: List<CommunityRecord>,
+        availableCategories: List<HeritageCategorySpec> = CATEGORIES
+    ): List<CommunityRecord> {
         val heritageOnly = records.filter {
             it.moduleType == "HERITAGE_STORY" &&
                 !it.category.startsWith("DADA_MEMORIAL_", ignoreCase = true)
@@ -127,7 +193,7 @@ object FamilyHeritageHelper {
 
         for (rec in prioritized) {
             if (rec.id.isNotBlank() && !seenIds.add(rec.id)) continue
-            val normCat = normalizeCategoryCode(rec.category)
+            val normCat = normalizeCategoryCode(rec.category, availableCategories)
             val normTitle = rec.gujaratiTitle.ifBlank { rec.title }.trim().lowercase()
             val normDetails = rec.details.trim().lowercase()
             val fp = "$normCat|$normTitle|$normDetails"
@@ -139,7 +205,8 @@ object FamilyHeritageHelper {
 
     fun resolveKuldeviHeroData(
         heritageRecords: List<CommunityRecord>,
-        isGu: Boolean
+        isGu: Boolean,
+        heroOverride: KuldeviHeroOverride? = null
     ): KuldeviHeroData {
         val kuldeviRecord = heritageRecords.firstOrNull {
             val c = it.category.trim()
@@ -157,24 +224,30 @@ object FamilyHeritageHelper {
         val defaultGotra = if (isGu) "ગોવદાભાઈ" else "Govdabhai"
         val defaultVillage = if (isGu) "રાણેસરી" else "Ranesari"
 
-        val kuldeviName = kuldeviRecord?.let {
-            if (isGu) it.gujaratiTitle.ifBlank { it.title } else it.title.ifBlank { it.gujaratiTitle }
-        }?.trim()?.takeIf { it.isNotBlank() } ?: defaultKuldevi
+        val kuldeviName = heroOverride?.kuldeviName?.trim()?.takeIf { it.isNotBlank() }
+            ?: kuldeviRecord?.let {
+                if (isGu) it.gujaratiTitle.ifBlank { it.title } else it.title.ifBlank { it.gujaratiTitle }
+            }?.trim()?.takeIf { it.isNotBlank() }
+            ?: defaultKuldevi
 
-        val gotra = listOf(kuldeviRecord?.subtitle, villageRecord?.subtitle)
-            .firstOrNull { !it.isNullOrBlank() }
-            ?.trim()
+        val gotra = heroOverride?.gotra?.trim()?.takeIf { it.isNotBlank() }
+            ?: listOf(kuldeviRecord?.subtitle, villageRecord?.subtitle)
+                .firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
             ?: defaultGotra
 
-        val village = listOf(
-            villageRecord?.gujaratiTitle?.ifBlank { villageRecord.title },
-            villageRecord?.location?.takeIf { !it.startsWith("http", ignoreCase = true) },
-            kuldeviRecord?.location?.takeIf { !it.startsWith("http", ignoreCase = true) }
-        ).firstOrNull { !it.isNullOrBlank() }?.trim() ?: defaultVillage
+        val village = heroOverride?.ancestralVillage?.trim()?.takeIf { it.isNotBlank() }
+            ?: listOf(
+                villageRecord?.gujaratiTitle?.ifBlank { villageRecord.title },
+                villageRecord?.location?.takeIf { !it.startsWith("http", ignoreCase = true) },
+                kuldeviRecord?.location?.takeIf { !it.startsWith("http", ignoreCase = true) }
+            ).firstOrNull { !it.isNullOrBlank() }?.trim()
+            ?: defaultVillage
 
-        val mapsQuery = listOf(kuldeviRecord?.location, villageRecord?.location)
-            .firstOrNull { !it.isNullOrBlank() }
-            ?.trim()
+        val mapsQuery = heroOverride?.mapsQueryOrUrl?.trim()?.takeIf { it.isNotBlank() }
+            ?: listOf(kuldeviRecord?.location, villageRecord?.location)
+                .firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
             ?: "Chamunda Maa Temple, Ranesari, Gujarat"
 
         val darshanTimings = if (isGu) {
@@ -185,7 +258,8 @@ object FamilyHeritageHelper {
         val festivalDates = kuldeviRecord?.amountOrSeats?.trim()?.takeIf { it.isNotBlank() }
             ?: if (isGu) "ચૈત્ર & આસો નવરાત્રી (આઠમ હવન)" else "Chaitra & Aaso Navratri (Aatham Havan)"
 
-        val templeNote = kuldeviRecord?.details?.trim()?.takeIf { it.isNotBlank() }
+        val templeNote = heroOverride?.templeDetails?.trim()?.takeIf { it.isNotBlank() }
+            ?: kuldeviRecord?.details?.trim()?.takeIf { it.isNotBlank() }
             ?: if (isGu) {
                 "બગલા પરિવારના કુળદેવી શ્રી ચામુંડા માતાજીનું પવિત્ર સ્થાનક."
             } else {

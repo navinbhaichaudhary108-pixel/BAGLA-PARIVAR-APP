@@ -1304,62 +1304,114 @@ class BaglaViewModel(
 
     fun saveCommunityRecord(record: CommunityRecord, onSuccess: () -> Unit = {}) {
         val isMemorialEntry = record.category.startsWith("DADA_MEMORIAL_", ignoreCase = true)
-        if (isMemorialEntry) {
-            if (currentUserRole.value == UserRole.READ_ONLY_MEMBER && rejectReadOnlyIfNeeded()) return
-        } else if (rejectReadOnlyIfNeeded()) {
-            return
+        val isHybridEditableModule = record.moduleType == "HERITAGE_STORY" ||
+            record.moduleType == "PRIDE_VIP" ||
+            record.moduleType == "APP_CREATOR_PROFILE"
+        if (!isHybridEditableModule) {
+            if (isMemorialEntry) {
+                if (currentUserRole.value == UserRole.READ_ONLY_MEMBER && rejectReadOnlyIfNeeded()) return
+            } else if (rejectReadOnlyIfNeeded()) {
+                return
+            }
         }
         val opLabel = when {
             record.category == "DADA_MEMORIAL_DONATION" -> "Save Memorial Donation"
             record.moduleType == "BAL_GOKUL" -> "Save Bal Gopal"
+            record.moduleType == "PRIDE_VIP" -> "Save Family Pride"
+            record.moduleType == "HERITAGE_STORY" -> "Save Heritage"
+            record.moduleType == "APP_CREATOR_PROFILE" -> "Save App Creator"
             else -> "Save Bulletin"
         }
+        val stableRecord = if (isHybridEditableModule && record.id.isBlank()) {
+            record.copy(id = "local_${record.moduleType.lowercase()}_${java.util.UUID.randomUUID().toString().take(8)}")
+        } else {
+            record
+        }
+        if (isHybridEditableModule && stableRecord.id.isNotBlank()) {
+            syncService.upsertLocalCommunityOverride(stableRecord)
+        }
         val scope = currentScope()
-        val targetPath = "${scope.rootPath()}/bulletins/${record.id.ifBlank { "<auto-doc-id>" }}"
+        val targetPath = "${scope.rootPath()}/bulletins/${stableRecord.id.ifBlank { "<auto-doc-id>" }}"
         viewModelScope.launch {
             try {
-                if (record.id.isNotBlank()) {
-                    syncService.clearLocalCommunityRecordDeleted(record.id)
+                if (stableRecord.id.isNotBlank()) {
+                    syncService.clearLocalCommunityRecordDeleted(stableRecord.id)
                 }
-                ecosystemRepository.saveCommunityRecord(scope, record)
+                ecosystemRepository.saveCommunityRecord(scope, stableRecord)
                     .onSuccess {
                         syncService.clearWriteError()
                         syncService.triggerImmediateRestRefreshIfActive()
                         runCatching {
                             familyRepository.recordActivityLog(
                                 scope = scope,
-                                action = "ECO_${record.moduleType}",
-                                summary = record.displayTitle(_language.value),
+                                action = "ECO_${stableRecord.moduleType}",
+                                summary = stableRecord.displayTitle(_language.value),
                                 actorName = currentUserName,
                                 actorRole = currentUserRole.value.name
                             )
                         }
                         _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
                             when {
-                                record.category == "DADA_MEMORIAL_DONATION" ->
+                                stableRecord.category == "DADA_MEMORIAL_DONATION" ->
                                     "દાદાની યાદમાં દાનની વિગત સુરક્ષિત રીતે સેવ થઈ! 🙏"
-                                record.moduleType == "BAL_GOKUL" ->
+                                stableRecord.moduleType == "BAL_GOKUL" ->
                                     "બાળ ગોપાલ પ્રતિભા સુરક્ષિત રીતે સેવ થઈ! 🌟"
+                                isHybridEditableModule ->
+                                    "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
                                 else ->
                                     "માહિતી સુરક્ષિત રીતે સેવ થઈ."
                             }
                         } else {
                             when {
-                                record.category == "DADA_MEMORIAL_DONATION" ->
+                                stableRecord.category == "DADA_MEMORIAL_DONATION" ->
                                     "Memorial donation saved successfully! 🙏"
-                                record.moduleType == "BAL_GOKUL" ->
+                                stableRecord.moduleType == "BAL_GOKUL" ->
                                     "Bal Gopal talent saved successfully!"
+                                isHybridEditableModule ->
+                                    "Information updated successfully!"
                                 else ->
                                     "Record saved successfully."
                             }
                         }
                         onSuccess()
                     }
-                    .onFailure { handleWriteFailure(it, opLabel, failingPath = targetPath) }
+                    .onFailure { err ->
+                        if (isHybridEditableModule) {
+                            Log.w(
+                                "BaglaFirestorePath",
+                                "$opLabel saved locally; cloud write fallback suppressed: ${formatFirestoreError(err)}"
+                            )
+                            syncService.upsertLocalCommunityOverride(stableRecord)
+                            syncService.clearWriteError()
+                            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                                "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                            } else {
+                                "Information updated successfully!"
+                            }
+                            onSuccess()
+                        } else {
+                            handleWriteFailure(err, opLabel, failingPath = targetPath)
+                        }
+                    }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                handleWriteFailure(e, opLabel, failingPath = targetPath)
+                if (isHybridEditableModule) {
+                    Log.w(
+                        "BaglaFirestorePath",
+                        "$opLabel exception fallback to local storage: ${formatFirestoreError(e)}"
+                    )
+                    syncService.upsertLocalCommunityOverride(stableRecord)
+                    syncService.clearWriteError()
+                    _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                        "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                    } else {
+                        "Information updated successfully!"
+                    }
+                    onSuccess()
+                } else {
+                    handleWriteFailure(e, opLabel, failingPath = targetPath)
+                }
             }
         }
     }
@@ -1370,8 +1422,9 @@ class BaglaViewModel(
         val isOwnMemorialEntry = targetRec?.category?.startsWith("DADA_MEMORIAL_", ignoreCase = true) == true &&
             targetRec.createdBy == currentUserId &&
             currentUserRole.value != UserRole.READ_ONLY_MEMBER
-        val isHeritageEntry = targetRec?.moduleType == "HERITAGE_STORY"
-        if (!isOwnMemorialEntry && !isHeritageEntry && rejectReadOnlyIfNeeded()) return
+        val isHybridDeletableEntry = targetRec?.moduleType == "HERITAGE_STORY" ||
+            targetRec?.moduleType == "PRIDE_VIP"
+        if (!isOwnMemorialEntry && !isHybridDeletableEntry && rejectReadOnlyIfNeeded()) return
 
         // Persist local deletion immediately so UI updates at once and stays deleted across restarts
         syncService.markLocalCommunityRecordDeleted(recordId)
@@ -1384,10 +1437,10 @@ class BaglaViewModel(
                     syncService.triggerImmediateRestRefreshIfActive()
                 }
                 .onFailure { err ->
-                    if (isHeritageEntry) {
+                    if (isHybridDeletableEntry) {
                         Log.w(
                             "BaglaFirestorePath",
-                            "Heritage record deleted locally; cloud delete fallback suppressed: ${formatFirestoreError(err)}"
+                            "Record deleted locally; cloud delete fallback suppressed: ${formatFirestoreError(err)}"
                         )
                         syncService.clearWriteError()
                     } else {

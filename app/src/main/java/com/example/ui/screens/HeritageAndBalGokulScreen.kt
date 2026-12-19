@@ -74,18 +74,22 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
+import com.example.data.HeritageCategoryRepository
 import com.example.data.LocalEcosystemStore
 import com.example.domain.BalGokulCertificateGenerator
 import com.example.domain.BalGokulHelper
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.DigitalInvitationGenerator
 import com.example.domain.FamilyHeritageHelper
+import com.example.domain.HeritageCategorySpec
 import com.example.ui.components.AddEditBalGokulDialog
+import com.example.ui.components.AddEditHeritageCategoryDialog
 import com.example.ui.components.AddEditHeritageDialog
 import com.example.ui.components.BalGokulCategoryFilterBar
 import com.example.ui.components.BalGokulCertificatePreviewDialog
 import com.example.ui.components.BalGopalEmptyStateCard
 import com.example.ui.components.BalGopalTalentCard
+import com.example.ui.components.EditKuldeviHeroDialog
 import com.example.ui.components.HeritageAntiqueGold
 import com.example.ui.components.HeritageArchiveCard
 import com.example.ui.components.HeritageCategoryFilterBar
@@ -148,9 +152,32 @@ fun HeritageAndBalGokulScreen(
     var certificatePreview by remember { mutableStateOf<Pair<CommunityRecord, Bitmap>?>(null) }
 
     val ecosystemStore = remember(context) { LocalEcosystemStore(context) }
+    val categoryRepository = remember(context, ecosystemStore) {
+        HeritageCategoryRepository(context, ecosystemStore)
+    }
+    var customCategories by remember(categoryRepository) {
+        mutableStateOf(categoryRepository.loadLocalCategories())
+    }
+    DisposableEffect(categoryRepository) {
+        val reg = categoryRepository.observeCategories { updated ->
+            customCategories = updated
+        }
+        onDispose { reg?.remove() }
+    }
+    val allHeritageCategories = remember(customCategories) {
+        FamilyHeritageHelper.mergeCategories(customCategories)
+    }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<HeritageCategorySpec?>(null) }
+    var pendingDeleteCategory by remember { mutableStateOf<HeritageCategorySpec?>(null) }
+
     var isKuldeviHeroDeleted by remember(ecosystemStore) {
         mutableStateOf(ecosystemStore.isKuldeviHeroDeleted())
     }
+    var kuldeviHeroOverride by remember(ecosystemStore) {
+        mutableStateOf(ecosystemStore.loadKuldeviHeroOverride())
+    }
+    var showEditKuldeviHeroDialog by remember { mutableStateOf(false) }
     val userActorKey = remember(currentUserId) { currentUserId.trim().ifBlank { "local_device" } }
     var localBlessedIds by remember(userActorKey) {
         mutableStateOf(ecosystemStore.loadBlessedBalGokulIds(userActorKey))
@@ -273,11 +300,11 @@ fun HeritageAndBalGokulScreen(
         }
     }
 
-    val heritageRecords = remember(records) {
-        FamilyHeritageHelper.filterAndDeduplicateRecords(records)
+    val heritageRecords = remember(records, allHeritageCategories) {
+        FamilyHeritageHelper.filterAndDeduplicateRecords(records, allHeritageCategories)
     }
-    val heroData = remember(heritageRecords, isGu) {
-        FamilyHeritageHelper.resolveKuldeviHeroData(heritageRecords, isGu)
+    val heroData = remember(heritageRecords, isGu, kuldeviHeroOverride) {
+        FamilyHeritageHelper.resolveKuldeviHeroData(heritageRecords, isGu, kuldeviHeroOverride)
     }
     val balGokulRecords = remember(records) {
         records.filter { it.moduleType == "BAL_GOKUL" }
@@ -286,10 +313,10 @@ fun HeritageAndBalGokulScreen(
         BalGokulHelper.selectStarKid(balGokulRecords)
     }
 
-    val activeFiltered = remember(heritageRecords, balGokulRecords, subTab, selectedCategory) {
+    val activeFiltered = remember(heritageRecords, balGokulRecords, subTab, selectedCategory, allHeritageCategories) {
         if (subTab == 0) {
             heritageRecords.filter { rec ->
-                FamilyHeritageHelper.matchesCategory(rec.category, selectedCategory)
+                FamilyHeritageHelper.matchesCategory(rec.category, selectedCategory, allHeritageCategories)
             }
         } else {
             balGokulRecords.filter { rec ->
@@ -449,18 +476,28 @@ fun HeritageAndBalGokulScreen(
                                     title = heroData.kuldeviName
                                 )
                             },
+                            onEdit = { showEditKuldeviHeroDialog = true },
                             onDelete = { pendingDeleteKuldeviHero = true }
                         )
                     }
                 }
 
-                // 3. Single-Row 5-Category Horizontal Filter Bar
+                // 3. Single-Row Dynamic Category Filter Bar + "+ કેટેગરી" Button
                 item(key = "heritage_filter_bar") {
                     HeritageCategoryFilterBar(
                         selectedCategoryCode = selectedCategory,
                         isGu = isGu,
                         darkTheme = darkTheme,
-                        onSelectCategory = { selectedCategory = it }
+                        availableCategories = allHeritageCategories,
+                        onSelectCategory = { selectedCategory = it },
+                        onAddCategory = {
+                            editingCategory = null
+                            showCategoryDialog = true
+                        },
+                        onManageCategory = { spec ->
+                            editingCategory = spec
+                            showCategoryDialog = true
+                        }
                     )
                 }
 
@@ -487,6 +524,7 @@ fun HeritageAndBalGokulScreen(
                             darkTheme = darkTheme,
                             isAdmin = isAdmin,
                             isSpeaking = speakingRecordId == rec.id,
+                            availableCategories = allHeritageCategories,
                             onToggleListen = { toggleSpeakRecord(rec) },
                             onOpenMap = { openMapsLocation(rec.location, rec.displayTitle(language)) },
                             onShare = { shareHeritageRecord(rec) },
@@ -721,14 +759,158 @@ fun HeritageAndBalGokulScreen(
             initial = editingHeritageRecord,
             presetCategory = presetHeritageCategory,
             language = language,
+            availableCategories = allHeritageCategories,
             onDismiss = {
                 showHeritageDialog = false
                 editingHeritageRecord = null
             },
             onSave = { saved ->
+                val wasEditing = !editingHeritageRecord?.id.isNullOrBlank()
                 showHeritageDialog = false
                 editingHeritageRecord = null
                 onSaveRecord(saved) {}
+                Toast.makeText(
+                    context,
+                    if (isGu) "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                    else if (wasEditing) "Information updated successfully!"
+                    else "Information saved successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+
+    if (showCategoryDialog) {
+        AddEditHeritageCategoryDialog(
+            initial = editingCategory,
+            isGu = isGu,
+            onDismiss = {
+                showCategoryDialog = false
+                editingCategory = null
+            },
+            onSave = { spec ->
+                val wasEdit = editingCategory != null
+                showCategoryDialog = false
+                editingCategory = null
+                customCategories = categoryRepository.saveCategory(spec, currentUserId)
+                selectedCategory = spec.code
+                Toast.makeText(
+                    context,
+                    if (isGu) {
+                        if (wasEdit) "કેટેગરી સફળતાપૂર્વક અપડેટ થઈ ગઈ!" else "નવી કેટેગરી ઉમેરાઈ ગઈ!"
+                    } else {
+                        if (wasEdit) "Category updated successfully!" else "Category added successfully!"
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDelete = { toDelete ->
+                showCategoryDialog = false
+                editingCategory = null
+                pendingDeleteCategory = toDelete
+            }
+        )
+    }
+
+    val deleteCategoryTarget = pendingDeleteCategory
+    if (deleteCategoryTarget != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteCategory = null },
+            title = {
+                Text(
+                    text = if (isGu) "કેટેગરી ડીલીટ કરો" else "Delete Category",
+                    fontFamily = NotoSansGujaratiFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = sageAccent
+                )
+            },
+            text = {
+                Text(
+                    text = if (isGu) {
+                        "શું તમે ખરેખર \"${deleteCategoryTarget.emoji} ${deleteCategoryTarget.guLabel}\" કેટેગરી ડીલીટ કરવા માંગો છો?"
+                    } else {
+                        "Delete \"${deleteCategoryTarget.emoji} ${deleteCategoryTarget.enLabel}\" category?"
+                    },
+                    fontFamily = NotoSansGujaratiFamily
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteCategory = null
+                        customCategories = categoryRepository.deleteCategory(deleteCategoryTarget)
+                        if (selectedCategory == deleteCategoryTarget.code) {
+                            selectedCategory = null
+                        }
+                        Toast.makeText(
+                            context,
+                            if (isGu) "કેટેગરી ડીલીટ થઈ ગઈ." else "Category deleted.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("heritage_confirm_delete_category_btn")
+                ) {
+                    Text(
+                        text = if (isGu) "હા, ડીલીટ કરો" else "Yes, Delete",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeleteCategory = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(if (isGu) "રદ કરો" else "Cancel", color = sageAccent)
+                }
+            }
+        )
+    }
+
+    if (showEditKuldeviHeroDialog) {
+        EditKuldeviHeroDialog(
+            heroData = heroData,
+            isGu = isGu,
+            onDismiss = { showEditKuldeviHeroDialog = false },
+            onSave = { updatedOverride ->
+                showEditKuldeviHeroDialog = false
+                kuldeviHeroOverride = updatedOverride
+                ecosystemStore.saveKuldeviHeroOverride(updatedOverride)
+                val existingKuldevi = heritageRecords.firstOrNull { rec ->
+                    val c = rec.category.trim()
+                    c.equals(FamilyHeritageHelper.CAT_KULDEVI, ignoreCase = true) ||
+                        c.equals("Kuldevi", ignoreCase = true) ||
+                        c.contains("કુળદેવી", ignoreCase = true)
+                }
+                val cloudRecord = (existingKuldevi ?: CommunityRecord(
+                    id = "kuldevi_hero_main",
+                    moduleType = "HERITAGE_STORY",
+                    category = FamilyHeritageHelper.CAT_KULDEVI,
+                    eventDate = ContactAndExportHelpers.todayIsoDate(),
+                    status = "ACTIVE",
+                    verified = true,
+                    consentGiven = true
+                )).copy(
+                    title = updatedOverride.kuldeviName,
+                    gujaratiTitle = updatedOverride.kuldeviName,
+                    subtitle = updatedOverride.gotra,
+                    location = updatedOverride.mapsQueryOrUrl.ifBlank { updatedOverride.ancestralVillage },
+                    details = updatedOverride.templeDetails
+                )
+                onSaveRecord(cloudRecord) {}
+                Toast.makeText(
+                    context,
+                    if (isGu) "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                    else "Information updated successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         )
     }

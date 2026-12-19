@@ -1111,5 +1111,20 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create, update, delete: if isSignedIn() && isValidId(nodeId);
     }
+
+    // --- 8. FAMILY HERITAGE CUSTOM CATEGORIES ---
+    match /heritage_categories/{categoryId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(categoryId) &&
+                               incoming().keys().hasOnly([
+                                 'id', 'code', 'emoji', 'name', 'guLabel', 'enLabel',
+                                 'isCustom', 'createdBy', 'updatedAt'
+                               ]) &&
+                               (!('name' in incoming()) || (incoming().name is string && incoming().name.size() <= 80)) &&
+                               (!('guLabel' in incoming()) || (incoming().guLabel is string && incoming().guLabel.size() <= 80)) &&
+                               (!('enLabel' in incoming()) || (incoming().enLabel is string && incoming().enLabel.size() <= 80)) &&
+                               (!('emoji' in incoming()) || (incoming().emoji is string && incoming().emoji.size() <= 16));
+      allow delete: if isSignedIn() && isValidId(categoryId);
+    }
   }
 }

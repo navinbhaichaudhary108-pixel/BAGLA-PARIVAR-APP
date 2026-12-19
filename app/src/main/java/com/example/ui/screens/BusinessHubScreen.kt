@@ -747,9 +747,8 @@ private fun AddEditBusinessDialog(
     var name by remember { mutableStateOf(initial?.businessName.orEmpty()) }
     var subtitle by remember { mutableStateOf(initial?.subtitle.orEmpty()) }
     var experienceYearsInput by remember {
-        mutableStateOf(
-            if ((initial?.experienceYears ?: 0) > 0) initial!!.experienceYears.toString() else ""
-        )
+        val expYears = initial?.experienceYears ?: 0
+        mutableStateOf(if (expYears > 0) expYears.toString() else "")
     }
     var owner by remember { mutableStateOf(initial?.ownerName?.ifBlank { defaultOwnerName } ?: defaultOwnerName) }
     var categoryInput by remember {
@@ -777,8 +776,10 @@ private fun AddEditBusinessDialog(
 
     // Exact Shop / Office Map Location state (GPS / Interactive Map Pin / Google Maps Link)
     val initialCoords = remember(initial) {
-        if (BusinessLocationHelper.isValidCoordinates(initial?.lat, initial?.lng)) {
-            initial!!.lat!! to initial.lng!!
+        val lat = initial?.lat
+        val lng = initial?.lng
+        if (BusinessLocationHelper.isValidCoordinates(lat, lng) && lat != null && lng != null) {
+            lat to lng
         } else {
             BusinessLocationHelper.parseCoordinatesFromInput(initial?.mapsUrl.orEmpty())
         }
@@ -1253,8 +1254,12 @@ private fun AddEditBusinessDialog(
                                     )
                                     TextButton(
                                         onClick = {
-                                            val previewUrl = BusinessLocationHelper.buildGoogleMapsCoordinateUrl(shopLat!!, shopLng!!)
-                                            ContactAndExportHelpers.openExternalWebUrl(context, previewUrl)
+                                            val lat = shopLat
+                                            val lng = shopLng
+                                            if (lat != null && lng != null) {
+                                                val previewUrl = BusinessLocationHelper.buildGoogleMapsCoordinateUrl(lat, lng)
+                                                ContactAndExportHelpers.openExternalWebUrl(context, previewUrl)
+                                            }
                                         },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                     ) {
@@ -1343,8 +1348,10 @@ private fun AddEditBusinessDialog(
                                 append(pinCode.trim())
                             }
                         }
-                        val finalCoords = if (BusinessLocationHelper.isValidCoordinates(shopLat, shopLng)) {
-                            shopLat!! to shopLng!!
+                        val curLat = shopLat
+                        val curLng = shopLng
+                        val finalCoords = if (BusinessLocationHelper.isValidCoordinates(curLat, curLng) && curLat != null && curLng != null) {
+                            curLat to curLng
                         } else {
                             BusinessLocationHelper.parseCoordinatesFromInput(mapsUrlInput)
                         }

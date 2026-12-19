@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
@@ -77,6 +78,9 @@ import com.example.domain.BalGokulHelper
 import com.example.domain.ContactAndExportHelpers
 import com.example.domain.FamilyHeritageHelper
 import com.example.domain.FamilyInsightsHelper
+import com.example.domain.HeritageCategorySpec
+import com.example.domain.KuldeviHeroData
+import com.example.domain.KuldeviHeroOverride
 import com.example.ui.theme.NotoSansGujaratiFamily
 import com.example.ui.theme.RoyalSageGreen
 
@@ -95,6 +99,7 @@ fun AddEditHeritageDialog(
     initial: CommunityRecord?,
     presetCategory: String?,
     language: AppLanguage,
+    availableCategories: List<HeritageCategorySpec> = FamilyHeritageHelper.CATEGORIES,
     onDismiss: () -> Unit,
     onSave: (CommunityRecord) -> Unit
 ) {
@@ -102,11 +107,11 @@ fun AddEditHeritageDialog(
     val context = LocalContext.current
     val isEditing = !initial?.id.isNullOrBlank()
 
-    var category by remember(initial, presetCategory) {
+    var category by remember(initial, presetCategory, availableCategories) {
         val raw = initial?.category?.takeIf { it.isNotBlank() }
             ?: presetCategory?.takeIf { it.isNotBlank() }
             ?: FamilyHeritageHelper.CAT_KULDEVI
-        mutableStateOf(FamilyHeritageHelper.normalizeCategoryCode(raw))
+        mutableStateOf(FamilyHeritageHelper.normalizeCategoryCode(raw, availableCategories))
     }
     var title by remember(initial) {
         mutableStateOf(initial?.gujaratiTitle?.ifBlank { initial.title }.orEmpty())
@@ -236,7 +241,7 @@ fun AddEditHeritageDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    FamilyHeritageHelper.CATEGORIES.forEach { spec ->
+                    availableCategories.forEach { spec ->
                         val selected = category == spec.code
                         Box(
                             modifier = Modifier
@@ -1044,3 +1049,406 @@ private fun ChildMemberPickerDialog(
         }
     )
 }
+
+/**
+ * Pre-filled Royal Sage-Green & Antique Gold modal for editing the main Kuldevi / Identity card
+ * (e.g., "ચામુંડા માઁ") on the "પરિવાર વારસો" screen.
+ */
+@Composable
+fun EditKuldeviHeroDialog(
+    heroData: KuldeviHeroData,
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (KuldeviHeroOverride) -> Unit
+) {
+    var kuldeviTitle by remember(heroData) { mutableStateOf(heroData.kuldeviName) }
+    var gotra by remember(heroData) { mutableStateOf(heroData.gotra) }
+    var ancestralVillage by remember(heroData) { mutableStateOf(heroData.ancestralVillage) }
+    var templeDetails by remember(heroData) { mutableStateOf(heroData.templeNote) }
+    var mapsLink by remember(heroData) { mutableStateOf(heroData.mapsQueryOrUrl) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = RoyalSageGreen,
+        focusedLabelColor = RoyalSageGreen,
+        cursorColor = RoyalSageGreen
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.testTag("kuldevi_hero_edit_dialog"),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = RoyalSageGreen,
+                    border = BorderStroke(1.2.dp, HeritageAntiqueGold),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalance,
+                            contentDescription = null,
+                            tint = HeritageAntiqueGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = if (isGu) "કુળદેવી & પરિવાર ઓળખ સુધારો" else "Edit Kuldevi & Identity",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
+                    )
+                    Text(
+                        text = if (isGu) "મંદિર અને ગોત્રની માહિતી અપડેટ કરો" else "Update temple & lineage details",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = kuldeviTitle,
+                    onValueChange = { kuldeviTitle = it },
+                    label = { Text(if (isGu) "કુળદેવી / શીર્ષક *" else "Kuldevi / Title *") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kuldevi_edit_title_input")
+                )
+                OutlinedTextField(
+                    value = gotra,
+                    onValueChange = { gotra = it },
+                    label = { Text(if (isGu) "ગોત્ર / કુળ" else "Gotra / Clan") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kuldevi_edit_gotra_input")
+                )
+                OutlinedTextField(
+                    value = ancestralVillage,
+                    onValueChange = { ancestralVillage = it },
+                    label = { Text(if (isGu) "મૂળ ગામ" else "Ancestral Village") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kuldevi_edit_village_input")
+                )
+                OutlinedTextField(
+                    value = templeDetails,
+                    onValueChange = { templeDetails = it },
+                    label = { Text(if (isGu) "દર્શન & મંદિર માહિતી" else "Darshan & Temple Details") },
+                    minLines = 3,
+                    maxLines = 6,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kuldevi_edit_details_input")
+                )
+                OutlinedTextField(
+                    value = mapsLink,
+                    onValueChange = { mapsLink = it },
+                    label = { Text(if (isGu) "Google Maps લોકેશન લિંક" else "Google Maps Location Link") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.LocationOn,
+                            contentDescription = null,
+                            tint = RoyalSageGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kuldevi_edit_maps_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanTitle = kuldeviTitle.trim()
+                    if (cleanTitle.isNotBlank()) {
+                        onSave(
+                            KuldeviHeroOverride(
+                                kuldeviName = cleanTitle,
+                                gotra = gotra.trim(),
+                                ancestralVillage = ancestralVillage.trim(),
+                                templeDetails = templeDetails.trim(),
+                                mapsQueryOrUrl = mapsLink.trim()
+                            )
+                        )
+                    }
+                },
+                enabled = kuldeviTitle.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RoyalSageGreen,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("kuldevi_hero_save_btn")
+            ) {
+                Text(
+                    text = if (isGu) "સેવ કરો" else "Save",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    )
+}
+
+private val HERITAGE_PRESET_EMOJIS = listOf(
+    "🛕", "📖", "🎉", "🏠", "📸", "📜", "🪔", "🌳", "🙏", "🏅", "💐", "🎵"
+)
+
+/**
+ * Clean Gujarati modal dialog to create, edit, or delete a custom heritage category
+ * with any custom emoji + name.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AddEditHeritageCategoryDialog(
+    initial: HeritageCategorySpec?,
+    isGu: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (HeritageCategorySpec) -> Unit,
+    onDelete: ((HeritageCategorySpec) -> Unit)? = null
+) {
+    val isEditing = initial != null
+    var emoji by remember(initial) { mutableStateOf(initial?.emoji?.ifBlank { "📌" } ?: "🛕") }
+    var name by remember(initial) { mutableStateOf(initial?.guLabel.orEmpty()) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = RoyalSageGreen,
+        focusedLabelColor = RoyalSageGreen,
+        cursorColor = RoyalSageGreen
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.testTag("heritage_category_dialog"),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = RoyalSageGreen,
+                    border = BorderStroke(1.2.dp, HeritageAntiqueGold),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = emoji.trim().ifBlank { "📌" },
+                            fontSize = 18.sp
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = if (isEditing) {
+                            if (isGu) "કેટેગરી સુધારો" else "Edit Category"
+                        } else {
+                            if (isGu) "નવી કેટેગરી ઉમેરો" else "Add New Category"
+                        },
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = RoyalSageGreen
+                    )
+                    Text(
+                        text = if (isGu) "ઈમોજી અને કેટેગરીનું નામ પસંદ કરો" else "Pick an emoji and category name",
+                        fontFamily = NotoSansGujaratiFamily,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = emoji,
+                    onValueChange = { if (it.length <= 8) emoji = it },
+                    label = { Text(if (isGu) "ઈમોજી (Emoji)" else "Emoji") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heritage_category_emoji_input")
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HERITAGE_PRESET_EMOJIS.forEach { option ->
+                        val selected = emoji.trim() == option
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { emoji = option },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) RoyalSageGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) RoyalSageGreen else Color(0xFFD5DFD9)
+                                )
+                            ) {
+                                Text(
+                                    text = option,
+                                    fontSize = 18.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(if (isGu) "કેટેગરીનું નામ *" else "Category Name *") },
+                    placeholder = {
+                        Text(
+                            if (isGu) "દા.ત. રીત-રિવાજો, મંદિર ઇતિહાસ..." else "e.g. Traditions, Temple History..."
+                        )
+                    },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("heritage_category_name_input")
+                )
+
+                if (isEditing && onDelete != null) {
+                    OutlinedButton(
+                        onClick = { onDelete(initial) },
+                        border = BorderStroke(1.dp, Color(0xFFB91C1C).copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB91C1C)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("heritage_category_delete_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isGu) "આ કેટેગરી ડીલીટ કરો" else "Delete This Category",
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanName = name.trim()
+                    if (cleanName.isNotBlank()) {
+                        val safeEmoji = emoji.trim().ifBlank { "📌" }
+                        val id = initial?.id?.ifBlank { initial.code }
+                            ?: "custom_${System.currentTimeMillis()}"
+                        val code = initial?.code?.ifBlank { id } ?: id
+                        onSave(
+                            HeritageCategorySpec(
+                                id = id,
+                                code = code,
+                                emoji = safeEmoji,
+                                guLabel = cleanName,
+                                enLabel = cleanName,
+                                isCustom = true
+                            )
+                        )
+                    }
+                },
+                enabled = name.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RoyalSageGreen,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("heritage_category_save_btn")
+            ) {
+                Text(
+                    text = if (isGu) "સેવ કરો" else "Save",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (isGu) "રદ કરો" else "Cancel",
+                    fontFamily = NotoSansGujaratiFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    )
+}
+
+

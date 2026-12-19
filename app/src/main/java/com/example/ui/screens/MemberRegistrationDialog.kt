@@ -1134,8 +1134,8 @@ fun MemberRegistrationDialog(
                     enabled = !isSubmitting,
                     onClick = {
                         if (isSubmitting) return@Button
+                        val toSave = pendingSaveCandidate ?: return@Button
                         isSubmitting = true
-                        val toSave = pendingSaveCandidate!!
                         duplicateMatches = emptyList()
                         pendingSaveCandidate = null
                         BaglaIdSystem.setPendingSubmissionRequestId(submissionRequestId)

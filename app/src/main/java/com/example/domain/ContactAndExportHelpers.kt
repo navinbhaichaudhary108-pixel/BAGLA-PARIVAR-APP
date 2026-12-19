@@ -805,11 +805,11 @@ object ContactAndExportHelpers {
         member: FamilyMember,
         language: AppLanguage = AppLanguage.GUJARATI
     ): String {
-        val notRecorded = if (language == AppLanguage.GUJARATI) "નોંધાયેલ નથી" else "Not recorded"
-        return member.currentLocation.trim()
-            .ifBlank { member.city.trim() }
-            .ifBlank { member.village.trim() }
-            .ifBlank { notRecorded }
+        return displayOrDash(
+            member.currentLocation.trim()
+                .ifBlank { member.city.trim() }
+                .ifBlank { member.village.trim() }
+        )
     }
 
     /**
@@ -819,12 +819,13 @@ object ContactAndExportHelpers {
         member: FamilyMember,
         language: AppLanguage = AppLanguage.GUJARATI
     ): String {
-        val notRecorded = if (language == AppLanguage.GUJARATI) "નોંધાયેલ નથી" else "Not recorded"
-        return listOf(
-            member.profession.trim(),
-            member.designation.trim(),
-            member.businessName.trim()
-        ).firstOrNull { it.isNotBlank() } ?: notRecorded
+        return displayOrDash(
+            listOf(
+                member.profession.trim(),
+                member.designation.trim(),
+                member.businessName.trim()
+            ).firstOrNull { it.isNotBlank() }
+        )
     }
 
     /**
@@ -835,7 +836,7 @@ object ContactAndExportHelpers {
         language: AppLanguage = AppLanguage.GUJARATI
     ): Pair<String, String> {
         val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        val notRecorded = MISSING_VALUE_PLACEHOLDER
         val pin = member.pinCode.trim()
 
         val rawPerm = member.permanentAddress.trim().ifBlank { member.address.trim() }
@@ -1272,7 +1273,7 @@ object ContactAndExportHelpers {
         allMembers: List<FamilyMember> = emptyList()
     ) {
         val isGu = language == AppLanguage.GUJARATI
-        val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
+        val notRecorded = MISSING_VALUE_PLACEHOLDER
         val forestGreen = Color.rgb(27, 77, 62)
         val antiqueGold = Color.rgb(197, 155, 39)
         val antiqueGoldBright = Color.rgb(232, 200, 104)
@@ -1943,7 +1944,7 @@ object ContactAndExportHelpers {
                 listOf(
                     esc(m.familyCode), esc(m.memberCode),
                     esc(m.fullName), esc(m.gujaratiName), esc(m.branchName), m.generation.toString(),
-                    esc(m.gender), esc(m.bloodGroup), esc(m.phone), esc(m.village),
+                    esc(m.gender), esc(displayOrDash(m.bloodGroup)), esc(m.phone), esc(m.village),
                     esc(m.city), esc(m.district), esc(m.education), esc(m.profession), esc(m.businessName)
                 ).joinToString(",")
             )

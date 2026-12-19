@@ -633,7 +633,7 @@ private fun AdminIdSystemManagementCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = report.lastGeneratedMemberId.ifBlank { "—" },
+                            text = com.example.domain.displayOrDash(report.lastGeneratedMemberId),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = royalMaroon,
@@ -744,7 +744,7 @@ private fun AdminIdSystemManagementCard(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "Family ID: ${m.familyCode.ifBlank { "—" }}",
+                                            text = "Family ID: ${com.example.domain.displayOrDash(m.familyCode)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -754,7 +754,7 @@ private fun AdminIdSystemManagementCard(
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
-                                            text = m.memberCode.ifBlank { "—" },
+                                            text = com.example.domain.displayOrDash(m.memberCode),
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
@@ -895,8 +895,8 @@ private fun AdminIdSystemManagementCard(
                                         color = royalMaroon
                                     )
                                     Text(
-                                        text = if (isGu) "છેલ્લો Member ID: ${yrRecord.lastGeneratedMemberId.ifBlank { "—" }}"
-                                        else "Last Member ID: ${yrRecord.lastGeneratedMemberId.ifBlank { "—" }}",
+                                        text = if (isGu) "છેલ્લો Member ID: ${com.example.domain.displayOrDash(yrRecord.lastGeneratedMemberId)}"
+                                        else "Last Member ID: ${com.example.domain.displayOrDash(yrRecord.lastGeneratedMemberId)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

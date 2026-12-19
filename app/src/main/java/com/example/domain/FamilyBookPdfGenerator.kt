@@ -273,8 +273,8 @@ object FamilyBookPdfGenerator {
 
                     groupDonors.forEachIndexed { idx, donor ->
                         ensureSpace(22f, bloodHeader, isBloodSection = true)
-                        val phone = donor.phone.ifBlank { donor.whatsappNumber }.ifBlank { "-" }
-                        val loc = donor.primaryLocation().ifBlank { "-" }
+                        val phone = displayOrDash(donor.phone.ifBlank { donor.whatsappNumber })
+                        val loc = displayOrDash(donor.primaryLocation())
                         val rowText = "${idx + 1}. ${donor.displayName(language).take(28)}  |  $loc  |  Ph: $phone"
                         canvas!!.drawText(rowText.take(92), 40f, y, detailPaint)
                         y += 17f

@@ -310,21 +310,19 @@ internal fun LuxuryDigitalIdFrontCard(
     language: AppLanguage
 ) {
     val isGu = language == AppLanguage.GUJARATI
-    val notRecorded = if (isGu) "નોંધાયેલ નથી" else "Not recorded"
     val primaryInk = Color(theme.primaryInkArgb)
     val labelInk = Color(theme.labelInkArgb)
     val accentBorder = Color(theme.outerBorderArgb)
     val iconTint = if (theme.isDarkSurface) IdCardMetallicGoldBright else IdCardForestGreen
-
     val fullName = member.respectfulDisplayName(if (isGu) AppLanguage.GUJARATI else AppLanguage.ENGLISH)
-    val villageValue = member.village.trim().ifBlank { member.city.trim() }.ifBlank { notRecorded }
+    val villageValue = com.example.domain.displayOrDash(member.village.trim().ifBlank { member.city.trim() })
     val currentLocationValue = remember(member, language) {
         ContactAndExportHelpers.resolveIdCardCurrentLocation(member, language)
     }
     val occupationValue = remember(member, language) {
         ContactAndExportHelpers.resolveIdCardOccupation(member, language)
     }
-    val mobileValue = member.phone.trim().ifBlank { member.whatsappNumber.trim() }.ifBlank { notRecorded }
+    val mobileValue = com.example.domain.displayOrDash(member.phone.trim().ifBlank { member.whatsappNumber.trim() })
 
     LuxurySmartCardShell(
         familyCode = familyCode,

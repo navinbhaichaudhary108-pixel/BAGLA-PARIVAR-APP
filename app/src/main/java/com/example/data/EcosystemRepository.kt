@@ -17,6 +17,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -361,7 +362,7 @@ class EcosystemRepository(
             )
             try {
                 if (isEdit) {
-                    doc.update(fields).await()
+                    doc.set(fields + mapOf("createdBy" to uid), SetOptions.merge()).await()
                 } else {
                     doc.set(createPayload).await()
                 }

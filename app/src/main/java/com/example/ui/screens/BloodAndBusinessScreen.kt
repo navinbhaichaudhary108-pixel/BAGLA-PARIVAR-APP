@@ -879,8 +879,7 @@ fun BloodAndBusinessScreen(
     }
 
     // 4-Type SOS Confirmation Dialog (Safety Gate against Accidental Triggers)
-    if (pendingSosType != null) {
-        val code = pendingSosType!!
+    pendingSosType?.let { code ->
         AlertDialog(
             onDismissRequest = { pendingSosType = null },
             icon = { Icon(Icons.Filled.LocalHospital, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

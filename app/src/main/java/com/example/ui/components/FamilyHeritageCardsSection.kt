@@ -2,8 +2,10 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -76,6 +79,7 @@ import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
 import com.example.domain.FamilyHeritageHelper
+import com.example.domain.HeritageCategorySpec
 import com.example.domain.KuldeviHeroData
 import com.example.ui.theme.DeepInk
 import com.example.ui.theme.HomeCardBorder
@@ -101,6 +105,7 @@ fun HeritageKuldeviHeroCard(
     isGu: Boolean,
     onOpenMap: (String, String) -> Unit,
     onShareTemple: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
     var darshanExpanded by remember { mutableStateOf(false) }
@@ -163,24 +168,52 @@ fun HeritageKuldeviHeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (onDelete != null) {
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag("kuldevi_hero_delete_btn")
+                    if (onEdit != null || onDelete != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFFEF2F2).copy(alpha = 0.94f),
-                                border = BorderStroke(1.dp, HeritageAntiqueGold)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = if (isGu) "ડીલીટ કરો" else "Delete",
-                                    tint = Color(0xFFB91C1C),
-                                    modifier = Modifier
-                                        .padding(6.dp)
-                                        .size(18.dp)
-                                )
+                            if (onEdit != null) {
+                                IconButton(
+                                    onClick = onEdit,
+                                    modifier = Modifier.testTag("kuldevi_hero_edit_btn")
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.94f),
+                                        border = BorderStroke(1.dp, HeritageAntiqueGold)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = if (isGu) "સુધારો" else "Edit",
+                                            tint = RoyalSageGreen,
+                                            modifier = Modifier
+                                                .padding(6.dp)
+                                                .size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (onDelete != null) {
+                                IconButton(
+                                    onClick = onDelete,
+                                    modifier = Modifier.testTag("kuldevi_hero_delete_btn")
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0xFFFEF2F2).copy(alpha = 0.94f),
+                                        border = BorderStroke(1.dp, HeritageAntiqueGold)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = if (isGu) "ડીલીટ કરો" else "Delete",
+                                            tint = Color(0xFFB91C1C),
+                                            modifier = Modifier
+                                                .padding(6.dp)
+                                                .size(18.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -323,6 +356,16 @@ fun HeritageKuldeviHeroCard(
                                         color = Color(0xFFFDE68A)
                                     )
                                 }
+                                if (heroData.templeNote.isNotBlank()) {
+                                    Text(
+                                        text = heroData.templeNote,
+                                        fontFamily = NotoSansGujaratiFamily,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        modifier = Modifier.testTag("kuldevi_hero_temple_note")
+                                    )
+                                }
                             }
                         }
                     }
@@ -405,13 +448,18 @@ fun HeritageKuldeviHeroCard(
  * 2. Single-Row 5-Category Horizontal Filter Bar (`36.dp` visual pill height inside `48.dp` accessible wrapper).
  * Active pill: solid `#1E4635`; Inactive pills: `#FFFFFF` with `#E2E8E4` border.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HeritageCategoryFilterBar(
     selectedCategoryCode: String?,
     isGu: Boolean,
     darkTheme: Boolean,
-    onSelectCategory: (String?) -> Unit
+    availableCategories: List<HeritageCategorySpec> = FamilyHeritageHelper.CATEGORIES,
+    onSelectCategory: (String?) -> Unit,
+    onAddCategory: () -> Unit = {},
+    onManageCategory: (HeritageCategorySpec) -> Unit = {}
 ) {
+    val sageAccent = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 2.dp),
@@ -426,45 +474,98 @@ fun HeritageCategoryFilterBar(
                 label = if (isGu) "બધા" else "All",
                 selected = selectedCategoryCode == null,
                 darkTheme = darkTheme,
+                isCustom = false,
                 onClick = { onSelectCategory(null) },
+                onLongClick = null,
                 testTag = "heritage_cat_all"
             )
         }
-        items(FamilyHeritageHelper.CATEGORIES, key = { it.code }) { spec ->
+        items(availableCategories, key = { it.id.ifBlank { it.code } }) { spec ->
             HeritageFilterPill(
                 emoji = spec.emoji,
                 label = if (isGu) spec.guLabel else spec.enLabel,
                 selected = selectedCategoryCode == spec.code,
                 darkTheme = darkTheme,
+                isCustom = spec.isCustom,
                 onClick = {
                     onSelectCategory(if (selectedCategoryCode == spec.code) null else spec.code)
+                },
+                onLongClick = if (spec.isCustom) {
+                    { onManageCategory(spec) }
+                } else {
+                    null
                 },
                 testTag = "heritage_cat_${spec.code}"
             )
         }
+        item(key = "cat_add_custom") {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onAddCategory)
+                    .testTag("heritage_add_category_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(50),
+                    color = if (darkTheme) Color(0xFF2A261D) else Color(0xFFFDFBF7),
+                    border = BorderStroke(1.2.dp, HeritageAntiqueGold)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = if (isGu) "નવી કેટેગરી ઉમેરો" else "Add category",
+                            tint = sageAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isGu) "કેટેગરી" else "Category",
+                            fontFamily = NotoSansGujaratiFamily,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sageAccent,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HeritageFilterPill(
     emoji: String,
     label: String,
     selected: Boolean,
     darkTheme: Boolean,
+    isCustom: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     testTag: String
 ) {
     val activeBg = if (darkTheme) RoyalSageGreenDarkAccent else RoyalSageGreen
     val activeText = if (darkTheme) HeritageSageDeep else Color.White
     val inactiveBg = if (darkTheme) Color(0xFF1F2421) else Color.White
-    val inactiveBorder = if (darkTheme) Color(0xFF33443B) else HeritagePillBorder
+    val inactiveBorder = if (darkTheme) Color(0xFF33443B) else if (isCustom) HeritageAntiqueGold.copy(alpha = 0.7f) else HeritagePillBorder
     val inactiveText = if (darkTheme) Color(0xFFE2ECE6) else DeepInk
 
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (isCustom) "Edit or delete category" else null
+            )
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -493,6 +594,14 @@ private fun HeritageFilterPill(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isCustom && onLongClick != null) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = null,
+                        tint = if (selected) activeText.copy(alpha = 0.8f) else HeritageAntiqueGold,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
             }
         }
     }
@@ -512,6 +621,7 @@ fun HeritageArchiveCard(
     darkTheme: Boolean,
     isAdmin: Boolean,
     isSpeaking: Boolean,
+    availableCategories: List<HeritageCategorySpec> = FamilyHeritageHelper.CATEGORIES,
     onToggleListen: () -> Unit,
     onOpenMap: () -> Unit,
     onShare: () -> Unit,
@@ -520,7 +630,7 @@ fun HeritageArchiveCard(
     onDelete: () -> Unit
 ) {
     val isGu = language == AppLanguage.GUJARATI
-    val spec = FamilyHeritageHelper.categorySpecFor(record.category)
+    val spec = FamilyHeritageHelper.categorySpecFor(record.category, availableCategories)
     val yearOrTithi = FamilyHeritageHelper.extractYearOrTithiTag(record)
     val cardBg = if (darkTheme) Color(0xFF1F2421) else Color.White
     val cardBorder = if (darkTheme) Color(0xFF33443B) else HeritagePillBorder
@@ -591,18 +701,16 @@ fun HeritageArchiveCard(
                             )
                         }
                     }
-                    if (isAdmin) {
-                        IconButton(
-                            onClick = onEdit,
-                            modifier = Modifier.testTag("heritage_edit_${record.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = if (isGu) "સુધારો" else "Edit",
-                                tint = sageAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("heritage_edit_${record.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = if (isGu) "સુધારો" else "Edit",
+                            tint = sageAccent,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                     IconButton(
                         onClick = onDelete,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -93,6 +95,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CommunityRecord
+import com.example.data.LocalEcosystemStore
 import com.example.domain.ContactAndExportHelpers
 import com.example.ui.components.toGujaratiDigits
 import com.example.ui.theme.InterFontFamily
@@ -185,11 +188,34 @@ fun DadaMemorialScreen(
                 it.category.equals(DADA_MEMORIAL_PROFILE_CATEGORY, ignoreCase = true)
         }
     }
-    val familyTributes = remember(records) {
+    val ecosystemStore = remember(context) { LocalEcosystemStore(context) }
+    var localTributeOverrides by remember(ecosystemStore) {
+        mutableStateOf(ecosystemStore.loadCommunityRecordOverrides())
+    }
+    var localDeletedTributeIds by remember(ecosystemStore) {
+        mutableStateOf(ecosystemStore.loadDeletedCommunityRecordIds())
+    }
+
+    val familyTributes = remember(records, localTributeOverrides, localDeletedTributeIds) {
+        val mergedById = LinkedHashMap<String, CommunityRecord>()
         records.filter {
             it.moduleType == "HERITAGE_STORY" &&
                 it.category.equals(DADA_MEMORIAL_TRIBUTE_CATEGORY, ignoreCase = true)
+        }.forEach { rec ->
+            if (rec.id !in localDeletedTributeIds) {
+                mergedById[rec.id] = localTributeOverrides[rec.id] ?: rec
+            }
         }
+        // Preserve any locally edited tribute records whose id matches a local override
+        localTributeOverrides.values
+            .filter {
+                it.moduleType == "HERITAGE_STORY" &&
+                    it.category.equals(DADA_MEMORIAL_TRIBUTE_CATEGORY, ignoreCase = true) &&
+                    it.id !in localDeletedTributeIds &&
+                    it.id !in mergedById
+            }
+            .forEach { rec -> mergedById[rec.id] = rec }
+        mergedById.values.toList()
     }
     val pushpanjaliRecords = remember(records) {
         records.filter {
@@ -252,6 +278,7 @@ fun DadaMemorialScreen(
     var showAdminMenu by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showAddTributeDialog by remember { mutableStateOf(false) }
+    var editingTribute by remember { mutableStateOf<CommunityRecord?>(null) }
     var pendingTributePrefill by remember { mutableStateOf("") }
     var showAddPhotoDialog by remember { mutableStateOf(false) }
     var showAddMilestoneDialog by remember { mutableStateOf(false) }
@@ -463,7 +490,8 @@ fun DadaMemorialScreen(
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .testTag("dada_memorial_main_list"),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -730,7 +758,8 @@ fun DadaMemorialScreen(
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = mutedInk
-                                )
+                                ),
+                                modifier = Modifier.testTag("dada_tributes_count_text")
                             )
                         }
                     }
@@ -766,13 +795,17 @@ fun DadaMemorialScreen(
                                 tribute = tribute,
                                 language = language,
                                 isGu = isGu,
-                                isAdmin = isAdmin,
                                 cardBg = cardBg,
                                 borderColor = borderColor,
                                 accentSage = accentSage,
                                 titleInk = titleInk,
                                 mutedInk = mutedInk,
                                 uiFont = uiFont,
+                                onEdit = {
+                                    editingTribute = tribute
+                                    pendingTributePrefill = ""
+                                    showAddTributeDialog = true
+                                },
                                 onDelete = { deletingRecord = tribute }
                             )
                         }
@@ -820,6 +853,7 @@ fun DadaMemorialScreen(
                     item(key = "add_tribute_cta") {
                         Surface(
                             onClick = {
+                                editingTribute = null
                                 pendingTributePrefill = ""
                                 showAddTributeDialog = true
                             },
@@ -1017,12 +1051,12 @@ fun DadaMemorialScreen(
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = accentSage),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
                                 Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isGu) "+ ફોટો ગેલેરીમાં ઉમેરો" else "+ Add Gallery Photo",
+                                    text = if (isGu) "ફોટો ગેલેરીમાં ઉમેરો" else "Add Gallery Photo",
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -1324,18 +1358,35 @@ fun DadaMemorialScreen(
     }
 
     if (showAddTributeDialog) {
+        val currentEdit = editingTribute
         AddDadaTributeDialog(
             isGu = isGu,
+            initial = currentEdit,
             defaultAuthorName = currentUserName.trim(),
             initialMessage = pendingTributePrefill,
             onDismiss = {
                 showAddTributeDialog = false
+                editingTribute = null
                 pendingTributePrefill = ""
             },
-            onSave = { created ->
-                onSaveRecord(created) {
-                    showAddTributeDialog = false
-                    pendingTributePrefill = ""
+            onSave = { saved ->
+                showAddTributeDialog = false
+                editingTribute = null
+                pendingTributePrefill = ""
+                if (currentEdit != null && saved.id.isNotBlank()) {
+                    ecosystemStore.clearCommunityRecordDeleted(saved.id)
+                    val merged = ecosystemStore.loadCommunityRecordOverrides() + (saved.id to saved)
+                    ecosystemStore.saveCommunityRecordOverrides(merged)
+                    localTributeOverrides = merged
+                    localDeletedTributeIds = localDeletedTributeIds - saved.id
+                    onSaveRecord(saved) {}
+                    Toast.makeText(
+                        context,
+                        if (isGu) "સંદેશ સફળતાપૂર્વક અપડેટ થઈ ગયો." else "Message updated successfully.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    onSaveRecord(saved) {}
                 }
             }
         )
@@ -1450,24 +1501,82 @@ fun DadaMemorialScreen(
     }
 
     deletingRecord?.let { target ->
+        val isTributeDelete = target.category.equals(DADA_MEMORIAL_TRIBUTE_CATEGORY, ignoreCase = true)
         AlertDialog(
             onDismissRequest = { deletingRecord = null },
-            title = { Text(if (isGu) "વિગત દૂર કરો?" else "Delete Item?", fontWeight = FontWeight.Bold) },
-            text = { Text(if (isGu) "આ નોંધ દૂર કરવાની ખાતરી કરો." else "Are you sure you want to remove this entry?") },
+            title = {
+                Text(
+                    text = if (isTributeDelete) {
+                        if (isGu) "સંદેશ ડીલીટ કરો" else "Delete Message"
+                    } else {
+                        if (isGu) "વિગત દૂર કરો?" else "Delete Item?"
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = if (isTributeDelete) accentSage else titleInk
+                )
+            },
+            text = {
+                Text(
+                    text = if (isTributeDelete) {
+                        if (isGu) "શું તમે ખરેખર આ સ્મૃતિ સંદેશ ડીલીટ કરવા માંગો છો?"
+                        else "Are you sure you want to delete this memorial message?"
+                    } else {
+                        if (isGu) "આ નોંધ દૂર કરવાની ખાતરી કરો."
+                        else "Are you sure you want to remove this entry?"
+                    }
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteRecord(target.id)
                         deletingRecord = null
+                        if (isTributeDelete) {
+                            ecosystemStore.markCommunityRecordDeleted(target.id)
+                            localDeletedTributeIds = localDeletedTributeIds + target.id
+                            val currentOverrides = ecosystemStore.loadCommunityRecordOverrides()
+                            if (target.id in currentOverrides) {
+                                val nextOverrides = currentOverrides - target.id
+                                ecosystemStore.saveCommunityRecordOverrides(nextOverrides)
+                                localTributeOverrides = nextOverrides
+                            }
+                            onDeleteRecord(target.id)
+                            Toast.makeText(
+                                context,
+                                if (isGu) "સંદેશ સફળતાપૂર્વક ડીલીટ થઈ ગયો."
+                                else "Message deleted successfully.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            onDeleteRecord(target.id)
+                        }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag(if (isTributeDelete) "dada_tribute_confirm_delete_btn" else "dada_record_confirm_delete_btn")
                 ) {
-                    Text(if (isGu) "દૂર કરો" else "Delete")
+                    Text(
+                        text = if (isTributeDelete) {
+                            if (isGu) "હા, ડીલીટ કરો" else "Yes, Delete"
+                        } else {
+                            if (isGu) "દૂર કરો" else "Delete"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingRecord = null }) {
-                    Text(if (isGu) "રદ કરો" else "Cancel")
+                TextButton(
+                    onClick = { deletingRecord = null },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(
+                        text = if (isGu) "રદ કરો" else "Cancel",
+                        color = accentSage
+                    )
                 }
             }
         )
@@ -1678,23 +1787,25 @@ private fun DadaTributeCard(
     tribute: CommunityRecord,
     language: AppLanguage,
     isGu: Boolean,
-    isAdmin: Boolean,
     cardBg: Color,
     borderColor: Color,
     accentSage: Color,
     titleInk: Color,
     mutedInk: Color,
     uiFont: androidx.compose.ui.text.font.FontFamily,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dada_tribute_card_${tribute.id}"),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
         border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
@@ -1702,7 +1813,11 @@ private fun DadaTributeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 4.dp)
+                ) {
                     Text(
                         text = tribute.displayTitle(language),
                         style = TextStyle(
@@ -1726,16 +1841,30 @@ private fun DadaTributeCard(
                         )
                     }
                 }
-                if (isAdmin) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
                     IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.size(32.dp)
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("dada_tribute_edit_${tribute.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = if (isGu) "દૂર કરો" else "Delete",
-                            tint = Color(0xFFDC2626).copy(alpha = 0.8f),
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = if (isGu) "સંદેશ સુધારો" else "Edit Message",
+                            tint = accentSage,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("dada_tribute_delete_${tribute.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = if (isGu) "સંદેશ ડીલીટ કરો" else "Delete Message",
+                            tint = Color(0xFFB91C1C),
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -1748,7 +1877,8 @@ private fun DadaTributeCard(
                         fontSize = 13.5.sp,
                         lineHeight = 21.sp,
                         color = titleInk
-                    )
+                    ),
+                    modifier = Modifier.padding(end = 8.dp)
                 )
             }
         }

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -87,9 +88,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppCreatorOverride
 import com.example.data.AppLanguage
+import com.example.data.CommunityRecord
 import com.example.data.FamilyMember
 import com.example.data.FamilyProfile
+import com.example.data.LocalEcosystemStore
 import com.example.domain.ContactAndExportHelpers
 import com.example.ui.theme.RoyalSageGreen
 import com.example.ui.theme.RoyalSageGreenDarkAccent
@@ -146,11 +150,14 @@ fun AppCreatorScreen(
     members: List<FamilyMember>,
     familyProfiles: List<FamilyProfile>,
     onBack: () -> Unit,
-    currentUserEmail: String? = null
+    currentUserEmail: String? = null,
+    communityRecords: List<CommunityRecord> = emptyList(),
+    onSaveCreatorProfile: ((CommunityRecord) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isGu = language == AppLanguage.GUJARATI
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val ecosystemStore = remember(context) { LocalEcosystemStore(context) }
 
     BackHandler(onBack = onBack)
 
@@ -197,16 +204,63 @@ fun AppCreatorScreen(
     val creatorWhatsApp = remember(creatorMember, creatorPhone) {
         creatorMember?.whatsappNumber?.trim().orEmpty().ifBlank { creatorPhone }
     }
-    val creatorDisplayName = if (isGu) CREATOR_NAME_GU else CREATOR_NAME_EN
-    val creatorVillageLine = remember(creatorMember, primaryFamilyProfile, isGu) {
-        val village = creatorMember?.village?.trim().orEmpty()
+    val cloudCreatorOverride = remember(communityRecords) {
+        communityRecords
+            .firstOrNull {
+                it.id == AppCreatorOverride.APP_CREATOR_RECORD_ID ||
+                    it.moduleType == AppCreatorOverride.APP_CREATOR_MODULE_TYPE
+            }
+            ?.let { AppCreatorOverride.fromCommunityRecord(it) }
+    }
+    var localCreatorOverride by remember(ecosystemStore) {
+        mutableStateOf(ecosystemStore.loadAppCreatorOverride())
+    }
+    val activeOverride = localCreatorOverride ?: cloudCreatorOverride
+    var showEditCreatorDialog by remember { mutableStateOf(false) }
+
+    val defaultCreatorName = if (isGu) CREATOR_NAME_GU else CREATOR_NAME_EN
+    val defaultVillageRaw = remember(creatorMember, primaryFamilyProfile, isGu) {
+        creatorMember?.village?.trim().orEmpty()
             .ifBlank { primaryFamilyProfile?.mainVillage?.trim().orEmpty() }
             .ifBlank { if (isGu) "રાણેસરી" else "Ranesari" }
-        if (isGu) "ગામ: $village"
-        else "Village: $village"
     }
-    val creatorPhotoUri = remember(creatorMember) {
-        creatorMember?.profilePhotoUri?.trim().orEmpty()
+    val defaultRoleRaw = if (isGu) "વનરક્ષક, વન વિભાગ ગુજરાત" else "Forest Guard, Gujarat Forest Dept."
+    val defaultWorkLocationRaw = if (isGu) "જૂનાગઢ" else "Junagadh"
+    val defaultVersionTagline = if (isGu) {
+        "બગલા પરિવાર એપ v${BuildConfig.VERSION_NAME} • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
+    } else {
+        "Bagla Parivar App v${BuildConfig.VERSION_NAME} • One Family – One Identity – One Digital Heritage"
+    }
+    val defaultPurposeText = if (isGu) {
+        "જય શ્રી કૃષ્ણ!\n\n" +
+            "મારા પરમ પૂજ્ય દાદાશ્રી સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલની પાવન સ્મૃતિ અને તેમના સંસ્કારોને જીવંત રાખવાના શુભ સંકલ્પ સાથે આ એપ તૈયાર કરવામાં આવી છે. બગલા પરિવારના દરેક સભ્યને ડિજિટલ રીતે એક તાંતણે જોડવા, આપણા પરિવારનો ગૌરવશાળી વારસો અને વંશવૃક્ષ આવનારી પેઢી માટે સુરક્ષિત રાખવા, તેમજ સુખ-દુઃખના પ્રસંગોએ પરિવારના સૌ સભ્યો એકબીજાને મદદરૂપ થઈ શકે તે જ આ એપનો મુખ્ય ઉદ્દેશ્ય છે.\n\n" +
+            "આપ સૌ વડીલોના આશીર્વાદ અને પરિવારના સહકારથી આપણો પરિવાર હંમેશા એક અને સમૃદ્ધ રહે તેવી પ્રાર્થના."
+    } else {
+        "Jay Shree Krishna!\n\n" +
+            "This app has been lovingly created in sacred memory of my beloved grandfather, Late Jagshibhai Govdabhai Patel, with a heartfelt resolve to keep his values alive. Its core purpose is to digitally unite every member of the Bagla Parivar, preserve our proud heritage and family tree for future generations, and help all family members support one another in moments of joy and need.\n\n" +
+            "With the blessings of our elders and cooperation of every member, may our family always remain united and prosperous."
+    }
+    val defaultSignature = if (isGu) {
+        "— આપનો સ્નેહી, નવીનભાઈ કાનાભાઈ ચૌધરી (રાણેસરી)"
+    } else {
+        "— With warm regards, Navinbhai Kanabhai Chaudhari (Ranesari)"
+    }
+
+    val creatorDisplayName = activeOverride?.name?.trim()?.takeIf { it.isNotBlank() } ?: defaultCreatorName
+    val creatorVillageRaw = activeOverride?.village?.trim()?.takeIf { it.isNotBlank() } ?: defaultVillageRaw
+    val creatorVillageLine = if (isGu) "ગામ: $creatorVillageRaw" else "Village: $creatorVillageRaw"
+    val creatorRoleRaw = activeOverride?.roleJob?.trim()?.takeIf { it.isNotBlank() } ?: defaultRoleRaw
+    val creatorRoleLine = if (isGu) "નોકરી: $creatorRoleRaw" else "Occupation: $creatorRoleRaw"
+    val creatorWorkLocationRaw = activeOverride?.workLocation?.trim()?.takeIf { it.isNotBlank() } ?: defaultWorkLocationRaw
+    val creatorWorkLocationLine = if (isGu) "ફરજનું સ્થળ: $creatorWorkLocationRaw" else "Duty Location: $creatorWorkLocationRaw"
+    val creatorVersionTagline = activeOverride?.versionTagline?.trim()?.takeIf { it.isNotBlank() } ?: defaultVersionTagline
+    val creatorPurposeText = activeOverride?.purposeText?.trim()?.takeIf { it.isNotBlank() } ?: defaultPurposeText
+    val creatorSignatureText = activeOverride?.signature?.trim()?.takeIf { it.isNotBlank() } ?: defaultSignature
+    val creatorPhotoRemoved = activeOverride?.photoRemoved == true
+    val creatorPhotoUri = remember(creatorMember, activeOverride) {
+        if (activeOverride?.photoRemoved == true) ""
+        else activeOverride?.photoUri?.trim()?.takeIf { it.isNotBlank() }
+            ?: creatorMember?.profilePhotoUri?.trim().orEmpty()
     }
     val warmCreamCardBg = if (isDark) MaterialTheme.colorScheme.surface else LuxuryWarmCream
     val cardTextPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF1A2420)
@@ -410,6 +464,18 @@ fun AppCreatorScreen(
                         )
                     }
                 },
+                actions = {
+                    IconButton(
+                        onClick = { showEditCreatorDialog = true },
+                        modifier = Modifier.testTag("app_creator_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = if (isGu) "સુધારો" else "Edit",
+                            tint = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
@@ -460,6 +526,29 @@ fun AppCreatorScreen(
                                     .padding(3.dp)
                                     .clip(CircleShape)
                             )
+                        }
+
+                        // Top-right Edit button on the green creator profile card
+                        IconButton(
+                            onClick = { showEditCreatorDialog = true },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .testTag("creator_profile_card_edit_btn")
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.92f),
+                                border = BorderStroke(1.2.dp, AntiqueGold)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = if (isGu) "સુધારો" else "Edit",
+                                    tint = RoyalSageGreen,
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(18.dp)
+                                )
+                            }
                         }
 
                         Column(
@@ -576,22 +665,14 @@ fun AppCreatorScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = if (isGu) {
-                                        "નોકરી: વનરક્ષક, વન વિભાગ ગુજરાત"
-                                    } else {
-                                        "Occupation: Forest Guard, Gujarat Forest Dept."
-                                    },
+                                    text = creatorRoleLine,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = SoftGoldAccent,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = if (isGu) {
-                                        "ફરજનું સ્થળ: જૂનાગઢ"
-                                    } else {
-                                        "Duty Location: Junagadh"
-                                    },
+                                    text = creatorWorkLocationLine,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White.copy(alpha = 0.94f),
@@ -610,11 +691,7 @@ fun AppCreatorScreen(
 
                             // Official Footer Tagline
                             Text(
-                                text = if (isGu) {
-                                    "બગલા પરિવાર એપ v${BuildConfig.VERSION_NAME} • એક પરિવાર – એક ઓળખ – એક ડિજિટલ વારસો"
-                                } else {
-                                    "Bagla Parivar App v${BuildConfig.VERSION_NAME} • One Family – One Identity – One Digital Heritage"
-                                },
+                                text = creatorVersionTagline,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFF6E7BF).copy(alpha = 0.92f),
@@ -662,19 +739,23 @@ fun AppCreatorScreen(
                                 text = if (isGu) "એપ બનાવવાનો શુભ હેતુ" else "Purpose of This App",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen
+                                color = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen,
+                                modifier = Modifier.weight(1f)
                             )
+                            IconButton(
+                                onClick = { showEditCreatorDialog = true },
+                                modifier = Modifier.testTag("creator_purpose_card_edit_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = if (isGu) "સુધારો" else "Edit",
+                                    tint = if (isDark) RoyalSageGreenDarkAccent else RoyalSageGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         Text(
-                            text = if (isGu) {
-                                "જય શ્રી કૃષ્ણ!\n\n" +
-                                    "મારા પરમ પૂજ્ય દાદાશ્રી સ્વ. જગશીભાઈ ગોવદાભાઈ પટેલની પાવન સ્મૃતિ અને તેમના સંસ્કારોને જીવંત રાખવાના શુભ સંકલ્પ સાથે આ એપ તૈયાર કરવામાં આવી છે. બગલા પરિવારના દરેક સભ્યને ડિજિટલ રીતે એક તાંતણે જોડવા, આપણા પરિવારનો ગૌરવશાળી વારસો અને વંશવૃક્ષ આવનારી પેઢી માટે સુરક્ષિત રાખવા, તેમજ સુખ-દુઃખના પ્રસંગોએ પરિવારના સૌ સભ્યો એકબીજાને મદદરૂપ થઈ શકે તે જ આ એપનો મુખ્ય ઉદ્દેશ્ય છે.\n\n" +
-                                    "આપ સૌ વડીલોના આશીર્વાદ અને પરિવારના સહકારથી આપણો પરિવાર હંમેશા એક અને સમૃદ્ધ રહે તેવી પ્રાર્થના."
-                            } else {
-                                "Jay Shree Krishna!\n\n" +
-                                    "This app has been lovingly created in sacred memory of my beloved grandfather, Late Jagshibhai Govdabhai Patel, with a heartfelt resolve to keep his values alive. Its core purpose is to digitally unite every member of the Bagla Parivar, preserve our proud heritage and family tree for future generations, and help all family members support one another in moments of joy and need.\n\n" +
-                                    "With the blessings of our elders and cooperation of every member, may our family always remain united and prosperous."
-                            },
+                            text = creatorPurposeText,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 14.5.sp,
                                 lineHeight = 23.5.sp
@@ -683,11 +764,7 @@ fun AppCreatorScreen(
                         )
                         HorizontalDivider(color = AntiqueGold.copy(alpha = 0.45f))
                         Text(
-                            text = if (isGu) {
-                                "— આપનો સ્નેહી, નવીનભાઈ કાનાભાઈ ચૌધરી (રાણેસરી)"
-                            } else {
-                                "— With warm regards, Navinbhai Kanabhai Chaudhari (Ranesari)"
-                            },
+                            text = creatorSignatureText,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontStyle = FontStyle.Italic
                             ),
@@ -1377,5 +1454,33 @@ fun AppCreatorScreen(
 
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
+    }
+
+    if (showEditCreatorDialog) {
+        AppCreatorEditDialog(
+            initialPhotoUri = creatorPhotoUri,
+            initialPhotoRemoved = creatorPhotoRemoved,
+            initialName = creatorDisplayName,
+            initialVillage = creatorVillageRaw,
+            initialRoleJob = creatorRoleRaw,
+            initialWorkLocation = creatorWorkLocationRaw,
+            initialVersionTagline = creatorVersionTagline,
+            initialPurposeText = creatorPurposeText,
+            initialSignature = creatorSignatureText,
+            isGu = isGu,
+            onDismiss = { showEditCreatorDialog = false },
+            onSave = { updated ->
+                showEditCreatorDialog = false
+                localCreatorOverride = updated
+                ecosystemStore.saveAppCreatorOverride(updated)
+                onSaveCreatorProfile?.invoke(updated.toCommunityRecord())
+                Toast.makeText(
+                    context,
+                    if (isGu) "માહિતી સફળતાપૂર્વક અપડેટ થઈ ગઈ!"
+                    else "Information updated successfully!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
     }
 }
