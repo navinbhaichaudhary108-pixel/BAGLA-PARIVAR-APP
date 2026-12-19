@@ -121,6 +121,7 @@ fun FundraisingRootScreen(
     isAdmin: Boolean,
     currentUserName: String,
     currentUserVillage: String = "",
+    currentUserId: String = "",
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -169,6 +170,7 @@ fun FundraisingRootScreen(
             expenses = expenses,
             isGu = isGu,
             isAdmin = isAdmin,
+            currentUserId = currentUserId,
             snackbarHostState = snackbarHostState,
             onBack = { viewModel.selectCampaign(null) },
             onContributeClick = { contributingCampaign = selectedCampaign },
@@ -882,6 +884,7 @@ internal fun FundraisingDetailScreen(
     expenses: List<FundExpense>,
     isGu: Boolean,
     isAdmin: Boolean,
+    currentUserId: String,
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onContributeClick: () -> Unit,
@@ -903,11 +906,13 @@ internal fun FundraisingDetailScreen(
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showAdminMenu by remember { mutableStateOf(false) }
 
+    val canVerify = isAdmin || (currentUserId.isNotBlank() && campaign.createdBy.isNotBlank() && campaign.createdBy == currentUserId)
     val audit = remember(contributions, expenses, campaign.collectedAmount, campaign.spentAmount) {
         val computed = FundraisingHelper.computeCampaignAuditTotals(contributions, expenses)
         if (contributions.isEmpty() && campaign.collectedAmount > 0L) {
             computed.copy(
                 totalCollected = campaign.collectedAmount,
+                verifiedTotal = campaign.collectedAmount,
                 totalSpent = maxOf(computed.totalSpent, campaign.spentAmount),
                 remainingBalance = campaign.collectedAmount - maxOf(computed.totalSpent, campaign.spentAmount)
             )
@@ -1001,7 +1006,7 @@ internal fun FundraisingDetailScreen(
         ) {
             // Campaign Detail Progress & Payment Quick Card
             item {
-                val collected = maxOf(campaign.collectedAmount, audit.totalCollected)
+                val collected = if (contributions.isEmpty()) campaign.collectedAmount else audit.verifiedTotal
                 val progress = FundraisingHelper.computeProgressFraction(collected, campaign.targetAmount)
                 val pct = FundraisingHelper.computeProgressPercent(collected, campaign.targetAmount)
                 val isActive = campaign.statusEnum() == FundCampaignStatus.ACTIVE
@@ -1094,9 +1099,10 @@ internal fun FundraisingDetailScreen(
                             Text(
                                 text = buildAnnotatedString {
                                     withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = RoyalSageGreen)) {
-                                        append(if (isGu) "દાતાઓ: " else "Donors: ")
+                                        append(if (isGu) "ચકાસાયેલ દાતાઓ: " else "Verified Donors: ")
                                     }
-                                    append("${maxOf(campaign.donorCount, contributions.size)}")
+                                    val verifiedDonors = if (contributions.isEmpty()) campaign.donorCount else audit.verifiedCount
+                                    append("$verifiedDonors")
                                 },
                                 fontSize = 13.sp,
                                 modifier = Modifier.weight(1f)
@@ -1113,6 +1119,29 @@ internal fun FundraisingDetailScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+
+                        if (audit.pendingCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFEF3C7),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("detail_pending_summary_pill")
+                            ) {
+                                Text(
+                                    text = if (isGu) {
+                                        "⏳ ચકાસણી બાકી (Pending): ${FundraisingHelper.formatInrCurrency(audit.pendingTotal)} (${audit.pendingCount} દાન)"
+                                    } else {
+                                        "⏳ Pending Verification: ${FundraisingHelper.formatInrCurrency(audit.pendingTotal)} (${audit.pendingCount})"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF92400E),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
                         }
 
                         if (campaign.upiId.isNotBlank() || campaign.qrCodeUri.isNotBlank()) {
@@ -1227,6 +1256,7 @@ internal fun FundraisingDetailScreen(
                         DonorContributionCard(
                             contribution = contrib,
                             isGu = isGu,
+                            canVerify = canVerify,
                             isAdmin = isAdmin,
                             isDark = isDark,
                             onOpenReceipt = { onOpenReceipt(contrib) },
@@ -1249,7 +1279,10 @@ internal fun FundraisingDetailScreen(
                 // Tab 1: Audit Summary + Add Expense (Admin) + Itemized Expenses
                 item {
                     AuditTotalsCard(
-                        totalCollected = audit.totalCollected,
+                        totalCollected = audit.verifiedTotal,
+                        verifiedCount = audit.verifiedCount,
+                        pendingTotal = audit.pendingTotal,
+                        pendingCount = audit.pendingCount,
                         totalSpent = audit.totalSpent,
                         remainingBalance = audit.remainingBalance,
                         isGu = isGu,
@@ -1269,7 +1302,7 @@ internal fun FundraisingDetailScreen(
                             Icon(Icons.Filled.Add, contentDescription = null, tint = FundGold)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isGu) "+ ખર્ચ ઉમેરો" else "+ Add Expense",
+                                text = if (isGu) "ખર્ચ ઉમેરો" else "Add Expense",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1308,6 +1341,7 @@ private fun AntiqueGoldSafe() = Color(0xFFC5A059)
 private fun DonorContributionCard(
     contribution: FundContribution,
     isGu: Boolean,
+    canVerify: Boolean,
     isAdmin: Boolean,
     isDark: Boolean,
     onOpenReceipt: () -> Unit,
@@ -1393,6 +1427,20 @@ private fun DonorContributionCard(
                     fontSize = 12.5.sp
                 )
             }
+            if (contribution.utrNumber.isNotBlank()) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = RoyalSageGreen)) {
+                            append(if (isGu) "UTR / ટ્રાન્ઝેક્શન ID: " else "UTR / Ref ID: ")
+                        }
+                        append(contribution.utrNumber.trim())
+                    },
+                    fontSize = 12.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("donor_utr_${contribution.id}")
+                )
+            }
             if (contribution.note.isNotBlank()) {
                 Text(
                     text = buildAnnotatedString {
@@ -1437,17 +1485,23 @@ private fun DonorContributionCard(
 
                 Spacer(Modifier.weight(1f))
 
-                if (isAdmin) {
+                if (canVerify) {
                     IconButton(
                         onClick = onToggleVerify,
                         modifier = Modifier.testTag("verify_contrib_btn_${contribution.id}")
                     ) {
                         Icon(
-                            Icons.Filled.Verified,
-                            contentDescription = if (isGu) "ચકાસણી બદલો" else "Toggle Verification",
-                            tint = if (isVerified) Color(0xFF137333) else FundGold
+                            imageVector = if (isVerified) Icons.Filled.Verified else Icons.Filled.CheckCircle,
+                            contentDescription = if (isVerified) {
+                                if (isGu) "ચકાસાયેલ બદલો" else "Mark Pending"
+                            } else {
+                                if (isGu) "✓ Verified કરો" else "Verify Payment"
+                            },
+                            tint = Color(0xFF15803D)
                         )
                     }
+                }
+                if (isAdmin) {
                     IconButton(
                         onClick = onDelete,
                         modifier = Modifier.testTag("delete_contrib_btn_${contribution.id}")
@@ -1467,6 +1521,9 @@ private fun DonorContributionCard(
 @Composable
 private fun AuditTotalsCard(
     totalCollected: Long,
+    verifiedCount: Int,
+    pendingTotal: Long,
+    pendingCount: Int,
     totalSpent: Long,
     remainingBalance: Long,
     isGu: Boolean,
@@ -1480,30 +1537,60 @@ private fun AuditTotalsCard(
             .fillMaxWidth()
             .testTag("audit_totals_card")
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AuditStatColumn(
-                label = if (isGu) "કુલ આવક" else "Total Collected",
-                value = FundraisingHelper.formatInrCurrency(totalCollected),
-                valueColor = RoyalSageGreen,
-                modifier = Modifier.weight(1f)
-            )
-            AuditStatColumn(
-                label = if (isGu) "કુલ ખર્ચ" else "Total Spent",
-                value = FundraisingHelper.formatInrCurrency(totalSpent),
-                valueColor = Color(0xFFB45309),
-                modifier = Modifier.weight(1f)
-            )
-            AuditStatColumn(
-                label = if (isGu) "બાકી સિલક" else "Balance",
-                value = FundraisingHelper.formatInrCurrency(remainingBalance),
-                valueColor = if (remainingBalance >= 0L) Color(0xFF15803D) else MaterialTheme.colorScheme.error,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AuditStatColumn(
+                    label = if (isGu) "ચકાસાયેલ ($verifiedCount)" else "Verified ($verifiedCount)",
+                    value = FundraisingHelper.formatInrCurrency(totalCollected),
+                    valueColor = RoyalSageGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                AuditStatColumn(
+                    label = if (isGu) "કુલ ખર્ચ" else "Total Spent",
+                    value = FundraisingHelper.formatInrCurrency(totalSpent),
+                    valueColor = Color(0xFFB45309),
+                    modifier = Modifier.weight(1f)
+                )
+                AuditStatColumn(
+                    label = if (isGu) "બાકી સિલક" else "Balance",
+                    value = FundraisingHelper.formatInrCurrency(remainingBalance),
+                    valueColor = if (remainingBalance >= 0L) Color(0xFF15803D) else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (pendingCount > 0) {
+                HorizontalDivider(color = FundGold.copy(alpha = 0.35f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audit_pending_row"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isGu) "⏳ ચકાસણી બાકી (Pending — કુલ રકમમાં ગણાય નથી):" else "⏳ Pending (excluded from confirmed total):",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${FundraisingHelper.formatInrCurrency(pendingTotal)} ($pendingCount)",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF92400E)
+                    )
+                }
+            }
         }
     }
 }

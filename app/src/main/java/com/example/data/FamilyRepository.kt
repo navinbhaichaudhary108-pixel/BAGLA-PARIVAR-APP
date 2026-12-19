@@ -428,6 +428,19 @@ class FamilyRepository(
                 }
             } catch (sdkErr: Exception) {
                 if (sdkErr is CancellationException) throw sdkErr
+                // If the combined batch (lineage updates + activity_logs) failed, retry writing the primary member doc directly
+                if (!isOfflineOrUnavailable(sdkErr)) {
+                    val singleDocSaved = runCatching {
+                        if (isEdit) {
+                            docRef.update(mutableFields).await()
+                        } else {
+                            docRef.set(createPayload).await()
+                        }
+                    }.isSuccess
+                    if (singleDocSaved) {
+                        return Result.success(docRef.id)
+                    }
+                }
                 val rest = restClient ?: throw sdkErr
                 if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
                 rest.patchDocument(

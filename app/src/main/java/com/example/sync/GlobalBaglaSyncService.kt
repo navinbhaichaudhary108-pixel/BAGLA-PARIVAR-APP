@@ -106,6 +106,18 @@ class GlobalBaglaSyncService(
     private val _locallyDeletedCommunityIds = MutableStateFlow(
         localEcosystemStore?.loadDeletedCommunityRecordIds().orEmpty()
     )
+    private val _localMemberOverrides = MutableStateFlow(
+        localFamilyStore?.loadMemberOverrides().orEmpty()
+    )
+    private val _locallyDeletedMemberIds = MutableStateFlow(
+        localFamilyStore?.loadDeletedMemberIds().orEmpty()
+    )
+    private val _localFamilyProfileOverrides = MutableStateFlow(
+        localFamilyStore?.loadFamilyProfileOverrides().orEmpty()
+    )
+    private val _locallyDeletedFamilyProfileIds = MutableStateFlow(
+        localFamilyStore?.loadDeletedFamilyProfileIds().orEmpty()
+    )
 
     @Volatile
     private var restPollingJob: Job? = null
@@ -142,6 +154,138 @@ class GlobalBaglaSyncService(
         if (cleaned.isEmpty()) return
         localEcosystemStore?.clearCommunityRecordDeleted(cleaned)
         _locallyDeletedCommunityIds.update { it - cleaned }
+    }
+
+    fun upsertLocalMemberOverride(member: FamilyMember) {
+        val cleanedId = member.id.trim()
+        if (cleanedId.isEmpty()) return
+        val normalized = member.copy(id = cleanedId)
+        _localMemberOverrides.update { current ->
+            val next = current + (cleanedId to normalized)
+            localFamilyStore?.saveMemberOverrides(next)
+            next
+        }
+        _locallyDeletedMemberIds.update { current ->
+            val next = current - cleanedId
+            localFamilyStore?.saveDeletedMemberIds(next)
+            next
+        }
+    }
+
+    fun clearLocalMemberOverride(memberId: String) {
+        val cleanedId = memberId.trim()
+        if (cleanedId.isEmpty()) return
+        _localMemberOverrides.update { current ->
+            if (cleanedId !in current) current else {
+                val next = current - cleanedId
+                localFamilyStore?.saveMemberOverrides(next)
+                next
+            }
+        }
+        _locallyDeletedMemberIds.update { current ->
+            if (cleanedId !in current) current else {
+                val next = current - cleanedId
+                localFamilyStore?.saveDeletedMemberIds(next)
+                next
+            }
+        }
+    }
+
+    fun markLocalMemberDeleted(memberId: String) {
+        val cleanedId = memberId.trim()
+        if (cleanedId.isEmpty()) return
+        _localMemberOverrides.update { current ->
+            val next = current - cleanedId
+            localFamilyStore?.saveMemberOverrides(next)
+            next
+        }
+        _locallyDeletedMemberIds.update { current ->
+            val next = current + cleanedId
+            localFamilyStore?.saveDeletedMemberIds(next)
+            next
+        }
+    }
+
+    fun upsertLocalFamilyProfileOverride(profile: FamilyProfile) {
+        val cleanedId = profile.id.trim()
+        if (cleanedId.isEmpty()) return
+        val normalized = profile.copy(id = cleanedId)
+        _localFamilyProfileOverrides.update { current ->
+            val next = current + (cleanedId to normalized)
+            localFamilyStore?.saveFamilyProfileOverrides(next)
+            next
+        }
+        _locallyDeletedFamilyProfileIds.update { current ->
+            val next = current - cleanedId
+            localFamilyStore?.saveDeletedFamilyProfileIds(next)
+            next
+        }
+    }
+
+    fun clearLocalFamilyProfileOverride(profileId: String) {
+        val cleanedId = profileId.trim()
+        if (cleanedId.isEmpty()) return
+        _localFamilyProfileOverrides.update { current ->
+            if (cleanedId !in current) current else {
+                val next = current - cleanedId
+                localFamilyStore?.saveFamilyProfileOverrides(next)
+                next
+            }
+        }
+        _locallyDeletedFamilyProfileIds.update { current ->
+            if (cleanedId !in current) current else {
+                val next = current - cleanedId
+                localFamilyStore?.saveDeletedFamilyProfileIds(next)
+                next
+            }
+        }
+    }
+
+    fun markLocalFamilyProfileDeleted(profileId: String) {
+        val cleanedId = profileId.trim()
+        if (cleanedId.isEmpty()) return
+        _localFamilyProfileOverrides.update { current ->
+            val next = current - cleanedId
+            localFamilyStore?.saveFamilyProfileOverrides(next)
+            next
+        }
+        _locallyDeletedFamilyProfileIds.update { current ->
+            val next = current + cleanedId
+            localFamilyStore?.saveDeletedFamilyProfileIds(next)
+            next
+        }
+    }
+
+    private fun applyMemberOverlays(
+        base: List<FamilyMember>,
+        overrides: Map<String, FamilyMember>,
+        deletedIds: Set<String>
+    ): List<FamilyMember> {
+        if (overrides.isEmpty() && deletedIds.isEmpty()) return base
+        val mergedById = LinkedHashMap<String, FamilyMember>()
+        base.forEach { m ->
+            if (m.id !in deletedIds) mergedById[m.id] = m
+        }
+        overrides.forEach { (id, m) ->
+            if (id !in deletedIds) mergedById[id] = m
+        }
+        return FamilyLineageEngine.recalculateAll(mergedById.values.toList())
+    }
+
+    private fun applyFamilyProfileOverlays(
+        base: List<FamilyProfile>,
+        overrides: Map<String, FamilyProfile>,
+        deletedIds: Set<String>
+    ): List<FamilyProfile> {
+        if (overrides.isEmpty() && deletedIds.isEmpty()) return base
+        val mergedById = LinkedHashMap<String, FamilyProfile>()
+        base.forEach { p ->
+            if (p.id !in deletedIds) mergedById[p.id] = p
+        }
+        overrides.forEach { (id, p) ->
+            if (id !in deletedIds) mergedById[id] = p
+        }
+        return mergedById.values.sortedBy { it.familyName.lowercase() }
     }
 
     fun applyRestMembersSnapshot(members: List<FamilyMember>) {
@@ -473,32 +617,52 @@ class GlobalBaglaSyncService(
     // Gated by `isCurrentUserApproved` so newly joined PENDING users never hit PERMISSION_DENIED
     // and automatically unlock live sync the instant an Admin approves them.
     val membersState: StateFlow<UiState<List<FamilyMember>>> =
-        isCurrentUserApproved.flatMapLatest { approved ->
-            if (!approved) {
-                flowOf(UiState.Success(emptyList()))
-            } else {
-                combine(
-                    familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-                        .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
-                        .wrapStreamUiState("members", "Failed to load family members"),
-                    _restMembers,
-                    _restFallbackActive
-                ) { sdkState, restData, restActive ->
-                    when {
-                        restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
-                        sdkState is UiState.Success -> sdkState
-                        restData != null -> UiState.Success(restData)
-                        else -> sdkState
+        combine(
+            isCurrentUserApproved.flatMapLatest { approved ->
+                if (!approved) {
+                    flowOf(UiState.Success(emptyList()))
+                } else {
+                    combine(
+                        familyRepository.observeFamilyMembers(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                            .map { raw -> FamilyLineageEngine.recalculateAll(raw) }
+                            .wrapStreamUiState("members", "Failed to load family members"),
+                        _restMembers,
+                        _restFallbackActive
+                    ) { sdkState, restData, restActive ->
+                        when {
+                            restData != null && (sdkState !is UiState.Success || restActive) -> UiState.Success(restData)
+                            sdkState is UiState.Success -> sdkState
+                            restData != null -> UiState.Success(restData)
+                            else -> sdkState
+                        }
                     }
                 }
+            },
+            _localMemberOverrides,
+            _locallyDeletedMemberIds
+        ) { state, overrides, deletedIds ->
+            when {
+                state is UiState.Success -> UiState.Success(applyMemberOverlays(state.data, overrides, deletedIds))
+                overrides.isNotEmpty() -> UiState.Success(applyMemberOverlays(emptyList(), overrides, deletedIds))
+                else -> state
             }
         }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val familyProfilesState: StateFlow<UiState<List<FamilyProfile>>> =
-        isCurrentUserApproved.flatMapLatest { approved ->
-            if (!approved) flowOf(UiState.Success(emptyList()))
-            else familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
-                .wrapStreamUiState("family_profiles", "Failed to load family profiles")
+        combine(
+            isCurrentUserApproved.flatMapLatest { approved ->
+                if (!approved) flowOf(UiState.Success(emptyList()))
+                else familyRepository.observeFamilyProfiles(GLOBAL_BAGLA_SCOPE, currentUserId, ::recordMeta)
+                    .wrapStreamUiState("family_profiles", "Failed to load family profiles")
+            },
+            _localFamilyProfileOverrides,
+            _locallyDeletedFamilyProfileIds
+        ) { state, overrides, deletedIds ->
+            when {
+                state is UiState.Success -> UiState.Success(applyFamilyProfileOverlays(state.data, overrides, deletedIds))
+                overrides.isNotEmpty() -> UiState.Success(applyFamilyProfileOverlays(emptyList(), overrides, deletedIds))
+                else -> state
+            }
         }.stateIn(serviceScope, SharingStarted.Eagerly, UiState.Loading)
 
     val activityLogsState: StateFlow<UiState<List<ActivityLog>>> =

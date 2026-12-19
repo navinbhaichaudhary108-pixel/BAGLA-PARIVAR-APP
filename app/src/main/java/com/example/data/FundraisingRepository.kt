@@ -345,11 +345,9 @@ class FundraisingRepository(
                 maxDimension = 640,
                 maxChars = CloudPhotoEncoder.MAX_SINGLE_PHOTO_CHARS
             )
-            val effectiveVerification = if (isAdmin) {
-                ContributionVerificationStatus.VERIFIED.name
-            } else {
-                ContributionVerificationStatus.PENDING.name
-            }
+            // Every new donation starts as PENDING until verified in bank/UPI account.
+            val effectiveVerification = ContributionVerificationStatus.PENDING.name
+            val safeUtr = contribution.utrNumber.trim().take(80)
             val safeReceiptNo = contribution.receiptNumber.ifBlank {
                 FundraisingHelper.buildReceiptNumber(campaignId, existingDonorCountHint + 1)
             }.take(60)
@@ -366,6 +364,7 @@ class FundraisingRepository(
                 "mobileNumber" to contribution.mobileNumber.trim().take(30),
                 "note" to contribution.note.trim().take(400),
                 "receiptImageUri" to encodedReceipt,
+                "utrNumber" to safeUtr,
                 "anonymous" to contribution.anonymous,
                 "verificationStatus" to effectiveVerification,
                 "receiptNumber" to safeReceiptNo,
@@ -392,6 +391,7 @@ class FundraisingRepository(
                     campaignTitle = campaignTitle,
                     donorName = safeDonor,
                     receiptImageUri = encodedReceipt,
+                    utrNumber = safeUtr,
                     verificationStatus = effectiveVerification,
                     receiptNumber = safeReceiptNo,
                     contributionDate = safeDate,
@@ -429,6 +429,7 @@ class FundraisingRepository(
                 if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
                 rest.patchDocument(docRef.path, fields, mergeFields = true)
             }
+            recalculateCampaignTotals(campaignId, includeExpenses = false)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -564,9 +565,12 @@ class FundraisingRepository(
                 if (!isOfflineOrUnavailable(sdkErr)) throw sdkErr
                 fetchContributionsRestFallback(campaignId)
             }
-            val collectedTotal = contributions.sumOf { it.amount.coerceAtLeast(0L) }
+            val verifiedContributions = contributions.filter {
+                it.verificationEnum() == ContributionVerificationStatus.VERIFIED
+            }
+            val collectedTotal = verifiedContributions.sumOf { it.amount.coerceAtLeast(0L) }
                 .coerceIn(0L, 1_000_000_000L)
-            val donorTotal = contributions.size.coerceIn(0, 100_000)
+            val donorTotal = verifiedContributions.size.coerceIn(0, 100_000)
 
             val currentStatus = runCatching {
                 campaignRef.get().await().getString("status")
@@ -635,6 +639,7 @@ class FundraisingRepository(
         mobileNumber = (m["mobileNumber"] as? String).orEmpty(),
         note = (m["note"] as? String).orEmpty(),
         receiptImageUri = (m["receiptImageUri"] as? String).orEmpty(),
+        utrNumber = (m["utrNumber"] as? String).orEmpty(),
         anonymous = (m["anonymous"] as? Boolean) ?: false,
         verificationStatus = ContributionVerificationStatus.fromRaw(m["verificationStatus"] as? String).name,
         receiptNumber = (m["receiptNumber"] as? String).orEmpty(),

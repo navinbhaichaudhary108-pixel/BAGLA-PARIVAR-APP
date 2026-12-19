@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,7 +77,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.AppLanguage
 import com.example.data.FamilyMember
@@ -355,18 +358,31 @@ fun MemberProfileScreen(
         // Quick Contact Strip
         if (member.phone.isNotBlank() || member.whatsappNumber.isNotBlank() || member.email.isNotBlank()) {
             item {
+                val actionPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (member.phone.isNotBlank()) {
                         Button(
                             onClick = { ContactAndExportHelpers.dialPhone(context, member.phone) },
-                            modifier = Modifier.weight(1f)
+                            contentPadding = actionPadding,
+                            modifier = Modifier
+                                .weight(0.86f)
+                                .heightIn(min = 48.dp)
+                                .testTag("member_profile_call_button")
                         ) {
-                            Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text(if (isGu) "કોલ" else "Call")
+                            Text(
+                                text = if (isGu) "કોલ" else "Call",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     val wa = member.whatsappNumber.ifBlank { member.phone }
@@ -380,11 +396,22 @@ fun MemberProfileScreen(
                                 )
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B8A4B), contentColor = Color.White),
-                            modifier = Modifier.weight(1f)
+                            contentPadding = actionPadding,
+                            modifier = Modifier
+                                .weight(1.28f)
+                                .heightIn(min = 48.dp)
+                                .testTag("member_profile_whatsapp_button")
                         ) {
-                            Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("WhatsApp")
+                            Text(
+                                text = "WhatsApp",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                     if (member.email.isNotBlank()) {
@@ -394,11 +421,22 @@ fun MemberProfileScreen(
                                     context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${member.email}")))
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            contentPadding = actionPadding,
+                            modifier = Modifier
+                                .weight(0.94f)
+                                .heightIn(min = 48.dp)
+                                .testTag("member_profile_email_button")
                         ) {
-                            Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Email, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Email")
+                            Text(
+                                text = "Email",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

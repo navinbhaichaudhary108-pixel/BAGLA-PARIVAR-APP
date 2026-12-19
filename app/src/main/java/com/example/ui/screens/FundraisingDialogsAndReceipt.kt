@@ -64,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -363,13 +364,18 @@ internal fun ContributionModalBottomSheet(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetScrollState = rememberScrollState()
 
     var step by remember { mutableIntStateOf(1) }
+    LaunchedEffect(step) {
+        sheetScrollState.scrollTo(0)
+    }
     var selectedQuickAmount by remember { mutableStateOf<Long?>(501L) }
     var customAmountText by remember { mutableStateOf("501") }
     var donorName by remember { mutableStateOf(defaultDonorName) }
     var villageOrCity by remember { mutableStateOf(defaultVillage) }
     var mobileNumber by remember { mutableStateOf("") }
+    var utrNumber by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var receiptImageUri by remember { mutableStateOf("") }
     var isAnonymous by remember { mutableStateOf(false) }
@@ -420,7 +426,7 @@ internal fun ContributionModalBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(sheetScrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -471,13 +477,34 @@ internal fun ContributionModalBottomSheet(
             HorizontalDivider(color = AntiqueGold.copy(alpha = 0.35f))
 
             if (step == 1) {
-                // STEP 1: PAYMENT (QR, Copy UPI ID, Quick-Pay Amount Chips, UPI App)
+                // STEP 1: PAYMENT FIRST (QR, Copy UPI ID, Quick-Pay Amount Chips, UPI App)
                 Text(
-                    text = if (isGu) "૧. રકમ પસંદ કરો અને UPI દ્વારા ચુકવણી કરો" else "1. Choose Amount & Pay via UPI",
+                    text = if (isGu) "પગલું ૧: પહેલા ચુકવણી કરો (QR / UPI)" else "Step 1: Pay First (QR / UPI)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = RoyalSageGreen
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFEF3C7),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contrib_step1_payment_notice")
+                ) {
+                    Text(
+                        text = if (isGu) {
+                            "મહત્વનું: પહેલા QR કોડ અથવા UPI એપથી પેમેન્ટ પૂર્ણ કરો, ત્યારબાદ અહીં એન્ટ્રી નોંધો."
+                        } else {
+                            "Important: Complete your payment via QR code or UPI app first, then record your entry here."
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -580,12 +607,39 @@ internal fun ContributionModalBottomSheet(
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            OutlinedButton(
+                                onClick = { onZoomQr(campaign.qrCodeUri) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("scan_qr_pay_btn"),
+                                border = BorderStroke(1.dp, RoyalSageGreen)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCode2,
+                                    contentDescription = null,
+                                    tint = RoyalSageGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isGu) "QR સ્કેન કરીને પેમેન્ટ કરો" else "Pay by Scanning QR Code",
+                                    color = RoyalSageGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         } else {
                             Icon(
                                 imageVector = Icons.Filled.QrCode2,
                                 contentDescription = null,
                                 tint = RoyalSageGreen,
                                 modifier = Modifier.size(44.dp)
+                            )
+                            Text(
+                                text = if (isGu) "QR કોડ અપલોડ કરેલ નથી — નીચે UPI ID વાપરો." else "No QR uploaded — use UPI ID below.",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
 
@@ -635,13 +689,13 @@ internal fun ContributionModalBottomSheet(
                                 }
                             }
 
-                            OutlinedButton(
+                            Button(
                                 onClick = {
                                     val uriStr = FundraisingHelper.buildUpiPaymentUri(
                                         upiId = campaign.upiId,
-                                        payeeName = "Bagla Parivar",
+                                        payeeName = campaign.title,
                                         amount = parsedAmount,
-                                        note = campaign.title
+                                        note = ""
                                     )
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)))
@@ -654,17 +708,20 @@ internal fun ContributionModalBottomSheet(
                                         ).show()
                                     }
                                 },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFFAF3E3),
+                                    contentColor = RoyalSageGreen
+                                ),
+                                border = BorderStroke(1.2.dp, AntiqueGold),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .testTag("launch_upi_app_btn"),
-                                border = BorderStroke(1.dp, AntiqueGold)
+                                    .testTag("launch_upi_app_btn")
                             ) {
                                 Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = RoyalSageGreen, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (isGu) "UPI એપથી ચૂકવો (${FundraisingHelper.formatInrCurrency(parsedAmount)})"
-                                    else "Pay via UPI App (${FundraisingHelper.formatInrCurrency(parsedAmount)})",
+                                    text = if (isGu) "UPI એપથી પેમેન્ટ કરો" else "Pay via UPI App",
                                     color = RoyalSageGreen,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -710,12 +767,33 @@ internal fun ContributionModalBottomSheet(
                         Text(if (isGu) "પાછા" else "Back", color = RoyalSageGreen, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = if (isGu) "૨. દાનની વિગત નોંધાવો" else "2. Record Contribution",
+                        text = if (isGu) "પગલું ૨: એન્ટ્રી નોંધો" else "Step 2: Record Entry",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp,
                         color = RoyalSageGreen,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFEF3C7),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contrib_step2_payment_notice")
+                ) {
+                    Text(
+                        text = if (isGu) {
+                            "મહત્વનું: પહેલા QR કોડ અથવા UPI એપથી પેમેન્ટ પૂર્ણ કરો, ત્યારબાદ અહીં એન્ટ્રી નોંધો."
+                        } else {
+                            "Important: Complete your payment via QR code or UPI app first, then record your entry here."
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                     )
                 }
 
@@ -763,6 +841,27 @@ internal fun ContributionModalBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("contrib_mobile_input")
+                )
+
+                OutlinedTextField(
+                    value = utrNumber,
+                    onValueChange = { utrNumber = it.take(80) },
+                    label = {
+                        Text(
+                            if (isGu) "UTR / ટ્રાન્ઝેક્શન ID (Reference No.)"
+                            else "UTR / Transaction ID (Reference No.)"
+                        )
+                    },
+                    supportingText = {
+                        Text(
+                            if (isGu) "UPI પેમેન્ટ કર્યા પછી મળેલો 12-અંકનો UTR નંબર (ચકાસણી માટે મદદરૂપ)"
+                            else "12-digit UTR from your UPI receipt (helps Admin verify quickly)"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("contrib_utr_input")
                 )
 
                 OutlinedTextField(
@@ -887,6 +986,17 @@ internal fun ContributionModalBottomSheet(
                     }
                 }
 
+                Text(
+                    text = if (isGu) {
+                        "નોંધ: આ એન્ટ્રી '⏳ ચકાસણી બાકી (Pending)' તરીકે સેવ થશે. Admin બેંક ખાતામાં ચકાસીને ✓ Verified કરશે."
+                    } else {
+                        "Note: Saved as '⏳ Pending' until the Admin verifies payment in the bank/UPI account."
+                    },
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+
                 Button(
                     onClick = {
                         onSubmit(
@@ -899,6 +1009,7 @@ internal fun ContributionModalBottomSheet(
                                 mobileNumber = mobileNumber.trim(),
                                 note = note.trim(),
                                 receiptImageUri = receiptImageUri,
+                                utrNumber = utrNumber.trim(),
                                 anonymous = isAnonymous,
                                 verificationStatus = ContributionVerificationStatus.PENDING.name,
                                 contributionDate = ContactAndExportHelpers.todayIsoDate()
@@ -915,7 +1026,7 @@ internal fun ContributionModalBottomSheet(
                     Icon(Icons.Filled.CheckCircle, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isGu) "દાન સબમિટ કરો & રસીદ મેળવો" else "Submit & Get Digital Receipt",
+                        text = if (isGu) "દાન નોંધો (ચકાસણી બાકી) & રસીદ મેળવો" else "Record Entry (Pending) & Get Receipt",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1233,16 +1344,22 @@ internal fun DigitalDonationReceiptDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = RoyalSageGreen
                             )
-                            Text(
-                                text = if (contribution.verificationEnum() == ContributionVerificationStatus.VERIFIED) {
-                                    contribution.verificationEnum().guLabel
-                                } else {
-                                    contribution.verificationEnum().guLabel
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = RoyalSageGreen
-                            )
+                            val isVerified = contribution.verificationEnum() == ContributionVerificationStatus.VERIFIED
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isVerified) Color(0xFFE6F4EA) else Color(0xFFFEF3C7),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (isGu) contribution.verificationEnum().guLabel else contribution.verificationEnum().enLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isVerified) Color(0xFF137333) else Color(0xFF92400E),
+                                    modifier = Modifier
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .testTag("receipt_status_badge")
+                                )
+                            }
                         }
                     }
 
@@ -1268,6 +1385,12 @@ internal fun DigitalDonationReceiptDialog(
                         label = if (isGu) "રસીદ નં.:" else "Receipt No.:",
                         value = receiptNo
                     )
+                    if (contribution.utrNumber.isNotBlank()) {
+                        ReceiptDetailRow(
+                            label = if (isGu) "UTR / ટ્રાન્ઝેક્શન નંબર:" else "UTR / Ref No.:",
+                            value = contribution.utrNumber.trim()
+                        )
+                    }
                     if (contribution.note.isNotBlank()) {
                         ReceiptDetailRow(
                             label = if (isGu) "નોંધ:" else "Note:",

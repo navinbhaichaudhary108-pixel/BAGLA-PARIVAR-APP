@@ -83,145 +83,226 @@ class LocalFamilyStore(context: Context) {
         return arr
     }
 
+    private fun jsonToMember(obj: JSONObject): FamilyMember = FamilyMember(
+        id = obj.optString("id"),
+        fullName = obj.optString("fullName"),
+        gujaratiName = obj.optString("gujaratiName"),
+        nickname = obj.optString("nickname"),
+        fatherName = obj.optString("fatherName"),
+        motherName = obj.optString("motherName"),
+        branchName = obj.optString("branchName", "મુખ્ય શાખા"),
+        generation = obj.optLong("generation", 1L),
+        gender = obj.optString("gender", "MALE"),
+        fatherId = obj.optString("fatherId"),
+        motherId = obj.optString("motherId"),
+        spouseId = obj.optString("spouseId"),
+        siblings = jsonArrayToSiblings(obj.optJSONArray("siblings")),
+        birthDate = obj.optString("birthDate"),
+        deathDate = obj.optString("deathDate"),
+        maritalStatus = obj.optString("maritalStatus", "SINGLE"),
+        anniversaryDate = obj.optString("anniversaryDate"),
+        bloodGroup = obj.optString("bloodGroup", "UNKNOWN"),
+        phone = obj.optString("phone"),
+        secondaryPhone = obj.optString("secondaryPhone"),
+        whatsappNumber = obj.optString("whatsappNumber"),
+        email = obj.optString("email"),
+        village = obj.optString("village"),
+        city = obj.optString("city"),
+        taluka = obj.optString("taluka"),
+        district = obj.optString("district"),
+        state = obj.optString("state", "Gujarat"),
+        country = obj.optString("country", "India"),
+        pinCode = obj.optString("pinCode"),
+        currentLocation = obj.optString("currentLocation"),
+        address = obj.optString("address"),
+        permanentAddress = obj.optString("permanentAddress"),
+        currentAddress = obj.optString("currentAddress"),
+        education = obj.optString("education"),
+        profession = obj.optString("profession"),
+        designation = obj.optString("designation"),
+        businessName = obj.optString("businessName"),
+        emergencyContact = obj.optString("emergencyContact"),
+        lastDonatedDate = obj.optString("lastDonatedDate"),
+        donorAvailable = obj.optBoolean("donorAvailable", true),
+        instagramId = obj.optString("instagramId"),
+        facebookUrl = obj.optString("facebookUrl"),
+        youtubeUrl = obj.optString("youtubeUrl"),
+        linkedinUrl = obj.optString("linkedinUrl"),
+        twitterUrl = obj.optString("twitterUrl"),
+        telegramUsername = obj.optString("telegramUsername"),
+        otherSocialLinks = obj.optString("otherSocialLinks"),
+        profilePhotoUri = obj.optString("profilePhotoUri"),
+        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
+        contributions = obj.optString("contributions"),
+        healthNotes = obj.optString("healthNotes"),
+        memberRole = obj.optString("memberRole", "FAMILY_MEMBER"),
+        hideSensitiveDates = obj.optBoolean("hideSensitiveDates", false),
+        approvalStatus = obj.optString("approvalStatus", "APPROVED"),
+        memberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(
+            obj.optString("memberCode").ifBlank {
+                com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
+            }
+        ),
+        familyCode = obj.optString("familyCode")
+    )
+
+    private fun memberToJson(m: FamilyMember): JSONObject = JSONObject().apply {
+        put("id", m.id)
+        put("fullName", m.fullName)
+        put("gujaratiName", m.gujaratiName)
+        put("nickname", m.nickname)
+        put("fatherName", m.fatherName)
+        put("motherName", m.motherName)
+        put("branchName", m.branchName)
+        put("generation", m.generation)
+        put("gender", m.gender)
+        put("fatherId", m.fatherId)
+        put("motherId", m.motherId)
+        put("spouseId", m.spouseId)
+        put("siblings", siblingsToJsonArray(m.siblings))
+        put("birthDate", m.birthDate)
+        put("deathDate", m.deathDate)
+        put("maritalStatus", m.maritalStatus)
+        put("anniversaryDate", m.anniversaryDate)
+        put("bloodGroup", m.bloodGroup)
+        put("phone", m.phone)
+        put("secondaryPhone", m.secondaryPhone)
+        put("whatsappNumber", m.whatsappNumber)
+        put("email", m.email)
+        put("village", m.village)
+        put("city", m.city)
+        put("taluka", m.taluka)
+        put("district", m.district)
+        put("state", m.state)
+        put("country", m.country)
+        put("pinCode", m.pinCode)
+        put("currentLocation", m.currentLocation)
+        put("address", m.address)
+        put("permanentAddress", m.permanentAddress)
+        put("currentAddress", m.currentAddress)
+        put("education", m.education)
+        put("profession", m.profession)
+        put("designation", m.designation)
+        put("businessName", m.businessName)
+        put("emergencyContact", m.emergencyContact)
+        put("lastDonatedDate", m.lastDonatedDate)
+        put("donorAvailable", m.donorAvailable)
+        put("instagramId", m.instagramId)
+        put("facebookUrl", m.facebookUrl)
+        put("youtubeUrl", m.youtubeUrl)
+        put("linkedinUrl", m.linkedinUrl)
+        put("twitterUrl", m.twitterUrl)
+        put("telegramUsername", m.telegramUsername)
+        put("otherSocialLinks", m.otherSocialLinks)
+        put("profilePhotoUri", m.profilePhotoUri)
+        put("galleryUris", stringListToJsonArray(m.galleryUris))
+        put("contributions", m.contributions)
+        put("healthNotes", m.healthNotes)
+        put("memberRole", m.memberRole)
+        put("hideSensitiveDates", m.hideSensitiveDates)
+        put("approvalStatus", m.approvalStatus)
+        put("memberCode", m.memberCode)
+        put("familyCode", m.familyCode)
+    }
+
     fun loadMembers(): List<FamilyMember> = runCatching {
         val raw = prefs.getString(KEY_MEMBERS, null) ?: return emptyList()
         val arr = JSONArray(raw)
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                add(
-                    FamilyMember(
-                        id = obj.optString("id"),
-                        fullName = obj.optString("fullName"),
-                        gujaratiName = obj.optString("gujaratiName"),
-                        nickname = obj.optString("nickname"),
-                        fatherName = obj.optString("fatherName"),
-                        motherName = obj.optString("motherName"),
-                        branchName = obj.optString("branchName", "મુખ્ય શાખા"),
-                        generation = obj.optLong("generation", 1L),
-                        gender = obj.optString("gender", "MALE"),
-                        fatherId = obj.optString("fatherId"),
-                        motherId = obj.optString("motherId"),
-                        spouseId = obj.optString("spouseId"),
-                        siblings = jsonArrayToSiblings(obj.optJSONArray("siblings")),
-                        birthDate = obj.optString("birthDate"),
-                        deathDate = obj.optString("deathDate"),
-                        maritalStatus = obj.optString("maritalStatus", "SINGLE"),
-                        anniversaryDate = obj.optString("anniversaryDate"),
-                        bloodGroup = obj.optString("bloodGroup", "UNKNOWN"),
-                        phone = obj.optString("phone"),
-                        secondaryPhone = obj.optString("secondaryPhone"),
-                        whatsappNumber = obj.optString("whatsappNumber"),
-                        email = obj.optString("email"),
-                        village = obj.optString("village"),
-                        city = obj.optString("city"),
-                        taluka = obj.optString("taluka"),
-                        district = obj.optString("district"),
-                        state = obj.optString("state", "Gujarat"),
-                        country = obj.optString("country", "India"),
-                        pinCode = obj.optString("pinCode"),
-                        currentLocation = obj.optString("currentLocation"),
-                        address = obj.optString("address"),
-                        permanentAddress = obj.optString("permanentAddress"),
-                        currentAddress = obj.optString("currentAddress"),
-                        education = obj.optString("education"),
-                        profession = obj.optString("profession"),
-                        designation = obj.optString("designation"),
-                        businessName = obj.optString("businessName"),
-                        emergencyContact = obj.optString("emergencyContact"),
-                        lastDonatedDate = obj.optString("lastDonatedDate"),
-                        donorAvailable = obj.optBoolean("donorAvailable", true),
-                        instagramId = obj.optString("instagramId"),
-                        facebookUrl = obj.optString("facebookUrl"),
-                        youtubeUrl = obj.optString("youtubeUrl"),
-                        linkedinUrl = obj.optString("linkedinUrl"),
-                        twitterUrl = obj.optString("twitterUrl"),
-                        telegramUsername = obj.optString("telegramUsername"),
-                        otherSocialLinks = obj.optString("otherSocialLinks"),
-                        profilePhotoUri = obj.optString("profilePhotoUri"),
-                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
-                        contributions = obj.optString("contributions"),
-                        healthNotes = obj.optString("healthNotes"),
-                        memberRole = obj.optString("memberRole", "FAMILY_MEMBER"),
-                        hideSensitiveDates = obj.optBoolean("hideSensitiveDates", false),
-                        approvalStatus = obj.optString("approvalStatus", "APPROVED"),
-                        memberCode = com.example.domain.BaglaIdSystem.normalizeMemberId(
-                            obj.optString("memberCode").ifBlank {
-                                com.example.domain.MemberRelationshipNotes.extractMemberCode(obj.optString("contributions"))
-                            }
-                        ),
-                        familyCode = obj.optString("familyCode")
-                    )
-                )
+                add(jsonToMember(arr.getJSONObject(i)))
             }
         }
     }.getOrDefault(emptyList())
 
     fun saveMembers(members: List<FamilyMember>) {
         val arr = JSONArray()
-        members.forEach { m ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", m.id)
-                    put("fullName", m.fullName)
-                    put("gujaratiName", m.gujaratiName)
-                    put("nickname", m.nickname)
-                    put("fatherName", m.fatherName)
-                    put("motherName", m.motherName)
-                    put("branchName", m.branchName)
-                    put("generation", m.generation)
-                    put("gender", m.gender)
-                    put("fatherId", m.fatherId)
-                    put("motherId", m.motherId)
-                    put("spouseId", m.spouseId)
-                    put("siblings", siblingsToJsonArray(m.siblings))
-                    put("birthDate", m.birthDate)
-                    put("deathDate", m.deathDate)
-                    put("maritalStatus", m.maritalStatus)
-                    put("anniversaryDate", m.anniversaryDate)
-                    put("bloodGroup", m.bloodGroup)
-                    put("phone", m.phone)
-                    put("secondaryPhone", m.secondaryPhone)
-                    put("whatsappNumber", m.whatsappNumber)
-                    put("email", m.email)
-                    put("village", m.village)
-                    put("city", m.city)
-                    put("taluka", m.taluka)
-                    put("district", m.district)
-                    put("state", m.state)
-                    put("country", m.country)
-                    put("pinCode", m.pinCode)
-                    put("currentLocation", m.currentLocation)
-                    put("address", m.address)
-                    put("permanentAddress", m.permanentAddress)
-                    put("currentAddress", m.currentAddress)
-                    put("education", m.education)
-                    put("profession", m.profession)
-                    put("designation", m.designation)
-                    put("businessName", m.businessName)
-                    put("emergencyContact", m.emergencyContact)
-                    put("lastDonatedDate", m.lastDonatedDate)
-                    put("donorAvailable", m.donorAvailable)
-                    put("instagramId", m.instagramId)
-                    put("facebookUrl", m.facebookUrl)
-                    put("youtubeUrl", m.youtubeUrl)
-                    put("linkedinUrl", m.linkedinUrl)
-                    put("twitterUrl", m.twitterUrl)
-                    put("telegramUsername", m.telegramUsername)
-                    put("otherSocialLinks", m.otherSocialLinks)
-                    put("profilePhotoUri", m.profilePhotoUri)
-                    put("galleryUris", stringListToJsonArray(m.galleryUris))
-                    put("contributions", m.contributions)
-                    put("healthNotes", m.healthNotes)
-                    put("memberRole", m.memberRole)
-                    put("hideSensitiveDates", m.hideSensitiveDates)
-                    put("approvalStatus", m.approvalStatus)
-                    put("memberCode", m.memberCode)
-                    put("familyCode", m.familyCode)
-                }
-            )
-        }
+        members.forEach { arr.put(memberToJson(it)) }
         prefs.edit().putString(KEY_MEMBERS, arr.toString()).apply()
+    }
+
+    fun loadMemberOverrides(): Map<String, FamilyMember> = runCatching {
+        val raw = prefs.getString(KEY_MEMBER_OVERRIDES, null) ?: return emptyMap()
+        val arr = JSONArray(raw)
+        buildMap {
+            for (i in 0 until arr.length()) {
+                val m = jsonToMember(arr.getJSONObject(i))
+                if (m.id.isNotBlank()) put(m.id, m)
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun saveMemberOverrides(overrides: Map<String, FamilyMember>) {
+        val arr = JSONArray()
+        overrides.values.forEach { m ->
+            if (m.id.isNotBlank()) arr.put(memberToJson(m))
+        }
+        prefs.edit().putString(KEY_MEMBER_OVERRIDES, arr.toString()).apply()
+    }
+
+    fun loadDeletedMemberIds(): Set<String> =
+        prefs.getStringSet(KEY_DELETED_MEMBER_IDS, emptySet())
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
+
+    fun saveDeletedMemberIds(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_DELETED_MEMBER_IDS, ids.filter { it.isNotBlank() }.toSet()).apply()
+    }
+
+    private fun jsonToFamilyProfile(obj: JSONObject): FamilyProfile = FamilyProfile(
+        id = obj.optString("id"),
+        familyName = obj.optString("familyName"),
+        gujaratiFamilyName = obj.optString("gujaratiFamilyName"),
+        logoUri = obj.optString("logoUri"),
+        coverPhotoUri = obj.optString("coverPhotoUri"),
+        introduction = obj.optString("introduction"),
+        mainVillage = obj.optString("mainVillage"),
+        currentLocation = obj.optString("currentLocation"),
+        history = obj.optString("history"),
+        achievements = obj.optString("achievements"),
+        contactInfo = obj.optString("contactInfo"),
+        branchDetails = obj.optString("branchDetails"),
+        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
+        familyCode = obj.optString("familyCode"),
+        profileLevel = obj.optString("profileLevel", FamilyProfile.PROFILE_LEVEL_SUB_FAMILY),
+        mainBranchName = obj.optString("mainBranchName"),
+        parentProfileId = obj.optString("parentProfileId"),
+        subFamilyCode = obj.optString("subFamilyCode"),
+        linkStatus = obj.optString("linkStatus", FamilyProfile.LINK_STATUS_LINKED),
+        parentAncestorMemberId = obj.optString("parentAncestorMemberId"),
+        parentAncestorName = obj.optString("parentAncestorName"),
+        headMemberId = obj.optString("headMemberId"),
+        headMemberName = obj.optString("headMemberName"),
+        ancestorClues = obj.optString("ancestorClues")
+    )
+
+    private fun familyProfileToJson(p: FamilyProfile): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("familyName", p.familyName)
+        put("gujaratiFamilyName", p.gujaratiFamilyName)
+        put("logoUri", p.logoUri)
+        put("coverPhotoUri", p.coverPhotoUri)
+        put("introduction", p.introduction)
+        put("mainVillage", p.mainVillage)
+        put("currentLocation", p.currentLocation)
+        put("history", p.history)
+        put("achievements", p.achievements)
+        put("contactInfo", p.contactInfo)
+        put("branchDetails", p.branchDetails)
+        put("galleryUris", stringListToJsonArray(p.galleryUris))
+        put("familyCode", p.familyCode)
+        put("profileLevel", p.profileLevel)
+        put("mainBranchName", p.mainBranchName)
+        put("parentProfileId", p.parentProfileId)
+        put("subFamilyCode", p.subFamilyCode)
+        put("linkStatus", p.linkStatus)
+        put("parentAncestorMemberId", p.parentAncestorMemberId)
+        put("parentAncestorName", p.parentAncestorName)
+        put("headMemberId", p.headMemberId)
+        put("headMemberName", p.headMemberName)
+        put("ancestorClues", p.ancestorClues)
     }
 
     fun loadFamilyProfiles(): List<FamilyProfile> = runCatching {
@@ -229,72 +310,45 @@ class LocalFamilyStore(context: Context) {
         val arr = JSONArray(raw)
         buildList(arr.length()) {
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                add(
-                    FamilyProfile(
-                        id = obj.optString("id"),
-                        familyName = obj.optString("familyName"),
-                        gujaratiFamilyName = obj.optString("gujaratiFamilyName"),
-                        logoUri = obj.optString("logoUri"),
-                        coverPhotoUri = obj.optString("coverPhotoUri"),
-                        introduction = obj.optString("introduction"),
-                        mainVillage = obj.optString("mainVillage"),
-                        currentLocation = obj.optString("currentLocation"),
-                        history = obj.optString("history"),
-                        achievements = obj.optString("achievements"),
-                        contactInfo = obj.optString("contactInfo"),
-                        branchDetails = obj.optString("branchDetails"),
-                        galleryUris = jsonArrayToStringList(obj.optJSONArray("galleryUris")),
-                        familyCode = obj.optString("familyCode"),
-                        profileLevel = obj.optString("profileLevel", FamilyProfile.PROFILE_LEVEL_SUB_FAMILY),
-                        mainBranchName = obj.optString("mainBranchName"),
-                        parentProfileId = obj.optString("parentProfileId"),
-                        subFamilyCode = obj.optString("subFamilyCode"),
-                        linkStatus = obj.optString("linkStatus", FamilyProfile.LINK_STATUS_LINKED),
-                        parentAncestorMemberId = obj.optString("parentAncestorMemberId"),
-                        parentAncestorName = obj.optString("parentAncestorName"),
-                        headMemberId = obj.optString("headMemberId"),
-                        headMemberName = obj.optString("headMemberName"),
-                        ancestorClues = obj.optString("ancestorClues")
-                    )
-                )
+                add(jsonToFamilyProfile(arr.getJSONObject(i)))
             }
         }
     }.getOrDefault(emptyList())
 
     fun saveFamilyProfiles(profiles: List<FamilyProfile>) {
         val arr = JSONArray()
-        profiles.forEach { p ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", p.id)
-                    put("familyName", p.familyName)
-                    put("gujaratiFamilyName", p.gujaratiFamilyName)
-                    put("logoUri", p.logoUri)
-                    put("coverPhotoUri", p.coverPhotoUri)
-                    put("introduction", p.introduction)
-                    put("mainVillage", p.mainVillage)
-                    put("currentLocation", p.currentLocation)
-                    put("history", p.history)
-                    put("achievements", p.achievements)
-                    put("contactInfo", p.contactInfo)
-                    put("branchDetails", p.branchDetails)
-                    put("galleryUris", stringListToJsonArray(p.galleryUris))
-                    put("familyCode", p.familyCode)
-                    put("profileLevel", p.profileLevel)
-                    put("mainBranchName", p.mainBranchName)
-                    put("parentProfileId", p.parentProfileId)
-                    put("subFamilyCode", p.subFamilyCode)
-                    put("linkStatus", p.linkStatus)
-                    put("parentAncestorMemberId", p.parentAncestorMemberId)
-                    put("parentAncestorName", p.parentAncestorName)
-                    put("headMemberId", p.headMemberId)
-                    put("headMemberName", p.headMemberName)
-                    put("ancestorClues", p.ancestorClues)
-                }
-            )
-        }
+        profiles.forEach { arr.put(familyProfileToJson(it)) }
         prefs.edit().putString(KEY_FAMILY_PROFILES, arr.toString()).apply()
+    }
+
+    fun loadFamilyProfileOverrides(): Map<String, FamilyProfile> = runCatching {
+        val raw = prefs.getString(KEY_FAMILY_PROFILE_OVERRIDES, null) ?: return emptyMap()
+        val arr = JSONArray(raw)
+        buildMap {
+            for (i in 0 until arr.length()) {
+                val p = jsonToFamilyProfile(arr.getJSONObject(i))
+                if (p.id.isNotBlank()) put(p.id, p)
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun saveFamilyProfileOverrides(overrides: Map<String, FamilyProfile>) {
+        val arr = JSONArray()
+        overrides.values.forEach { p ->
+            if (p.id.isNotBlank()) arr.put(familyProfileToJson(p))
+        }
+        prefs.edit().putString(KEY_FAMILY_PROFILE_OVERRIDES, arr.toString()).apply()
+    }
+
+    fun loadDeletedFamilyProfileIds(): Set<String> =
+        prefs.getStringSet(KEY_DELETED_FAMILY_PROFILE_IDS, emptySet())
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
+
+    fun saveDeletedFamilyProfileIds(ids: Set<String>) {
+        prefs.edit().putStringSet(KEY_DELETED_FAMILY_PROFILE_IDS, ids.filter { it.isNotBlank() }.toSet()).apply()
     }
 
     fun loadActivityLogs(): List<ActivityLog> = runCatching {
@@ -498,7 +552,11 @@ class LocalFamilyStore(context: Context) {
         private const val KEY_LANGUAGE = "bagla_app_lang"
         private const val KEY_LEGACY_LANGUAGE = "preferred_language"
         private const val KEY_MEMBERS = "local_members_json"
+        private const val KEY_MEMBER_OVERRIDES = "local_member_overrides_json"
+        private const val KEY_DELETED_MEMBER_IDS = "local_deleted_member_ids"
         private const val KEY_FAMILY_PROFILES = "local_family_profiles_json"
+        private const val KEY_FAMILY_PROFILE_OVERRIDES = "local_family_profile_overrides_json"
+        private const val KEY_DELETED_FAMILY_PROFILE_IDS = "local_deleted_family_profile_ids"
         private const val KEY_ACTIVITY_LOGS = "local_activity_logs_json"
         private const val KEY_EVENTS = "local_events_json"
         private const val KEY_GALLERY = "local_gallery_json"

@@ -34,7 +34,7 @@ object FundDonationReceiptExporter {
         isGu: Boolean
     ): Bitmap {
         val width = 1080
-        val height = 1360
+        val height = 1440
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
@@ -138,7 +138,7 @@ object FundDonationReceiptExporter {
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
-            if (isVerified) "✔ Verified Receipt" else "⏳ Pending Verification",
+            if (isVerified) "✓ Verified Receipt" else if (isGu) "⏳ ચકાસણી બાકી" else "⏳ Pending Verification",
             cx,
             380f,
             badgeTextPaint
@@ -205,6 +205,9 @@ object FundDonationReceiptExporter {
             }
             add((if (isGu) "તારીખ" else "Date") to contribution.contributionDate)
             add((if (isGu) "રસીદ નંબર" else "Receipt No.") to receiptNo)
+            if (contribution.utrNumber.isNotBlank()) {
+                add((if (isGu) "UTR / ટ્રાન્ઝેક્શન નં." else "UTR / Ref No.") to contribution.utrNumber.trim())
+            }
             if (contribution.note.isNotBlank()) {
                 add((if (isGu) "નોંધ / સંદેશ" else "Note") to contribution.note)
             }

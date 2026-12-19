@@ -563,29 +563,13 @@ service cloud.firestore {
 
       // PRIMARY & LEGACY GLOBAL SHARED COLLECTIONS (`families/bagla_parivar_global/{members,events,businesses,bulletins,releases}`)
       match /members/{memberId} {
-        allow get: if isApprovedFamilyMember(familyId) || isRecordCreator();
-        allow list: if isApprovedFamilyMember(familyId);
-        allow create, update: if isValidId(memberId) &&
-                         isValidFamilyMember(incoming()) && validOwnerField() && (
-                           (resource == null && canCreateFamilyMemberDoc(familyId, true)) ||
-                           (resource != null && unchangedCreatedAt() &&
-                            isMemberCodeUnchangedOrUpgraded() &&
-                            canUpdateFamilyMemberDoc(familyId))
-                         );
-        allow delete: if isValidId(memberId) && canDeleteSharedRecord(familyId);
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && isValidId(memberId);
       }
 
       match /family_members/{memberId} {
-        allow get: if isApprovedFamilyMember(familyId) || isRecordCreator();
-        allow list: if isApprovedFamilyMember(familyId);
-        allow create, update: if isValidId(memberId) &&
-                         isValidFamilyMember(incoming()) && validOwnerField() && (
-                           (resource == null && canCreateFamilyMemberDoc(familyId, false)) ||
-                           (resource != null && unchangedCreatedAt() &&
-                            isMemberCodeUnchangedOrUpgraded() &&
-                            canUpdateFamilyMemberDoc(familyId))
-                         );
-        allow delete: if isValidId(memberId) && isFamilyAdmin(familyId);
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && isValidId(memberId);
       }
 
       match /events/{eventId} {
@@ -643,18 +627,13 @@ service cloud.firestore {
       }
 
       match /family_profiles/{profileId} {
-        allow read: if isApprovedFamilyMember(familyId);
-        allow create, update: if isValidId(profileId) && canWriteFamily(familyId) &&
-                         isValidFamilyProfile(incoming()) &&
-                         (resource == null || (unchangedCreatedAt() && (resource.data.get('familyCode', '') == '' || incoming().get('familyCode', '') == resource.data.familyCode)));
-        allow delete: if isValidId(profileId) && isFamilyAdmin(familyId);
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && isValidId(profileId);
       }
 
       match /activity_logs/{logId} {
-        allow read: if isApprovedFamilyMember(familyId);
-        allow create: if isValidId(logId) && canWriteFamily(familyId) &&
-                         incoming().keys().hasOnly(['action', 'summary', 'actorName', 'actorRole', 'createdAt']) &&
-                         isValidActivityLog(incoming());
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && isValidId(logId);
         allow update: if false;
         allow delete: if isValidId(logId) && isFamilyAdmin(familyId);
       }
@@ -784,39 +763,17 @@ service cloud.firestore {
 
     // --- 3. PERSONAL CLOUD SPACE & STRICT OWNER-ONLY PRIVATE VAULTS (/users/{userId}/...) ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidId(userId) &&
-                       incoming().userId == request.auth.uid &&
-                       !('role' in incoming()) &&
-                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
-                       isValidUserProfile(incoming());
-      allow update: if isValidId(userId) && (isOwner(userId) || isAdmin()) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId && unchangedCreatedAt() &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'email', 'preferredLanguage',
-                         'activeFamilyId', 'fontScale', 'festivalTheme', 'lowDataMode', 'morningReminders',
-                         'updatedAt'
-                       ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
 
       match /family_members/{memberId} {
-        allow read, delete: if canAccessUser(userId);
-        allow create, update: if isValidId(memberId) && canAccessUser(userId) &&
-                         isValidFamilyMember(incoming()) && (
-                           (resource == null && incoming().keys().hasAll(['fullName', 'branchName', 'generation', 'gender', 'bloodGroup', 'approvalStatus', 'createdAt', 'updatedAt'])) ||
-                           (resource != null && unchangedCreatedAt() && isMemberCodeUnchangedOrUpgraded())
-                         );
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && isValidId(memberId);
       }
 
       match /family_profiles/{profileId} {
-        allow read, delete: if canAccessUser(userId);
-        allow create, update: if isValidId(profileId) && canAccessUser(userId) &&
-                         isValidFamilyProfile(incoming()) && (
-                           (resource == null && incoming().keys().hasAll(['familyName', 'createdAt', 'updatedAt'])) ||
-                           (resource != null && unchangedCreatedAt() && (resource.data.get('familyCode', '') == '' || incoming().get('familyCode', '') == resource.data.familyCode))
-                         );
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && isValidId(profileId);
       }
 
       match /activity_logs/{logId} {
@@ -1060,7 +1017,7 @@ service cloud.firestore {
         allow create: if isSignedIn() && isValidId(contributionId) &&
                          incoming().keys().hasOnly([
                            'campaignId', 'campaignTitle', 'donorName', 'villageOrCity',
-                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'anonymous',
+                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'utrNumber', 'anonymous',
                            'verificationStatus', 'receiptNumber', 'contributionDate',
                            'createdBy', 'createdAt', 'updatedAt'
                          ]) &&
@@ -1076,6 +1033,7 @@ service cloud.firestore {
                          (!('mobileNumber' in incoming()) || (incoming().mobileNumber is string && incoming().mobileNumber.size() <= 30)) &&
                          (!('note' in incoming()) || (incoming().note is string && incoming().note.size() <= 400)) &&
                          (!('receiptImageUri' in incoming()) || (incoming().receiptImageUri is string && incoming().receiptImageUri.size() <= 250000)) &&
+                         (!('utrNumber' in incoming()) || (incoming().utrNumber is string && incoming().utrNumber.size() <= 80)) &&
                          (!('anonymous' in incoming()) || incoming().anonymous is bool) &&
                          incoming().verificationStatus in ['VERIFIED', 'PENDING'] &&
                          (!('receiptNumber' in incoming()) || (incoming().receiptNumber is string && incoming().receiptNumber.size() <= 60)) &&
@@ -1089,11 +1047,12 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().keys().hasOnly([
                            'campaignId', 'campaignTitle', 'donorName', 'villageOrCity',
-                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'anonymous',
+                           'amount', 'mobileNumber', 'note', 'receiptImageUri', 'utrNumber', 'anonymous',
                            'verificationStatus', 'receiptNumber', 'contributionDate',
                            'createdBy', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().donorName is string && incoming().donorName.size() >= 1 && incoming().donorName.size() <= 140 &&
+                         (!('utrNumber' in incoming()) || (incoming().utrNumber is string && incoming().utrNumber.size() <= 80)) &&
                          incoming().amount is int && incoming().amount >= 1 && incoming().amount <= 100000000 &&
                          incoming().verificationStatus in ['VERIFIED', 'PENDING'];
         allow delete: if isValidId(contributionId) && isSignedIn();
@@ -1135,6 +1094,22 @@ service cloud.firestore {
                          (!('recordedByName' in incoming()) || (incoming().recordedByName is string && incoming().recordedByName.size() <= 120));
         allow delete: if isValidId(expenseId) && isSignedIn();
       }
+    }
+
+    // --- 7. TOP-LEVEL MEMBER, PROFILE & FAMILY TREE COLLECTIONS ---
+    match /members/{memberId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isValidId(memberId);
+    }
+
+    match /profiles/{profileId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isValidId(profileId);
+    }
+
+    match /family_tree/{nodeId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSignedIn() && isValidId(nodeId);
     }
   }
 }

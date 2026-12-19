@@ -82,20 +82,23 @@ object FundraisingHelper {
         contributions: List<FundContribution>,
         expenses: List<FundExpense>
     ): CampaignAuditTotals {
-        val totalCollected = contributions.sumOf { it.amount.coerceAtLeast(0L) }
-        val verifiedCount = contributions.count {
+        val verified = contributions.filter {
             it.verificationEnum() == ContributionVerificationStatus.VERIFIED
         }
-        val pendingCount = contributions.count {
+        val pending = contributions.filter {
             it.verificationEnum() == ContributionVerificationStatus.PENDING
         }
+        val verifiedTotal = verified.sumOf { it.amount.coerceAtLeast(0L) }
+        val pendingTotal = pending.sumOf { it.amount.coerceAtLeast(0L) }
         val totalSpent = expenses.sumOf { it.amount.coerceAtLeast(0L) }
         return CampaignAuditTotals(
-            totalCollected = totalCollected,
-            verifiedCount = verifiedCount,
-            pendingCount = pendingCount,
+            totalCollected = verifiedTotal,
+            verifiedTotal = verifiedTotal,
+            pendingTotal = pendingTotal,
+            verifiedCount = verified.size,
+            pendingCount = pending.size,
             totalSpent = totalSpent,
-            remainingBalance = totalCollected - totalSpent
+            remainingBalance = verifiedTotal - totalSpent
         )
     }
 
@@ -109,14 +112,14 @@ object FundraisingHelper {
         upiId: String,
         payeeName: String,
         amount: Long,
-        note: String
+        note: String = ""
     ): String {
         val cleanUpi = upiId.trim()
         if (cleanUpi.isEmpty()) return ""
-        val encodedName = Uri.encode(payeeName.ifBlank { "Bagla Parivar" })
-        val encodedNote = Uri.encode(note.ifBlank { "Bagla Parivar Donation" })
+        val encodedName = Uri.encode(payeeName.trim().ifBlank { "Bagla Parivar" })
         val amountPart = if (amount > 0L) "&am=$amount" else ""
-        return "upi://pay?pa=$cleanUpi&pn=$encodedName$amountPart&cu=INR&tn=$encodedNote"
+        val notePart = note.trim().takeIf { it.isNotEmpty() }?.let { "&tn=${Uri.encode(it)}" }.orEmpty()
+        return "upi://pay?pa=$cleanUpi&pn=$encodedName$amountPart&cu=INR$notePart"
     }
 
     fun buildWhatsAppReceiptText(
@@ -138,6 +141,9 @@ object FundraisingHelper {
             appendLine("*રકમ:* $amountStr")
             appendLine("*તારીખ:* ${contribution.contributionDate}")
             appendLine("*રસીદ નં:* $receiptNo")
+            if (contribution.utrNumber.isNotBlank()) {
+                appendLine("*UTR / ટ્રાન્ઝેક્શન નં:* ${contribution.utrNumber.trim()}")
+            }
             appendLine("*સ્થિતિ:* ${contribution.verificationEnum().guLabel}")
             if (contribution.note.isNotBlank()) {
                 appendLine("*નોંધ:* ${contribution.note}")
@@ -155,6 +161,9 @@ object FundraisingHelper {
             appendLine("*Amount:* $amountStr")
             appendLine("*Date:* ${contribution.contributionDate}")
             appendLine("*Receipt No:* $receiptNo")
+            if (contribution.utrNumber.isNotBlank()) {
+                appendLine("*UTR / Transaction ID:* ${contribution.utrNumber.trim()}")
+            }
             appendLine("*Status:* ${contribution.verificationEnum().enLabel}")
             if (contribution.note.isNotBlank()) {
                 appendLine("*Note:* ${contribution.note}")

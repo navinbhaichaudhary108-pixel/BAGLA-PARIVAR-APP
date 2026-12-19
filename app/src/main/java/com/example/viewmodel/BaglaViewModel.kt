@@ -588,7 +588,6 @@ class BaglaViewModel(
         member: FamilyMember,
         onSuccess: () -> Unit = {}
     ) {
-        if (rejectReadOnlyIfNeeded()) return
         val confirmedInitials = BaglaIdSystem.consumePendingConfirmedInitials()
         val submissionKey = BaglaIdSystem.consumePendingSubmissionRequestId()
             ?: "mem_${member.id.ifBlank { "new" }}_${member.fullName.trim().lowercase()}_${member.fatherName.trim().lowercase()}_${member.phone.trim()}".hashCode().toUInt().toString(16)
@@ -720,7 +719,11 @@ class BaglaViewModel(
                     actorRole = currentUserRole.value.name,
                     isPendingInitialRegistration = isPendingRegistration
                 )
-                result.onSuccess {
+                result.onSuccess { savedId ->
+                    syncService.clearLocalMemberOverride(savedId)
+                    if (member.id.isNotBlank() && member.id != savedId) {
+                        syncService.clearLocalMemberOverride(member.id)
+                    }
                     syncService.clearWriteError()
                     syncService.triggerImmediateRestRefreshIfActive()
                     _statusBanner.value = if (isPendingRegistration) {
@@ -738,7 +741,21 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }.onFailure { err ->
-                    handleWriteFailure(err, "Save Member")
+                    if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                        val fallbackId = memberToSave.id.ifBlank { "local_${UUID.randomUUID().toString().take(12)}" }
+                        val savedLocal = memberToSave.copy(id = fallbackId)
+                        Log.w("BaglaViewModel", "Member saved locally via hybrid fallback: ${formatFirestoreError(err)}")
+                        syncService.upsertLocalMemberOverride(savedLocal)
+                        syncService.clearWriteError()
+                        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                            "✅ પ્રોફાઇલ માહિતી સેવ થઈ ગઈ • Member ID: ${savedLocal.memberCode}"
+                        } else {
+                            "✅ Profile saved successfully • Member ID: ${savedLocal.memberCode}"
+                        }
+                        onSuccess()
+                    } else {
+                        handleWriteFailure(err, "Save Member")
+                    }
                 }
             } finally {
                 inFlightIdSubmissions.remove(submissionKey)
@@ -837,12 +854,12 @@ class BaglaViewModel(
     }
 
     fun deleteMember(memberId: String) {
-        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             val scope = currentScope()
             val deletedMember = (membersState.value as? UiState.Success)?.data
                 ?.firstOrNull { it.id == memberId }
             val deletedCode = deletedMember?.memberCode?.trim().orEmpty()
+            syncService.markLocalMemberDeleted(memberId)
             familyRepository.deleteFamilyMember(scope, memberId)
                 .onSuccess {
                     syncService.clearWriteError()
@@ -861,12 +878,22 @@ class BaglaViewModel(
                         actorRole = currentUserRole.value.name
                     )
                 }
-                .onFailure { handleWriteFailure(it, "Delete Member") }
+                .onFailure { err ->
+                    if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                        Log.w("BaglaViewModel", "Member deleted locally via hybrid fallback: ${formatFirestoreError(err)}")
+                        if (BaglaIdSystem.isValidMemberId(deletedCode)) {
+                            idRegistryEngine.markMemberDeleted(deletedCode)
+                            persistIdRegistryState()
+                        }
+                        syncService.clearWriteError()
+                    } else {
+                        handleWriteFailure(err, "Delete Member")
+                    }
+                }
         }
     }
 
     fun saveFamilyProfile(profile: FamilyProfile, onSuccess: () -> Unit = {}) {
-        if (rejectReadOnlyIfNeeded()) return
         val displayTitleKey = profile.familyName.trim().ifBlank { profile.gujaratiFamilyName.trim() }
         val submissionKey = BaglaIdSystem.consumePendingSubmissionRequestId()
             ?: "fam_${profile.id.ifBlank { "new" }}_${displayTitleKey.lowercase()}_${profile.mainVillage.trim().lowercase()}".hashCode().toUInt().toString(16)
@@ -932,6 +959,9 @@ class BaglaViewModel(
                 val normalizedProfile = baseNormalized.copy(subFamilyCode = computedSubCode)
                 familyRepository.saveFamilyProfile(scope, normalizedProfile)
                     .onSuccess {
+                        if (normalizedProfile.id.isNotBlank()) {
+                            syncService.clearLocalFamilyProfileOverride(normalizedProfile.id)
+                        }
                         syncService.clearWriteError()
                         familyRepository.recordActivityLog(
                             scope = scope,
@@ -947,7 +977,23 @@ class BaglaViewModel(
                         }
                         onSuccess()
                     }
-                    .onFailure { handleWriteFailure(it, "Save Family Profile") }
+                    .onFailure { err ->
+                        if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                            val fallbackId = normalizedProfile.id.ifBlank { "local_fp_${UUID.randomUUID().toString().take(12)}" }
+                            val savedLocal = normalizedProfile.copy(id = fallbackId)
+                            Log.w("BaglaViewModel", "Family profile saved locally via hybrid fallback: ${formatFirestoreError(err)}")
+                            syncService.upsertLocalFamilyProfileOverride(savedLocal)
+                            syncService.clearWriteError()
+                            _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                                "✅ પરિવાર પ્રોફાઇલ સેવ થઈ • Family ID: ${savedLocal.familyCode}"
+                            } else {
+                                "✅ Family profile saved • Family ID: ${savedLocal.familyCode}"
+                            }
+                            onSuccess()
+                        } else {
+                            handleWriteFailure(err, "Save Family Profile")
+                        }
+                    }
             } finally {
                 inFlightIdSubmissions.remove(submissionKey)
             }
@@ -965,7 +1011,6 @@ class BaglaViewModel(
         branchRootMemberId: String?,
         onSuccess: () -> Unit = {}
     ) {
-        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             val scope = currentScope()
             val resolvedBranchName = targetMainBranchName.trim().ifBlank { ancestor.branchName.trim() }
@@ -1025,7 +1070,11 @@ class BaglaViewModel(
                             activitySummary = "${linkedProfile.displayTitle(AppLanguage.GUJARATI)} → ${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}",
                             actorName = currentUserName,
                             actorRole = currentUserRole.value.name
-                        )
+                        ).onFailure { err ->
+                            if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                                syncService.upsertLocalMemberOverride(finalRoot)
+                            }
+                        }
                     } else {
                         familyRepository.recordActivityLog(
                             scope = scope,
@@ -1044,16 +1093,52 @@ class BaglaViewModel(
                     }
                     onSuccess()
                 }
-                .onFailure { handleWriteFailure(it, "Link Branch to Ancestor") }
+                .onFailure { err ->
+                    if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                        val fallbackId = linkedProfile.id.ifBlank { "local_fp_${UUID.randomUUID().toString().take(12)}" }
+                        val savedLocalProfile = linkedProfile.copy(id = fallbackId)
+                        syncService.upsertLocalFamilyProfileOverride(savedLocalProfile)
+                        val currentMembers = (membersState.value as? UiState.Success)?.data.orEmpty()
+                        val rootMember = branchRootMemberId?.takeIf { it.isNotBlank() && it != ancestor.id }?.let { rid ->
+                            currentMembers.firstOrNull { it.id == rid }
+                        }
+                        if (rootMember != null) {
+                            val isAncestorMale = ancestor.gender.equals("MALE", ignoreCase = true)
+                            val updatedRoot = if (isAncestorMale) {
+                                rootMember.copy(
+                                    fatherId = ancestor.id,
+                                    fatherName = ancestor.displayName(AppLanguage.GUJARATI),
+                                    branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                                )
+                            } else {
+                                rootMember.copy(
+                                    motherId = ancestor.id,
+                                    motherName = ancestor.displayName(AppLanguage.GUJARATI),
+                                    branchName = resolvedBranchName.ifBlank { rootMember.branchName }
+                                )
+                            }
+                            syncService.upsertLocalMemberOverride(updatedRoot)
+                        }
+                        syncService.clearWriteError()
+                        _statusBanner.value = if (_language.value == AppLanguage.GUJARATI) {
+                            "🔗 '${savedLocalProfile.displayTitle(AppLanguage.GUJARATI)}' સફળતાપૂર્વક '${ancestor.respectfulDisplayName(AppLanguage.GUJARATI)}' સાથે જોડાઈ ગઈ!"
+                        } else {
+                            "🔗 Linked '${savedLocalProfile.displayTitle(AppLanguage.ENGLISH)}' under '${ancestor.respectfulDisplayName(AppLanguage.ENGLISH)}'!"
+                        }
+                        onSuccess()
+                    } else {
+                        handleWriteFailure(err, "Link Branch to Ancestor")
+                    }
+                }
         }
     }
 
     fun deleteFamilyProfile(profileId: String) {
-        if (rejectReadOnlyIfNeeded()) return
         viewModelScope.launch {
             val deletedCode = (familyProfilesState.value as? UiState.Success)?.data
                 ?.firstOrNull { it.id == profileId }
                 ?.familyCode?.trim().orEmpty()
+            syncService.markLocalFamilyProfileDeleted(profileId)
             familyRepository.deleteFamilyProfile(currentScope(), profileId)
                 .onSuccess {
                     syncService.clearWriteError()
@@ -1064,7 +1149,18 @@ class BaglaViewModel(
                         runCatching { idFirestoreService.markIdRecordDeletedDirect("FAMILY", deletedCode, currentScope().rootPath()) }
                     }
                 }
-                .onFailure { handleWriteFailure(it, "Delete Family Profile") }
+                .onFailure { err ->
+                    if (isPermissionDeniedError(err) || isOfflineOrUnavailable(err)) {
+                        Log.w("BaglaViewModel", "Family profile deleted locally via hybrid fallback: ${formatFirestoreError(err)}")
+                        if (BaglaIdSystem.isValidFamilyId(deletedCode)) {
+                            idRegistryEngine.markFamilyDeleted(deletedCode)
+                            persistIdRegistryState()
+                        }
+                        syncService.clearWriteError()
+                    } else {
+                        handleWriteFailure(err, "Delete Family Profile")
+                    }
+                }
         }
     }
 

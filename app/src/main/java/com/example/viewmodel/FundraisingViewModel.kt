@@ -378,7 +378,7 @@ class FundraisingViewModel(
                             isBusy = false,
                             activeReceipt = saved,
                             activeReceiptCampaignTitle = campaign.title,
-                            statusMessage = if (isGu) "તમારું દાન નોંધાઈ ગયું! હાર્દિક આભાર 🙏" else "Contribution recorded! Thank you 🙏"
+                            statusMessage = if (isGu) "તમારું દાન 'ચકાસણી બાકી' તરીકે નોંધાઈ ગયું! આભાર 🙏" else "Contribution recorded as Pending verification! Thank you 🙏"
                         )
                     }
                     onSubmitted(saved)
@@ -409,7 +409,8 @@ class FundraisingViewModel(
             id = docId,
             campaignId = campaign.id,
             campaignTitle = campaign.title,
-            verificationStatus = if (isAdmin) ContributionVerificationStatus.VERIFIED.name else ContributionVerificationStatus.PENDING.name,
+            utrNumber = contribution.utrNumber.trim().take(80),
+            verificationStatus = ContributionVerificationStatus.PENDING.name,
             receiptNumber = receiptNo,
             contributionDate = contribution.contributionDate.ifBlank { ContactAndExportHelpers.todayIsoDate() },
             createdBy = actorKey,
@@ -420,12 +421,15 @@ class FundraisingViewModel(
         localStore.saveContributions(campaign.id, updatedContribs)
         localStore.addMyContributedCampaignId(actorKey, campaign.id)
 
-        val newCollected = updatedContribs.sumOf { it.amount.coerceAtLeast(0L) }
+        val verifiedContribs = updatedContribs.filter {
+            it.verificationEnum() == ContributionVerificationStatus.VERIFIED
+        }
+        val newVerifiedCollected = verifiedContribs.sumOf { it.amount.coerceAtLeast(0L) }
         val updatedCampaigns = _uiState.value.campaigns.map { c ->
             if (c.id == campaign.id) {
                 c.copy(
-                    collectedAmount = maxOf(c.collectedAmount, newCollected),
-                    donorCount = maxOf(c.donorCount, updatedContribs.size),
+                    collectedAmount = newVerifiedCollected,
+                    donorCount = verifiedContribs.size,
                     updatedAt = Timestamp.now()
                 )
             } else c
@@ -440,7 +444,7 @@ class FundraisingViewModel(
                 errorMessage = null,
                 activeReceipt = saved,
                 activeReceiptCampaignTitle = campaign.title,
-                statusMessage = if (isGu) "તમારું દાન નોંધાઈ ગયું! હાર્દિક આભાર 🙏" else "Contribution recorded! Thank you 🙏"
+                statusMessage = if (isGu) "તમારું દાન 'ચકાસણી બાકી' તરીકે નોંધાઈ ગયું! આભાર 🙏" else "Contribution recorded as Pending verification! Thank you 🙏"
             )
         }
         return saved
@@ -461,10 +465,34 @@ class FundraisingViewModel(
             }
             repo.verifyContribution(campaignId, contributionId, status).fold(
                 onSuccess = {
-                    _uiState.update {
-                        it.copy(
+                    val existing = _uiState.value.contributionsByCampaign[campaignId].orEmpty()
+                    val updated = existing.map {
+                        if (it.id == contributionId) it.copy(verificationStatus = status.name, updatedAt = Timestamp.now()) else it
+                    }
+                    val verifiedContribs = updated.filter {
+                        it.verificationEnum() == ContributionVerificationStatus.VERIFIED
+                    }
+                    val updatedCampaigns = _uiState.value.campaigns.map { c ->
+                        if (c.id == campaignId) {
+                            c.copy(
+                                collectedAmount = verifiedContribs.sumOf { it.amount.coerceAtLeast(0L) },
+                                donorCount = verifiedContribs.size,
+                                updatedAt = Timestamp.now()
+                            )
+                        } else c
+                    }
+                    _uiState.update { s ->
+                        s.copy(
+                            campaigns = updatedCampaigns,
+                            contributionsByCampaign = if (existing.isNotEmpty()) {
+                                s.contributionsByCampaign + (campaignId to updated)
+                            } else s.contributionsByCampaign,
                             isBusy = false,
-                            statusMessage = if (isGu) "ચકાસણી સ્થિતિ અપડેટ થઈ." else "Verification status updated."
+                            statusMessage = if (status == ContributionVerificationStatus.VERIFIED) {
+                                if (isGu) "દાન '✓ Verified' તરીકે ચકાસાયું." else "Contribution marked as Verified."
+                            } else {
+                                if (isGu) "દાન 'ચકાસણી બાકી' તરીકે બદલાયું." else "Contribution marked as Pending."
+                            }
                         )
                     }
                 },
@@ -491,12 +519,30 @@ class FundraisingViewModel(
             if (it.id == contributionId) it.copy(verificationStatus = status.name, updatedAt = Timestamp.now()) else it
         }
         localStore.saveContributions(campaignId, updated)
+        val verifiedContribs = updated.filter {
+            it.verificationEnum() == ContributionVerificationStatus.VERIFIED
+        }
+        val updatedCampaigns = _uiState.value.campaigns.map { c ->
+            if (c.id == campaignId) {
+                c.copy(
+                    collectedAmount = verifiedContribs.sumOf { it.amount.coerceAtLeast(0L) },
+                    donorCount = verifiedContribs.size,
+                    updatedAt = Timestamp.now()
+                )
+            } else c
+        }
+        localStore.saveCampaigns(updatedCampaigns)
         _uiState.update { s ->
             s.copy(
+                campaigns = updatedCampaigns,
                 contributionsByCampaign = s.contributionsByCampaign + (campaignId to updated),
                 isBusy = false,
                 errorMessage = null,
-                statusMessage = if (isGu) "ચકાસણી સ્થિતિ અપડેટ થઈ." else "Verification status updated."
+                statusMessage = if (status == ContributionVerificationStatus.VERIFIED) {
+                    if (isGu) "દાન '✓ Verified' તરીકે ચકાસાયું." else "Contribution marked as Verified."
+                } else {
+                    if (isGu) "દાન 'ચકાસણી બાકી' તરીકે બદલાયું." else "Contribution marked as Pending."
+                }
             )
         }
     }
@@ -534,9 +580,12 @@ class FundraisingViewModel(
             ?: localStore.loadContributions(campaignId)
         val updated = existing.filterNot { it.id == contributionId }
         localStore.saveContributions(campaignId, updated)
-        val newCollected = updated.sumOf { it.amount.coerceAtLeast(0L) }
+        val verifiedContribs = updated.filter {
+            it.verificationEnum() == ContributionVerificationStatus.VERIFIED
+        }
+        val newCollected = verifiedContribs.sumOf { it.amount.coerceAtLeast(0L) }
         val updatedCampaigns = _uiState.value.campaigns.map { c ->
-            if (c.id == campaignId) c.copy(collectedAmount = newCollected, donorCount = updated.size) else c
+            if (c.id == campaignId) c.copy(collectedAmount = newCollected, donorCount = verifiedContribs.size) else c
         }
         localStore.saveCampaigns(updatedCampaigns)
         _uiState.update { s ->

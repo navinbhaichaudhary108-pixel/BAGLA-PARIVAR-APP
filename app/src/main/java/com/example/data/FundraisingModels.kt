@@ -26,8 +26,8 @@ enum class FundDashboardFilter(val guLabel: String, val enLabel: String) {
 }
 
 enum class ContributionVerificationStatus(val guLabel: String, val enLabel: String) {
-    VERIFIED("✔ Verified", "✔ Verified"),
-    PENDING("⏳ Pending", "⏳ Pending");
+    VERIFIED("✓ Verified", "✓ Verified"),
+    PENDING("⏳ ચકાસણી બાકી", "⏳ Pending");
 
     companion object {
         fun fromRaw(raw: String?): ContributionVerificationStatus =
@@ -107,6 +107,7 @@ data class FundContribution(
     val mobileNumber: String = "",
     val note: String = "",
     val receiptImageUri: String = "",
+    val utrNumber: String = "",
     val anonymous: Boolean = false,
     val verificationStatus: String = ContributionVerificationStatus.PENDING.name,
     val receiptNumber: String = "",
@@ -135,6 +136,7 @@ data class FundContribution(
         put("mobileNumber", mobileNumber)
         put("note", note)
         put("receiptImageUri", receiptImageUri)
+        put("utrNumber", utrNumber)
         put("anonymous", anonymous)
         put("verificationStatus", verificationStatus)
         put("receiptNumber", receiptNumber)
@@ -155,6 +157,7 @@ data class FundContribution(
             mobileNumber = o.optString("mobileNumber"),
             note = o.optString("note"),
             receiptImageUri = o.optString("receiptImageUri"),
+            utrNumber = o.optString("utrNumber"),
             anonymous = o.optBoolean("anonymous", false),
             verificationStatus = ContributionVerificationStatus.fromRaw(o.optString("verificationStatus")).name,
             receiptNumber = o.optString("receiptNumber"),
@@ -220,6 +223,8 @@ data class FundraisingSummaryStats(
 
 data class CampaignAuditTotals(
     val totalCollected: Long = 0L,
+    val verifiedTotal: Long = 0L,
+    val pendingTotal: Long = 0L,
     val verifiedCount: Int = 0,
     val pendingCount: Int = 0,
     val totalSpent: Long = 0L,

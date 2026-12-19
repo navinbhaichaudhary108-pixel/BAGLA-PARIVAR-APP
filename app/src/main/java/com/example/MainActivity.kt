@@ -1347,6 +1347,7 @@ private fun BaglaAppScaffold(
                     isAdmin = effectiveAdmin,
                     currentUserName = userName,
                     currentUserVillage = currentMemberVillage,
+                    currentUserId = userId,
                     onBack = { showFundraisingOverlay = false }
                 )
             }

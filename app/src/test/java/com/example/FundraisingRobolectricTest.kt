@@ -17,7 +17,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppLanguage
+import com.example.data.ContributionVerificationStatus
+import com.example.data.FundContribution
 import com.example.data.FundraisingLocalStore
+import com.example.domain.FundraisingHelper
 import com.example.ui.screens.FundraisingRootScreen
 import com.example.ui.theme.BaglaParivarTheme
 import com.example.viewmodel.FundraisingViewModel
@@ -104,34 +107,63 @@ class FundraisingRobolectricTest {
             .assertTextEquals("+ નવું અભિયાન")
         val createdCampaignId = vm.uiState.value.campaigns.first().id
 
-        // 3. Contribute via 2-step bottom sheet
+        // 3. Contribute via 2-step bottom sheet (Step 1: pay first notice + UPI button)
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("contribute_btn_$createdCampaignId"))
         composeTestRule.onNodeWithTag("contribute_btn_$createdCampaignId").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("contrib_step1_payment_notice").assertIsDisplayed()
         composeTestRule.onNodeWithTag("quick_amount_1100").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("launch_upi_app_btn").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("contrib_next_step_btn").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("contrib_step2_payment_notice").assertIsDisplayed()
         composeTestRule.onNodeWithTag("contrib_donor_name_input").performScrollTo().performTextReplacement("રમેશભાઈ પટેલ")
+        composeTestRule.onNodeWithTag("contrib_utr_input").performScrollTo().performTextInput("412345678901")
         composeTestRule.onNodeWithTag("contrib_note_input").performScrollTo().performTextInput("દાદાની સ્મૃતિમાં")
         composeTestRule.onNodeWithTag("contrib_submit_btn").performScrollTo().performClick()
 
         composeTestRule.waitForIdle()
 
-        // 4. Branded Digital Receipt Card appears after contribution submission
+        // New contribution MUST start as PENDING even for Admin, and confirmed total stays 0
+        val createdContrib = vm.uiState.value.contributionsByCampaign[createdCampaignId]!!.first()
+        val contribId = createdContrib.id
+        assertEquals(ContributionVerificationStatus.PENDING.name, createdContrib.verificationStatus)
+        assertEquals("412345678901", createdContrib.utrNumber)
+        assertEquals(0L, vm.uiState.value.campaigns.first { it.id == createdCampaignId }.collectedAmount)
+        assertEquals(0, vm.uiState.value.campaigns.first { it.id == createdCampaignId }.donorCount)
+
+        // 4. Branded Digital Receipt Card appears showing Pending badge + UTR
         composeTestRule.onNodeWithText("ડિજિટલ દાન રસીદ / આભાર કાર્ડ").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("receipt_status_badge").assertTextEquals("⏳ ચકાસણી બાકી")
+        composeTestRule.onNodeWithText("412345678901").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("whatsapp_share_receipt_btn").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("receipt_close_btn").performClick()
 
         composeTestRule.waitForIdle()
 
-        // 5. Donors List tab shows donor & amount, then switch to Expenses & Audit tab
-        val contribId = vm.uiState.value.contributionsByCampaign[createdCampaignId]!!.first().id
+        // 5. Donors List tab shows donor, pending summary, UTR, then Admin verifies it
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("detail_pending_summary_pill"))
+        composeTestRule.onNodeWithTag("detail_pending_summary_pill").assertIsDisplayed()
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("donor_card_$contribId"))
         composeTestRule.onNodeWithTag("donor_card_$contribId").assertIsDisplayed()
         composeTestRule.onAllNodesWithText("રમેશભાઈ પટેલ").onFirst().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("donor_utr_$contribId").assertIsDisplayed()
+
+        // Admin taps green checkmark to verify -> status becomes VERIFIED and confirmed total becomes 1100
+        composeTestRule.onNodeWithTag("verify_contrib_btn_$contribId").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(
+            ContributionVerificationStatus.VERIFIED.name,
+            vm.uiState.value.contributionsByCampaign[createdCampaignId]!!.first().verificationStatus
+        )
+        assertEquals(1100L, vm.uiState.value.campaigns.first { it.id == createdCampaignId }.collectedAmount)
+        assertEquals(1, vm.uiState.value.campaigns.first { it.id == createdCampaignId }.donorCount)
+
+        // Switch to Expenses & Audit tab and verify single-plus "ખર્ચ ઉમેરો" button
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("tab_expenses_audit"))
         composeTestRule.onNodeWithTag("tab_expenses_audit").performClick()
@@ -140,6 +172,9 @@ class FundraisingRobolectricTest {
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("add_expense_btn"))
         composeTestRule.onNodeWithTag("audit_totals_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("add_expense_btn")
+            .assertIsDisplayed()
+            .assertTextEquals("ખર્ચ ઉમેરો")
         composeTestRule.onNodeWithTag("add_expense_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("expense_title_input").performTextInput("રંગરોગાન ખર્ચ")
@@ -150,6 +185,42 @@ class FundraisingRobolectricTest {
         composeTestRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("expense_card_${vm.uiState.value.expensesByCampaign[createdCampaignId]!!.first().id}"))
         composeTestRule.onNodeWithText("રંગરોગાન ખર્ચ").assertIsDisplayed()
+    }
+
+    @Test
+    fun fundraising_auditTotals_upiUri_and_receiptText_handlePendingAndUtr() {
+        val pending = FundContribution(
+            id = "p1",
+            amount = 501L,
+            utrNumber = "UTR111222333",
+            verificationStatus = ContributionVerificationStatus.PENDING.name
+        )
+        val verified = FundContribution(
+            id = "v1",
+            amount = 1100L,
+            utrNumber = "UTR444555666",
+            verificationStatus = ContributionVerificationStatus.VERIFIED.name
+        )
+        val audit = FundraisingHelper.computeCampaignAuditTotals(listOf(pending, verified), emptyList())
+        assertEquals(1100L, audit.totalCollected)
+        assertEquals(1100L, audit.verifiedTotal)
+        assertEquals(501L, audit.pendingTotal)
+        assertEquals(1, audit.verifiedCount)
+        assertEquals(1, audit.pendingCount)
+        assertEquals(1100L, audit.remainingBalance)
+
+        // JSON round-trip preserves utrNumber
+        val decoded = FundContribution.fromJson(pending.toJson())
+        assertEquals("UTR111222333", decoded.utrNumber)
+
+        // UPI URI format matches upi://pay?pa={upiId}&pn={campaignTitle}&am={amount}&cu=INR
+        val uri = FundraisingHelper.buildUpiPaymentUri("bagla@okaxis", "Mandir Fund", 1100L)
+        assertEquals("upi://pay?pa=bagla@okaxis&pn=Mandir%20Fund&am=1100&cu=INR", uri)
+
+        // WhatsApp receipt includes UTR
+        val waTextGu = FundraisingHelper.buildWhatsAppReceiptText(pending, "મંદિર ફાળો", true)
+        assertTrue(waTextGu.contains("UTR111222333"))
+        assertTrue(waTextGu.contains("⏳ ચકાસણી બાકી"))
     }
 
     @Test
